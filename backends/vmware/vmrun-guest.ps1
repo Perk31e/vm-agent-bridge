@@ -213,7 +213,25 @@ switch ($Command) {
         $vmArgs = @($Rest[0], $vmx)
         if ($Rest.Count -gt 1) { $vmArgs += $Rest[1..($Rest.Count - 1)] }
         $out = Invoke-VmrunAuth $vmArgs
+        # Copy the exit code: $script:rc is the same variable in script scope, and the guard's
+        # vmrun list probe below would overwrite it.
+        $rawRc = $script:rc
         if ($out) { $out | ForEach-Object { Write-Host $_ } }
-        exit $script:rc
+        if ($rawRc -ne 0 -and $Rest[0] -eq 'snapshot' -and $vmEncryptionCred -and
+            (($out -join ' ') -match 'Authentication for encrypted virtual machine failed')) {
+            # Known issue: snapshotting a RUNNING encrypted VM fails with this message even
+            # with a correct -vp. Do not blame the password; check power state instead.
+            $running = @(Invoke-VmrunPlain @('list') | Where-Object { $_ -ieq $vmx }).Count -gt 0
+            if ($running) {
+                # Write-Host (not Write-Warning): the localized "WARNING:" prefix is mojibake in
+                # non-UTF8 consoles, which is exactly where an agent reads this message.
+                Write-Host 'WARN: snapshot of a RUNNING encrypted VM fails with an authentication error even when -vp is correct.'
+                Write-Host 'WARN: the VM encryption password is probably fine. Suspend first, then snapshot, then resume:'
+                Write-Host 'WARN:   raw suspend -Profile <p>  ->  raw snapshot <name> -Profile <p>  ->  raw start gui -Profile <p>'
+                Write-Host 'WARN: do NOT re-enter the VM encryption password; it would risk destroying a working credential.'
+            }
+        }
+        exit $rawRc
     }
 }
+
