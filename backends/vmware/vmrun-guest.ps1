@@ -5,6 +5,9 @@
 .DESCRIPTION
     Verbs:
       status  [-Profile p]              VM running? tools running? credential authenticates?
+                                        exit 0 ok, 10 VM not running, 11 auth failed,
+                                        13 guest agent not running / not answering (bounded by
+                                        VM_AGENT_BRIDGE_STATUS_TIMEOUT seconds, default 45)
       push    <hostPath> <guestPath>    copy a file into the guest
       pull    <guestPath> <hostPath>    copy a file out of the guest
       run     <guestScript> [-NoWait]   run a .cmd/.bat/.ps1 (Windows guest) or .sh (Linux guest) already in the guest
@@ -56,36 +59,100 @@ $vmrun = Find-Vmrun
 $hostType = if ((Get-Variable -Name IsMacOS -ErrorAction SilentlyContinue) -and $IsMacOS) { 'fusion' } else { 'ws' }
 $vmEncryptionCred = Get-VabVmEncryptionCredential $cfg
 
-function Invoke-VmrunProcess([string[]]$Arguments, [string]$GuestUser, [string]$GuestPassword) {
+$script:rc = 0
+$script:timedOut = $false
+
+function ConvertTo-VabNativeArgument([string]$Arg) {
+    # CommandLineToArgvW quoting, so a secret containing spaces, quotes or trailing
+    # backslashes reaches vmrun intact when the command line is built by hand.
+    if ($Arg -ne '' -and $Arg -notmatch '[\s"]') { return $Arg }
+    $sb = New-Object System.Text.StringBuilder
+    [void]$sb.Append('"')
+    $bs = 0
+    foreach ($ch in $Arg.ToCharArray()) {
+        if ($ch -eq '\') { $bs++; continue }
+        if ($ch -eq '"') { [void]$sb.Append('\' * ($bs * 2 + 1)); [void]$sb.Append('"'); $bs = 0; continue }
+        if ($bs) { [void]$sb.Append('\' * $bs); $bs = 0 }
+        [void]$sb.Append($ch)
+    }
+    if ($bs) { [void]$sb.Append('\' * ($bs * 2)) }
+    [void]$sb.Append('"')
+    return $sb.ToString()
+}
+
+function Invoke-VmrunTimed([string[]]$VmArgs, [int]$TimeoutSec) {
+    # Same call as "& $vmrun @VmArgs", but bounded. vmrun guest operations block for minutes
+    # when the guest agent cannot answer (WinRE, BSOD, guest halted in a kernel debugger).
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $vmrun
+    $psi.Arguments = (($VmArgs | ForEach-Object { ConvertTo-VabNativeArgument $_ }) -join ' ')
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.CreateNoWindow = $true
+    $p = [System.Diagnostics.Process]::Start($psi)
+    $psi.Arguments = ''
+    try {
+        $stdout = $p.StandardOutput.ReadToEndAsync()
+        $stderr = $p.StandardError.ReadToEndAsync()
+        if (-not $p.WaitForExit($TimeoutSec * 1000)) {
+            try { $p.Kill() } catch { }
+            $script:rc = 124
+            $script:timedOut = $true
+            return @("vmrun did not answer within ${TimeoutSec}s")
+        }
+        $p.WaitForExit()
+        $script:rc = $p.ExitCode
+        return @(($stdout.Result + $stderr.Result) -split "`r?`n" | Where-Object { $_ -ne '' })
+    } finally {
+        $p.Dispose()
+    }
+}
+
+function Invoke-VmrunProcess([string[]]$Arguments, [string]$GuestUser, [string]$GuestPassword, [int]$TimeoutSec = 0) {
     # Supports either or both credential types without printing their values. The optional
     # -vp secret unlocks the VMware image; -gu/-gp remains for use inside the guest.
+    # TimeoutSec > 0 bounds the call; on expiry $script:timedOut is set and $script:rc is 124.
     $encryptionPw = $null
+    $script:timedOut = $false
     try {
         if ($vmEncryptionCred) { $encryptionPw = $vmEncryptionCred.GetNetworkCredential().Password }
         $vmArgs = @('-T', $hostType)
         if ($encryptionPw) { $vmArgs += @('-vp', $encryptionPw) }
         if ($GuestUser) { $vmArgs += @('-gu', $GuestUser, '-gp', $GuestPassword) }
         $vmArgs += $Arguments
-        $out = & $vmrun @vmArgs 2>&1
-        $script:rc = $LASTEXITCODE
+        if ($TimeoutSec -gt 0) {
+            $out = Invoke-VmrunTimed $vmArgs $TimeoutSec
+        } else {
+            $out = & $vmrun @vmArgs 2>&1
+            $script:rc = $LASTEXITCODE
+        }
     } finally {
         $encryptionPw = $null
+        $vmArgs = $null
     }
     return @($out | ForEach-Object { "$_" })
 }
 
-function Invoke-VmrunPlain([string[]]$Arguments) {
-    return @(Invoke-VmrunProcess $Arguments $null $null)
+function Invoke-VmrunPlain([string[]]$Arguments, [int]$TimeoutSec = 0) {
+    return @(Invoke-VmrunProcess $Arguments $null $null $TimeoutSec)
 }
 
-function Invoke-VmrunAuth([string[]]$Arguments) {
+function Invoke-VmrunAuth([string[]]$Arguments, [int]$TimeoutSec = 0) {
     $cred = Get-VabCredential $cfg $Profile
     $pw = $cred.GetNetworkCredential().Password
     try {
-        return @(Invoke-VmrunProcess $Arguments $cred.UserName $pw)
+        return @(Invoke-VmrunProcess $Arguments $cred.UserName $pw $TimeoutSec)
     } finally {
         $pw = $null
     }
+}
+
+function Get-VabStatusTimeout {
+    # Seconds the status probes may take. Override with VM_AGENT_BRIDGE_STATUS_TIMEOUT.
+    $v = 0
+    if ($env:VM_AGENT_BRIDGE_STATUS_TIMEOUT -and [int]::TryParse($env:VM_AGENT_BRIDGE_STATUS_TIMEOUT, [ref]$v) -and $v -gt 0) { return $v }
+    return 45
 }
 
 function Fail([string]$What, [string[]]$Output) {
@@ -119,9 +186,23 @@ switch ($Command) {
         Write-Host ("VM        : {0}" -f $vmx)
         Write-Host ("Power     : {0}" -f $(if ($isRunning) { 'running' } else { 'not running' }))
         if (-not $isRunning) { exit 10 }
-        $tools = Invoke-VmrunPlain @('checkToolsState', $vmx)
-        Write-Host ("Tools     : {0}" -f (($tools -join ' ').Trim()))
-        $procs = Invoke-VmrunAuth @('listProcessesInGuest', $vmx)
+        $limit = Get-VabStatusTimeout
+        $tools = Invoke-VmrunPlain @('checkToolsState', $vmx) $limit
+        $toolsText = (($tools -join ' ').Trim())
+        Write-Host ("Tools     : {0}" -f $toolsText)
+        if ($toolsText -notmatch '^running') {
+            # Without a running guest agent the authentication probe below cannot succeed and
+            # blocks for minutes. Say so at once: "running" power state does not mean a booted OS.
+            Write-Host ("Auth ({0}) : SKIPPED - guest agent not running (guest still booting, in recovery/BSOD, or halted in a kernel debugger)" -f $Profile)
+            exit 13
+        }
+        $procs = Invoke-VmrunAuth @('listProcessesInGuest', $vmx) $limit
+        if ($script:timedOut) {
+            # Tools state can be stale ("running") while the guest is frozen, e.g. at a kernel
+            # debugger break. This is not a credential failure.
+            Write-Host ("Auth ({0}) : UNREACHABLE - guest agent did not answer within {1}s (guest frozen or halted in a kernel debugger?)" -f $Profile, $limit)
+            exit 13
+        }
         if ($script:rc -ne 0) {
             Write-Host ("Auth ({0}) : FAILED - {1}" -f $Profile, (($procs -join ' ').Trim()))
             exit 11
