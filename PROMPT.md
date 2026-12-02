@@ -66,7 +66,7 @@ under the guest work folder**. Then `pull` the extra files if any.
 | `status` | first thing to run; shows VM power, guest agent, and whether the profile authenticates |
 | `push <host> <guest>` / `pull <guest> <host>` | move files; guest paths under the work folder are always writable, other locations may not be for a non-admin profile |
 | `run <guest-script>` | run something already inside the guest (a `.cmd`/`.ps1`/`.sh` you pushed) |
-| `reboot` | graceful restart; returns immediately, the guest agent needs ~30-60 s to come back; poll with `status` |
+| `reboot` | graceful restart; the guest agent needs ~30-60 s to come back; poll with `status`. On VMware the call itself can block until the agent is back (minutes if the boot fails), so run it in the background |
 | `raw <args...>` | escape hatch; credential is injected for you; avoid unless a verb cannot express it |
 
 ## Practical gotchas (learned the hard way)
@@ -85,7 +85,24 @@ under the guest work folder**. Then `pull` the extra files if any.
 - Never hand the user a command containing placeholders like `<USER>`; they will
   run it verbatim. Give complete commands or none.
 - A reboot does not stop the host-side debugger/monitor; it reconnects. Check
-  its log instead of restarting it.
+  its log instead of restarting it. Exception: on a VMware host with Hyper-V
+  enabled, a kernel debugger left connected while the guest boots can bugcheck
+  the guest (0x80 / 0x124, NMI). There, stop the debugger before a reboot and
+  attach again only after `status` reports `Auth: OK`. See
+  `docs/known-issues.md` #7.
+- On a Windows host, a caller that has no console of its own (a detached or
+  background runner, a scheduled task) makes every `powershell.exe` wrapper call
+  open a visible console window, so a loop of calls flickers on the user's
+  desktop. Start the wrapper windowless from such callers: `CREATE_NO_WINDOW`
+  in Python's `subprocess`, `-WindowStyle Hidden` with `Start-Process`. If the
+  user wants to watch progress, give them one separate read-only monitor window
+  instead of the per-call windows.
+- "Power: running" is not "guest booted". `status` exit code 13 (`Auth: SKIPPED`
+  or `UNREACHABLE`) means the guest agent is not answering: the guest may be in
+  recovery, on a bugcheck screen, or halted in a kernel debugger. It is not a
+  credential problem; look at the VM console before changing anything.
+- An unexpected break in the kernel debugger with `A fatal system error has
+  occurred` is a bugcheck, not an initial breakpoint. Run `.bugcheck` before `g`.
 
 ## What to report
 

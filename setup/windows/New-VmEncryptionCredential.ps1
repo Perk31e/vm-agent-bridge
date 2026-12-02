@@ -36,7 +36,34 @@ if ($owner -ne $me.User.Value) {
 
 $secure = Read-Host 'Encrypted virtual machine password (not the GUEST password)' -AsSecureString
 if ($secure.Length -eq 0) { throw 'Empty password; no credential was stored.' }
+
+# Verify the candidate password with VMware BEFORE overwriting the stored credential.
+# `vmrun listSnapshots` authenticates against the encrypted VM and works whether the
+# VM is powered off, suspended, or running. (checkToolsState requires the guest to be
+# running and is therefore a poor auth probe for setup.)
+$vmrunCandidates = @(
+    'C:\Program Files\VMware\VMware Workstation\vmrun.exe',
+    'C:\Program Files (x86)\VMware\VMware Workstation\vmrun.exe',
+    'C:\Program Files (x86)\VMware\VMware Player\vmrun.exe'
+)
+$vmrun = $vmrunCandidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+if (-not $vmrun) { $vmrun = (Get-Command vmrun -ErrorAction SilentlyContinue).Source }
+if (-not $vmrun) { throw 'vmrun.exe not found; cannot verify the VM encryption password.' }
+$candidate = New-Object System.Management.Automation.PSCredential('vmware-encrypted-image', $secure)
+$candidatePw = $candidate.GetNetworkCredential().Password
+try {
+    $probe = & $vmrun -T ws -vp $candidatePw listSnapshots $cfg.vm 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        throw "VM encryption password was rejected by VMware; the existing credential was left unchanged. $($probe -join ' ')"
+    }
+} finally {
+    $candidatePw = $null
+}
+
 $securePath = Join-Path $credDir 'vmware-vm-encryption.cred'
+if (Test-Path -LiteralPath $securePath) {
+    Copy-Item -LiteralPath $securePath -Destination ($securePath + '.bak') -Force
+}
 $wrapped = New-Object System.Management.Automation.PSCredential('vmware-encrypted-image', $secure)
 $wrapped | Export-Clixml -LiteralPath $securePath
 
@@ -60,10 +87,12 @@ Write-Host 'The VMware wrapper will now supply -vp as well as the guest -gu/-gp 
 if ($SkipVerify) { exit 0 }
 $wrapper = Join-Path ((Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path) 'backends\vmware\vmrun-guest.ps1'
 Write-Host ''
-Write-Host "Verifying with: $wrapper raw checkToolsState -Profile $Profile" -ForegroundColor Cyan
-& $wrapper raw checkToolsState -Profile $Profile
+Write-Host "Verifying with: $wrapper raw listSnapshots -Profile $Profile" -ForegroundColor Cyan
+& $wrapper raw listSnapshots -Profile $Profile
 if ($LASTEXITCODE -ne 0) {
-    Write-Warning 'Credential was stored, but verification failed. Check the VM encryption password, power state and VMware Tools.'
+    Write-Warning 'Credential was stored, but verification failed. Check the VM encryption password and VMware state.'
     exit 3
 }
 Write-Host 'Done. Encrypted-VM and guest credentials are both usable.' -ForegroundColor Green
+Write-Host 'NOTE: taking a snapshot of a RUNNING encrypted VM fails with an authentication error.' -ForegroundColor Yellow
+Write-Host '      Suspend the VM first (or use a suspend -> snapshot -> start helper).' -ForegroundColor Yellow

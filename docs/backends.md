@@ -88,6 +88,7 @@ and will probably need small fixes on first contact. Please send them.
 ## Adding a backend
 
 Copy the closest wrapper, keep the verbs and their exit codes (`10` = VM not running, `11` =
-auth failed, `12` = host prerequisite missing, otherwise the guest script's code), load the
+auth failed, `12` = host prerequisite missing, `13` = guest agent not running or not answering
+(currently implemented by `vmrun-guest.ps1 status` only), otherwise the guest script's code), load the
 credential through `lib/common.*`, and never let the password reach stdout, stderr or a log.
 Add a row to the tables above with "Verified: no" until someone has run it for real.
