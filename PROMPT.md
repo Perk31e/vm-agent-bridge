@@ -90,6 +90,13 @@ under the guest work folder**. Then `pull` the extra files if any.
   the guest (0x80 / 0x124, NMI). There, stop the debugger before a reboot and
   attach again only after `status` reports `Auth: OK`. See
   `docs/known-issues.md` #7.
+- On a Windows host, a caller that has no console of its own (a detached or
+  background runner, a scheduled task) makes every `powershell.exe` wrapper call
+  open a visible console window, so a loop of calls flickers on the user's
+  desktop. Start the wrapper windowless from such callers: `CREATE_NO_WINDOW`
+  in Python's `subprocess`, `-WindowStyle Hidden` with `Start-Process`. If the
+  user wants to watch progress, give them one separate read-only monitor window
+  instead of the per-call windows.
 - "Power: running" is not "guest booted". `status` exit code 13 (`Auth: SKIPPED`
   or `UNREACHABLE`) means the guest agent is not answering: the guest may be in
   recovery, on a bugcheck screen, or halted in a kernel debugger. It is not a
