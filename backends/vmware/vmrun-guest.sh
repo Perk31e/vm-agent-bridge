@@ -49,6 +49,8 @@ ensure_workdir() {
 
 case "$cmd" in
   status)
+    # Deliberately unbounded: macOS ships no coreutils `timeout`, and this backend is not
+    # verified. The PowerShell wrapper bounds its probes; see docs/known-issues.md #5.
     echo "VM        : $VAB_VM"
     if vmrun_plain list | grep -Fxq "$VAB_VM"; then echo "Power     : running"; else echo "Power     : not running"; exit 10; fi
     echo "Tools     : $(vmrun_plain checkToolsState "$VAB_VM")"

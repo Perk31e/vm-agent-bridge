@@ -84,6 +84,18 @@ Auth (p) : UNREACHABLE - guest agent did not answer ...   tools state stale, gue
 at the VM console instead. Note that the tools state can stay `running` while the guest
 is frozen at a debugger break, so only `Auth: OK` proves the guest is usable.
 
+A guest that is merely **slow** lands on `13` too, and that is the usual false alarm:
+
+- Measured on a host with ~1.4 GB of 16 GB free and 30 GB committed: every guest operation
+  took 35-48 s, so the 45 s default intermittently reported `UNREACHABLE` for a healthy guest.
+  Raising `VM_AGENT_BRIDGE_STATUS_TIMEOUT` fixed it; nothing was wrong with the VM.
+- If `status` reports `UNREACHABLE` but the console shows a working desktop, check host memory
+  (`Get-CimInstance Win32_OperatingSystem`, committed bytes vs RAM) before touching the guest.
+
+The two probe failures are kept apart: if `checkToolsState` itself fails (`Cannot open VM`,
+`Incorrect password`, rejected `-vp`), `status` reports `FAILED - cannot query the VM` and exits
+`11`, not `13`. `13` means the VMX answered but the guest agent did not.
+
 Other verbs (`job`, `push`, `pull`, `run`, `reboot`) are still unbounded: `reboot`
 (`vmrun reset soft`) in particular does not return until the guest agent is back, so it
 can block for minutes if the next boot fails. Run it in the background and poll `status`.
