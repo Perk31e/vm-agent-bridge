@@ -217,7 +217,17 @@ switch ($Command) {
             exit 13
         }
         if ($script:rc -ne 0) {
-            Write-Host ("Auth ({0}) : FAILED - {1}" -f $Profile, (($procs -join ' ').Trim()))
+            $probeText = (($procs -join ' ').Trim())
+            if ($probeText -match 'Tools are not running') {
+                # vmrun gives up on its own (about a minute) with this message when the guest agent
+                # does not answer the probe. Seen live with checkToolsState still "running": agent
+                # stopped, guest rebooting, bugcheck screen, and also a healthy but slow guest whose
+                # process listing outlasted vmrun's wait while "job" kept working. Not a credential
+                # failure, so it must not be reported as 11.
+                Write-Host ("Auth ({0}) : UNREACHABLE - {1} (guest agent down, guest rebooting or crashed, or too slow for the process-list probe; a working 'job' proves the guest is usable)" -f $Profile, $probeText)
+                exit 13
+            }
+            Write-Host ("Auth ({0}) : FAILED - {1}" -f $Profile, $probeText)
             exit 11
         }
         $count = ($procs | Select-Object -First 1)

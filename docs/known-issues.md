@@ -100,6 +100,37 @@ Other verbs (`job`, `push`, `pull`, `run`, `reboot`) are still unbounded: `reboo
 (`vmrun reset soft`) in particular does not return until the guest agent is back, so it
 can block for minutes if the next boot fails. Run it in the background and poll `status`.
 
+### 5a. Live observations (VMware Workstation 17.6.2, Windows 11 guest, 2026-12-02)
+
+`checkToolsState` did not track the guest agent. It kept printing `running` with exit code 0
+while the VMware Tools service was stopped (90 s), while the guest rebooted, and while the guest
+sat on a bugcheck screen. `vmware.log` recorded `Tools: Changing running status: 1 => 0` during
+the same periods. So on this setup the `SKIPPED` branch (tools state not `running`) is not reached
+once Tools has been running, and an absent agent shows up only at the next probe:
+
+```
+Auth (p) : FAILED - Error: VMware Tools are not running in the guest      (about 70 s, exit 11)
+```
+
+That was reported as `11`, a credential failure, although nothing was wrong with the credential.
+`status` now maps this vmrun message to `Auth (p) : UNREACHABLE - ...` and exit `13`.
+
+The same message also appeared for a guest that was up: after the Tools service restarted
+normally and again after a revert to a snapshot, `listProcessesInGuest` kept failing with it while
+`job` (`runProgramInGuest`) succeeded with `RC=0`. The host was short of memory (0.4-0.8 GB free of
+16 GB) and a successful `status` took 65 s. The process-list probe appears to run into vmrun's own
+wait limit before the wrapper's; that cause is an inference, not something that was measured.
+
+Consequences for callers:
+
+- A working `job` is the proof that the guest is usable. Do not block on `status` alone when the
+  host is loaded.
+- Exit `13` is "the guest agent did not answer this probe". It is not proof that the guest is down.
+- Not verified against a live guest: the `11` to `13` mapping was checked with a stub `vmrun`
+  (six scenarios), because the VM was in use.
+- Open: the probe is heavier than it needs to be. A cheaper authenticated call would be less
+  sensitive to load; it has not been tried.
+
 ## 6. A bare `vmrun` call cannot query an encrypted VM
 
 `vmrun checkToolsState <vmx>` and similar calls without `-vp` fail on an encrypted VM.
@@ -133,3 +164,10 @@ the guest agent never starts.
 
 The sender of the NMI was not observed directly; the single-CPU result suggests the
 debugger's processor-freeze NMI arriving late, but that remains an inference.
+
+Correction, same day: the bugcheck is not limited to boots with a debugger connected. One boot
+with `debug on` and **no** host debugger (no `kd`, no serial pipe, no KDNET session) ended in
+`0x124` (NMI error source) about 80 s after a soft reset, with the host at 0.4-0.8 GB free
+memory. Six earlier boots without a debugger had been clean. Treat a single failed boot of a
+debug-enabled guest on this kind of host as this known problem, not as a new finding, and keep
+reboots to a minimum while the host is loaded.
