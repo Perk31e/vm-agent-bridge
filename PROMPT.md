@@ -101,6 +101,10 @@ under the guest work folder**. Then `pull` the extra files if any.
   or `UNREACHABLE`) means the guest agent is not answering: the guest may be in
   recovery, on a bugcheck screen, or halted in a kernel debugger. It is not a
   credential problem; look at the VM console before changing anything.
+- `Auth: OK` is not an interactive logon session. For WSL or another workload that
+  requires one, run `examples/check-interactive-session.ps1` with `job` first. If no
+  session exists, stop and report it to the user instead of trying to log on or
+  repeatedly rebooting. A user may configure Autologon inside a disposable guest.
 - An unexpected break in the kernel debugger with `A fatal system error has
   occurred` is a bugcheck, not an initial breakpoint. Run `.bugcheck` before `g`.
 

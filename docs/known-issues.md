@@ -82,7 +82,8 @@ Auth (p) : UNREACHABLE - guest agent did not answer ...   tools state stale, gue
 
 `13` is not a credential failure (`11`). Do not re-create credentials because of it. Look
 at the VM console instead. Note that the tools state can stay `running` while the guest
-is frozen at a debugger break, so only `Auth: OK` proves the guest is usable.
+is frozen at a debugger break. `Auth: OK` proves that the guest agent answered and the
+credential authenticated; it does not prove that a particular guest workload is usable.
 
 Other verbs (`job`, `push`, `pull`, `run`, `reboot`) are still unbounded: `reboot`
 (`vmrun reset soft`) in particular does not return until the guest agent is back, so it
@@ -121,3 +122,20 @@ the guest agent never starts.
 
 The sender of the NMI was not observed directly; the single-CPU result suggests the
 debugger's processor-freeze NMI arriving late, but that remains an inference.
+
+## 8. `Auth: OK` does not mean an interactive Windows session exists
+
+Observed in a disposable Windows 11 fuzzing guest after reboot:
+
+- VMware `status` reported power running, Tools running and `Auth (pocstd): OK`.
+- `wsl.exe -l -v` nevertheless failed with `Wsl/E_ACCESSDENIED` while pocstd had no
+  interactive session. After the user logged in, the same WSL probe completed with exit 0.
+
+VMware Tools can authenticate and execute `job` without creating the interactive session
+that this WSL configuration requires. This is not a credential failure and does not mean
+that `status` should become a WSL-specific health check.
+
+Run `examples/check-interactive-session.ps1` through `job` before such a workload. If no
+interactive session exists, stop and report it; do not try to log on through the wrapper or
+repeatedly reboot. A user can configure Autologon inside a disposable guest if reboots
+should recover the session automatically. The agent only checks and reports the result.
