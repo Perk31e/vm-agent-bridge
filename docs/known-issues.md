@@ -171,3 +171,39 @@ with `debug on` and **no** host debugger (no `kd`, no serial pipe, no KDNET sess
 memory. Six earlier boots without a debugger had been clean. Treat a single failed boot of a
 debug-enabled guest on this kind of host as this known problem, not as a new finding, and keep
 reboots to a minimum while the host is loaded.
+
+## 8. `Auth: OK` does not mean somebody is logged on in the guest
+
+The wrapper runs guest programs with `vmrun runProgramInGuest -gu <user> -gp <pw>` and never
+passes `-interactive` or `-activeWindow`. That works at the Windows logon screen: `status`
+(`Auth: OK`), `job`, `push`, `pull` and ordinary diagnostic scripts all succeeded on a guest
+where nobody had logged on since boot (Windows 11 guest, reported 2026-12-04). So `Auth: OK`
+proves that guest operations authenticate. It says nothing about an interactive session.
+
+Work that is tied to a user session still needs one. Observed on the same guest:
+
+- Scheduled tasks registered with `LogonType=Interactive` stayed `Ready` and did not start
+  until the user logged on.
+- `wsl -l -v` and other WSL calls failed with `Wsl/E_ACCESSDENIED` before logon although
+  `WslService` was running, 20 minutes after boot as well as right after it. On the same boot,
+  without a restart, they succeeded once the user had logged on. This was seen twice.
+
+Why WSL refused was not isolated (user profile, per-user distribution registration under
+`HKCU\...\Lxss`, or the calling context), and running the same work from a task that does not
+need a logon (S4U, or "run whether user is logged on or not") was not tried. Do not read this as
+"WSL always needs an interactive logon".
+
+What to do with it:
+
+- The bridge does not configure automatic logon and does not store a guest password in the
+  guest. Do not add either to the wrapper or to `config.json`.
+- If a workload has to survive a reboot unattended and depends on a session, there are two
+  ways out: make it session-independent, or enable automatic logon on that one VM. Automatic
+  logon is acceptable only on an isolated, disposable analysis VM; the user enters the password
+  inside the guest (for example with Sysinternals Autologon), and every snapshot taken afterwards
+  contains it.
+- Verify with a real reboot: a console session of the expected user exists and the workload
+  actually progresses. A registry value alone is not proof.
+- Automatic logon fixes the missing session and nothing else. On a second VM a WSL
+  `CreateVm/ERROR_TIMEOUT` remained after logon and went away only after raising
+  `kernelBootTimeout` and `distributionStartTimeout` in `.wslconfig`.
