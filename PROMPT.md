@@ -117,10 +117,13 @@ under the guest work folder**. Then `pull` the extra files if any.
 - Autologon is the user's decision: the user sets it up inside the guest and types
   the password there. Never ask for, set, read or export the password or its LSA
   secret, never run an Autologon tool, and never change any other Winlogon value.
-  One exception: to test a boot without logon you may set `AutoAdminLogon` to 0 and
-  back, only after the user has approved it for that VM in this session. Record the
-  original value, restore exactly that, reboot, and confirm that the console
-  session and the workloads are back; if they are not, stop and tell the user.
+  One exception: to test a boot without logon you may switch `AutoAdminLogon` off
+  and back, only after the user has approved it for that VM in this session, and
+  only with `examples/autologon-test-toggle.ps1` (`job -Profile admin`), never by
+  writing the value yourself. It arms a restore task before it changes anything,
+  so an interrupted test heals on a later reboot. After `-Action Restore`, reboot
+  and confirm that the console session and the workloads are back; if they are
+  not, stop and tell the user.
   Autologon fixes a missing session and nothing else; for WSL start-up timeouts
   check host memory and the `.wslconfig` timeouts first.
   Details: `docs/known-issues.md`, section 8.

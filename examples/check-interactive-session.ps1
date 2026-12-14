@@ -6,6 +6,10 @@ param(
 $ErrorActionPreference = 'Continue'
 "observed_at=$(Get-Date -Format o)"
 "current_user=$([Environment]::UserName)"
+# Read-only. 0 explains why no session appears after a reboot; see autologon-test-toggle.ps1.
+$winlogon = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' -Name AutoAdminLogon -ErrorAction SilentlyContinue
+"auto_admin_logon=$(if ($null -eq $winlogon) { 'unset' } else { $winlogon.AutoAdminLogon })"
+"autologon_test_pending=$(Test-Path -LiteralPath (Join-Path $env:ProgramData 'vm-agent-bridge\autologon-test.json'))"
 '=== query user ==='
 query user 2>&1 | Out-String | Write-Output
 

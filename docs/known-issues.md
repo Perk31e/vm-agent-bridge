@@ -236,11 +236,24 @@ That script tells whether a session exists. It does not predict whether WSL work
 S4U task: on the second VM there was no session and the S4U route worked.
 
 The one Winlogon value an agent may write is `AutoAdminLogon`, to 0 and back, for a test of a
-boot without logon, and only after the user has approved it for that VM. The agent records the
-original value, restores it, reboots and confirms that the session and the workloads returned.
-An agent that is interrupted between the two reboots leaves the VM booting without a logon, so
-the approval and the restore both belong in the report. The password and its LSA secret stay
-off limits in every case.
+boot without logon, and only after the user has approved it for that VM. The password and its
+LSA secret stay off limits in every case.
+
+Writing the value by hand has one bad failure: an agent that is interrupted between the two
+reboots leaves the VM booting without a logon, with nothing to show why. Use
+`examples/autologon-test-toggle.ps1` through `job -Profile admin` instead:
+
+- `-Action Disable` first registers a SYSTEM task that sets the value back a few minutes after
+  the next startup and then removes itself, and only then writes 0. If the task cannot be
+  registered, nothing is changed. The next boot is the test boot; any later boot logs on
+  again, whether or not the agent is still there.
+- `-Action Restore` writes the recorded value back and removes the task. Reboot afterwards and
+  confirm that the session and the workloads returned.
+- `-Action Status` and `examples/check-interactive-session.ps1` both print the current value
+  and whether a test is pending.
+
+Not verified on a guest yet: the logic was tested against a scratch registry key on a host
+(`tests/Test-AutologonToggleExample.ps1`); the scheduled-task part and a real boot were not.
 
 Limits of automatic logon:
 
