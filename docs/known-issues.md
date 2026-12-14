@@ -247,8 +247,14 @@ reboots leaves the VM booting without a logon, with nothing to show why. Use
   the next startup and then removes itself, and only then writes 0. If the task cannot be
   registered, nothing is changed. The next boot is the test boot; any later boot logs on
   again, whether or not the agent is still there.
+  The task cleans up only after it has verified the value; if its write fails, the marker and
+  the task stay and it tries again at the next startup. The delay (default 3 minutes,
+  `-RestoreDelayMinutes`) is long enough to confirm that no session appeared, not for a long
+  run, and Task Scheduler can start late: confirm with `-Action Status` instead of assuming.
 - `-Action Restore` writes the recorded value back and removes the task. Reboot afterwards and
-  confirm that the session and the workloads returned.
+  confirm that the session and the workloads returned. Exit codes: 6 the marker file is
+  unreadable (nothing written), 7 the write did not take effect, 8 the value is back but the
+  task could not be removed (run Restore again).
 - `-Action Status` and `examples/check-interactive-session.ps1` both print the current value
   and whether a test is pending.
 

@@ -53,11 +53,21 @@ switch ($Action) {
         if ((Get-Flag) -ne '1') { 'result=not enabled, nothing to switch off'; exit 2 }
         if (Test-Path -LiteralPath $marker) { 'result=a test is already pending, run Restore first'; exit 3 }
 
-        if (-not $SkipRestoreTask) {
-            # Self-contained: the task must not depend on a job script that may be gone later.
-            $restore = "Set-ItemProperty -Path '$WinlogonPath' -Name AutoAdminLogon -Value '1' -Type String; " +
-                "Remove-Item -LiteralPath '$marker' -Force -ErrorAction SilentlyContinue; " +
-                "Unregister-ScheduledTask -TaskName '$taskName' -Confirm:`$false"
+        # Self-contained: the task must not depend on a job script that may be gone later.
+        # It cleans up only after the value is verified. If the write fails, the marker and
+        # the task both stay, so the task tries again at the next startup.
+        $restore = "`$ErrorActionPreference = 'Stop'; " +
+            "Set-ItemProperty -Path '$WinlogonPath' -Name AutoAdminLogon -Value '1' -Type String; " +
+            "if ((Get-ItemProperty -Path '$WinlogonPath' -Name AutoAdminLogon).AutoAdminLogon -ne '1') { exit 1 }; " +
+            "Remove-Item -LiteralPath '$marker' -Force -ErrorAction SilentlyContinue; " +
+            "Unregister-ScheduledTask -TaskName '$taskName' -Confirm:`$false -ErrorAction SilentlyContinue; " +
+            'exit 0'
+
+        if ($SkipRestoreTask) {
+            # Self-test only: expose the command so a test can run it against the scratch key.
+            New-Item -ItemType Directory -Force -Path $StateDir | Out-Null
+            Set-Content -LiteralPath (Join-Path $StateDir 'restore-command.txt') -Value $restore -Encoding ASCII
+        } else {
             $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($restore))
             try {
                 $taskAction = New-ScheduledTaskAction -Execute 'powershell.exe' `
@@ -80,20 +90,30 @@ switch ($Action) {
             Set-Content -LiteralPath $marker -Encoding ASCII
         Set-ItemProperty -Path $WinlogonPath -Name AutoAdminLogon -Value '0' -Type String
         "auto_admin_logon_now=$(Get-Flag)"
-        "result=switched off; restores itself $RestoreDelayMinutes min after the next startup"
+        "result=switched off; restores itself about $RestoreDelayMinutes min after the next startup (check with Status, the task can start late)"
         exit 0
     }
 
     'Restore' {
         if (-not (Test-Path -LiteralPath $marker)) { 'result=no test pending, nothing written'; exit 2 }
-        $original = [string](Get-Content -LiteralPath $marker -Raw | ConvertFrom-Json).original
+        $original = ''
+        try { $original = [string](Get-Content -LiteralPath $marker -Raw | ConvertFrom-Json).original } catch { $original = '' }
         if ($original -notin @('0', '1')) { 'result=marker unreadable, nothing written'; exit 6 }
         Set-ItemProperty -Path $WinlogonPath -Name AutoAdminLogon -Value $original -Type String
-        Remove-Item -LiteralPath $marker -Force
-        if (-not $SkipRestoreTask -and (Test-RestoreTask)) {
-            Unregister-ScheduledTask -TaskName $taskName -Confirm:$false
-        }
+        if ((Get-Flag) -ne $original) { 'result=the write did not take effect, marker and task kept'; exit 7 }
         "auto_admin_logon_now=$(Get-Flag)"
+        # Remove the task before the marker: if this fails the test still shows as pending
+        # and Restore can simply be run again.
+        if (-not $SkipRestoreTask -and (Test-RestoreTask)) {
+            try {
+                Unregister-ScheduledTask -TaskName $taskName -Confirm:$false
+            } catch {
+                "restore_task=could not be removed: $($_.Exception.Message)"
+                'result=value restored, but the restore task is still registered; run Restore again'
+                exit 8
+            }
+        }
+        Remove-Item -LiteralPath $marker -Force
         'result=restored; reboot and check the console session before resuming work'
         exit 0
     }

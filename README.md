@@ -155,6 +155,12 @@ Things that are provisional or not verified yet. Revisit them as testing goes on
       logon, accounts, policies, firewall, Defender) was written after one incident and is a
       first guess. Decide from further use whether it is too wide, too narrow, or needs
       per-VM standing approvals for disposable guests.
+      First data point, from a fuzzing agent's own record of two VMs: the only change that
+      clearly falls under the rule was the `AutoAdminLogon` switch. No account, firewall or
+      Defender change was found. What did recur was debugging setup (page heap through IFEO
+      `GlobalFlag`, crash dump settings, scheduled tasks under the existing account), and the
+      rule does not say whether "policies" covers that. Open: state that debugging
+      instrumentation is outside the rule but must be reported, or bring it in.
 - [ ] **Verify `examples/autologon-test-toggle.ps1` on a real guest.** Only its logic was
       tested, against a scratch registry key on a host. The scheduled restore task and a real
       boot have not been exercised.
