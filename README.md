@@ -146,6 +146,29 @@ docs/                     credential model, backends, case study
   written against the documented CLIs and marked as such; please open an issue
   or PR when you verify one.
 
+## TODO and open decisions
+
+Things that are provisional or not verified yet. Revisit them as testing goes on.
+
+- [ ] **Scope of hard rule 7 in `PROMPT.md`** (a general "go on, test it" is not approval to
+      change guest logon or security settings). The current list (Winlogon values, automatic
+      logon, accounts, policies, firewall, Defender) was written after one incident and is a
+      first guess. Decide from further use whether it is too wide, too narrow, or needs
+      per-VM standing approvals for disposable guests.
+- [ ] **Verify `examples/autologon-test-toggle.ps1` on a real guest.** Only its logic was
+      tested, against a scratch registry key on a host. The scheduled restore task and a real
+      boot have not been exercised.
+- [ ] **S4U route on the first guest.** Registering the task was refused there (`0x80070005`),
+      so it is unknown whether WSL works through S4U on that VM, and why the two guests fail
+      differently from `job` (`E_ACCESSDENIED` versus `WSL_E_DISTRO_NOT_FOUND`).
+- [ ] **Should `status` report whether a console session exists?** Suggested in review; needs a
+      code change and a check on a live guest. Until then use
+      `examples/check-interactive-session.ps1`.
+- [ ] **Probe timeouts and exit code 13 exist only in `vmrun-guest.ps1`.** `vmrun-guest.sh` and
+      the other backends still block on an unreachable guest.
+
+Background for the first three: `docs/known-issues.md`, section 8.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).
