@@ -103,6 +103,19 @@ under the guest work folder**. Then `pull` the extra files if any.
   credential problem; look at the VM console before changing anything.
 - An unexpected break in the kernel debugger with `A fatal system error has
   occurred` is a bugcheck, not an initial breakpoint. Run `.bugcheck` before `g`.
+- `Auth: OK` and a `job` with exit code 0 do not mean a user is logged on in the
+  guest. After a reboot, work bound to a user session (scheduled tasks registered
+  as Interactive, anything with a window, sometimes WSL) stays idle or fails
+  until someone logs on. Check for a console session (`query session`, owner of
+  `explorer.exe`) before blaming the workload, and do not retry your way around it.
+- If the workload needs a session, tell the user what you observed. Automatic
+  logon is the user's decision and only for an isolated, disposable VM: the user
+  sets it up inside the guest and types the password there. Never configure it
+  yourself, never ask for the password, never write Winlogon or LSA values.
+  Prefer making the work session-independent where it allows.
+- Automatic logon fixes a missing session and nothing else. For WSL start-up
+  timeouts check host memory and the `.wslconfig` timeouts first. Details:
+  `docs/known-issues.md`, section 8.
 
 ## What to report
 
