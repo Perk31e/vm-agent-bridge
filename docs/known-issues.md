@@ -232,6 +232,15 @@ Run `examples/check-interactive-session.ps1` through `job` before such a workloa
 interactive session exists, stop and report it; do not try to log on through the wrapper or
 repeatedly reboot. A user can configure Autologon inside a disposable guest if reboots
 should recover the session automatically. The agent only checks and reports the result.
+That script tells whether a session exists. It does not predict whether WSL works through an
+S4U task: on the second VM there was no session and the S4U route worked.
+
+The one Winlogon value an agent may write is `AutoAdminLogon`, to 0 and back, for a test of a
+boot without logon, and only after the user has approved it for that VM. The agent records the
+original value, restores it, reboots and confirms that the session and the workloads returned.
+An agent that is interrupted between the two reboots leaves the VM booting without a logon, so
+the approval and the restore both belong in the report. The password and its LSA secret stay
+off limits in every case.
 
 Limits of automatic logon:
 

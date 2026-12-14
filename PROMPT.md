@@ -101,16 +101,28 @@ under the guest work folder**. Then `pull` the extra files if any.
   or `UNREACHABLE`) means the guest agent is not answering: the guest may be in
   recovery, on a bugcheck screen, or halted in a kernel debugger. It is not a
   credential problem; look at the VM console before changing anything.
-- `Auth: OK` is not an interactive logon session. For WSL or another workload that
-  requires one, run `examples/check-interactive-session.ps1` with `job` first. If no
-  session exists, stop and report it to the user instead of trying to log on or
-  repeatedly rebooting. A user may configure Autologon inside a disposable guest.
-  The same holds for scheduled tasks registered as Interactive and anything with
-  a window: after a reboot they stay idle until someone logs on.
+- `Auth: OK` is not an interactive logon session. Scheduled tasks registered as
+  Interactive and anything with a window stay idle after a reboot until someone
+  logs on. Run `examples/check-interactive-session.ps1` with `job` to see whether
+  a session exists. If none exists, do not try to log on or reboot repeatedly:
+  for WSL try the S4U route below once, otherwise stop and report it to the user.
+  A user may configure Autologon inside a disposable guest.
+- A direct `wsl` call from a `job` script can fail although the user and the
+  credential are right (seen: `WSL_E_DISTRO_NOT_FOUND`, `E_ACCESSDENIED`). On one VM
+  an S4U scheduled task started from `job` ran WSL and the workload with nobody
+  logged on; on another, registering the task was refused (`0x80070005`). Try it
+  once, remove a test task afterwards, and report a failure instead of working
+  around it. S4U has no network credentials, and the session check above does not
+  predict whether this route works.
 - Autologon is the user's decision: the user sets it up inside the guest and types
-  the password there. Never configure it yourself, never ask for the password,
-  never write Winlogon or LSA values. It fixes a missing session and nothing else;
-  for WSL start-up timeouts check host memory and the `.wslconfig` timeouts first.
+  the password there. Never ask for, set, read or export the password or its LSA
+  secret, never run an Autologon tool, and never change any other Winlogon value.
+  One exception: to test a boot without logon you may set `AutoAdminLogon` to 0 and
+  back, only after the user has approved it for that VM in this session. Record the
+  original value, restore exactly that, reboot, and confirm that the console
+  session and the workloads are back; if they are not, stop and tell the user.
+  Autologon fixes a missing session and nothing else; for WSL start-up timeouts
+  check host memory and the `.wslconfig` timeouts first.
   Details: `docs/known-issues.md`, section 8.
 - An unexpected break in the kernel debugger with `A fatal system error has
   occurred` is a bugcheck, not an initial breakpoint. Run `.bugcheck` before `g`.
