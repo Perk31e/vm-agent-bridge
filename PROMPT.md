@@ -105,6 +105,13 @@ under the guest work folder**. Then `pull` the extra files if any.
   requires one, run `examples/check-interactive-session.ps1` with `job` first. If no
   session exists, stop and report it to the user instead of trying to log on or
   repeatedly rebooting. A user may configure Autologon inside a disposable guest.
+  The same holds for scheduled tasks registered as Interactive and anything with
+  a window: after a reboot they stay idle until someone logs on.
+- Autologon is the user's decision: the user sets it up inside the guest and types
+  the password there. Never configure it yourself, never ask for the password,
+  never write Winlogon or LSA values. It fixes a missing session and nothing else;
+  for WSL start-up timeouts check host memory and the `.wslconfig` timeouts first.
+  Details: `docs/known-issues.md`, section 8.
 - An unexpected break in the kernel debugger with `A fatal system error has
   occurred` is a bugcheck, not an initial breakpoint. Run `.bugcheck` before `g`.
 

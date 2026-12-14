@@ -89,6 +89,21 @@ Every backend script exposes the same five verbs (plus `job` and `raw`):
 `-Profile user` is the default; `-Profile admin` (or any name you defined at
 setup) picks another stored credential.
 
+### `status` exit codes
+
+| Code | Meaning |
+|---|---|
+| `0` | VM running, guest agent answering, credential authenticates |
+| `10` | VM not running |
+| `11` | VM could not be opened / authentication failed (including `Incorrect password` and a rejected `-vp` on an encrypted VM) |
+| `13` | Guest agent not running, or did not answer within the time limit |
+
+`13` is not a credential problem: the guest may be in recovery, on a bugcheck screen, halted in a
+kernel debugger, or the host may be thrashing for memory. Look at the VM console first.
+The limit defaults to 45 s and can be changed with `VM_AGENT_BRIDGE_STATUS_TIMEOUT` (seconds).
+It currently applies only to `status` in `backends/vmware/vmrun-guest.ps1`; the `.sh` backend and
+`job`/`push`/`pull`/`run`/`reboot` are still unbounded.
+
 ## Where things live
 
 | Thing | Default location | Secret? |

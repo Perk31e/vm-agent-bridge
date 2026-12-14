@@ -190,6 +190,18 @@ switch ($Command) {
         $tools = Invoke-VmrunPlain @('checkToolsState', $vmx) $limit
         $toolsText = (($tools -join ' ').Trim())
         Write-Host ("Tools     : {0}" -f $toolsText)
+        if ($script:timedOut) {
+            # The VMX itself did not answer in time: overloaded host, not a guest state question.
+            Write-Host ("Auth ({0}) : UNREACHABLE - checkToolsState did not answer within {1}s (host overloaded or short of memory?)" -f $Profile, $limit)
+            exit 13
+        }
+        if ($script:rc -ne 0) {
+            # checkToolsState failed outright - the VMX could not be opened (encryption credential,
+            # permissions, stale VMX). That is an authentication/VM problem, not a stopped guest
+            # agent, and must not be reported as 13.
+            Write-Host ("Auth ({0}) : FAILED - cannot query the VM: {1}" -f $Profile, $toolsText)
+            exit 11
+        }
         if ($toolsText -notmatch '^running') {
             # Without a running guest agent the authentication probe below cannot succeed and
             # blocks for minutes. Say so at once: "running" power state does not mean a booted OS.
@@ -199,12 +211,23 @@ switch ($Command) {
         $procs = Invoke-VmrunAuth @('listProcessesInGuest', $vmx) $limit
         if ($script:timedOut) {
             # Tools state can be stale ("running") while the guest is frozen, e.g. at a kernel
-            # debugger break. This is not a credential failure.
-            Write-Host ("Auth ({0}) : UNREACHABLE - guest agent did not answer within {1}s (guest frozen or halted in a kernel debugger?)" -f $Profile, $limit)
+            # debugger break. A guest that is merely slow (paging host, heavy guest load) lands
+            # here too, so raise VM_AGENT_BRIDGE_STATUS_TIMEOUT before believing the worst.
+            Write-Host ("Auth ({0}) : UNREACHABLE - guest agent did not answer within {1}s (guest frozen, halted in a kernel debugger, or the host is starved of memory?)" -f $Profile, $limit)
             exit 13
         }
         if ($script:rc -ne 0) {
-            Write-Host ("Auth ({0}) : FAILED - {1}" -f $Profile, (($procs -join ' ').Trim()))
+            $probeText = (($procs -join ' ').Trim())
+            if ($probeText -match 'Tools are not running') {
+                # vmrun gives up on its own (about a minute) with this message when the guest agent
+                # does not answer the probe. Seen live with checkToolsState still "running": agent
+                # stopped, guest rebooting, bugcheck screen, and also a healthy but slow guest whose
+                # process listing outlasted vmrun's wait while "job" kept working. Not a credential
+                # failure, so it must not be reported as 11.
+                Write-Host ("Auth ({0}) : UNREACHABLE - {1} (guest agent down, guest rebooting or crashed, or too slow for the process-list probe; a working 'job' proves the guest is usable)" -f $Profile, $probeText)
+                exit 13
+            }
+            Write-Host ("Auth ({0}) : FAILED - {1}" -f $Profile, $probeText)
             exit 11
         }
         $count = ($procs | Select-Object -First 1)

@@ -85,9 +85,52 @@ at the VM console instead. Note that the tools state can stay `running` while th
 is frozen at a debugger break. `Auth: OK` proves that the guest agent answered and the
 credential authenticated; it does not prove that a particular guest workload is usable.
 
+A guest that is merely **slow** lands on `13` too, and that is the usual false alarm:
+
+- Measured on a host with ~1.4 GB of 16 GB free and 30 GB committed: every guest operation
+  took 35-48 s, so the 45 s default intermittently reported `UNREACHABLE` for a healthy guest.
+  Raising `VM_AGENT_BRIDGE_STATUS_TIMEOUT` fixed it; nothing was wrong with the VM.
+- If `status` reports `UNREACHABLE` but the console shows a working desktop, check host memory
+  (`Get-CimInstance Win32_OperatingSystem`, committed bytes vs RAM) before touching the guest.
+
+The two probe failures are kept apart: if `checkToolsState` itself fails (`Cannot open VM`,
+`Incorrect password`, rejected `-vp`), `status` reports `FAILED - cannot query the VM` and exits
+`11`, not `13`. `13` means the VMX answered but the guest agent did not.
+
 Other verbs (`job`, `push`, `pull`, `run`, `reboot`) are still unbounded: `reboot`
 (`vmrun reset soft`) in particular does not return until the guest agent is back, so it
 can block for minutes if the next boot fails. Run it in the background and poll `status`.
+
+### 5a. Live observations (VMware Workstation 17.6.2, Windows 11 guest, 2026-12-02)
+
+`checkToolsState` did not track the guest agent. It kept printing `running` with exit code 0
+while the VMware Tools service was stopped (90 s), while the guest rebooted, and while the guest
+sat on a bugcheck screen. `vmware.log` recorded `Tools: Changing running status: 1 => 0` during
+the same periods. So on this setup the `SKIPPED` branch (tools state not `running`) is not reached
+once Tools has been running, and an absent agent shows up only at the next probe:
+
+```
+Auth (p) : FAILED - Error: VMware Tools are not running in the guest      (about 70 s, exit 11)
+```
+
+That was reported as `11`, a credential failure, although nothing was wrong with the credential.
+`status` now maps this vmrun message to `Auth (p) : UNREACHABLE - ...` and exit `13`.
+
+The same message also appeared for a guest that was up: after the Tools service restarted
+normally and again after a revert to a snapshot, `listProcessesInGuest` kept failing with it while
+`job` (`runProgramInGuest`) succeeded with `RC=0`. The host was short of memory (0.4-0.8 GB free of
+16 GB) and a successful `status` took 65 s. The process-list probe appears to run into vmrun's own
+wait limit before the wrapper's; that cause is an inference, not something that was measured.
+
+Consequences for callers:
+
+- A working `job` is the proof that the guest is usable. Do not block on `status` alone when the
+  host is loaded.
+- Exit `13` is "the guest agent did not answer this probe". It is not proof that the guest is down.
+- Not verified against a live guest: the `11` to `13` mapping was checked with a stub `vmrun`
+  (six scenarios), because the VM was in use.
+- Open: the probe is heavier than it needs to be. A cheaper authenticated call would be less
+  sensitive to load; it has not been tried.
 
 ## 6. A bare `vmrun` call cannot query an encrypted VM
 
@@ -123,19 +166,50 @@ the guest agent never starts.
 The sender of the NMI was not observed directly; the single-CPU result suggests the
 debugger's processor-freeze NMI arriving late, but that remains an inference.
 
+Correction, same day: the bugcheck is not limited to boots with a debugger connected. One boot
+with `debug on` and **no** host debugger (no `kd`, no serial pipe, no KDNET session) ended in
+`0x124` (NMI error source) about 80 s after a soft reset, with the host at 0.4-0.8 GB free
+memory. Six earlier boots without a debugger had been clean. Treat a single failed boot of a
+debug-enabled guest on this kind of host as this known problem, not as a new finding, and keep
+reboots to a minimum while the host is loaded.
+
 ## 8. `Auth: OK` does not mean an interactive Windows session exists
 
 Observed in a disposable Windows 11 fuzzing guest after reboot:
 
-- VMware `status` reported power running, Tools running and `Auth (pocstd): OK`.
+- VMware `status` reported power running, Tools running and `Auth (pocstd): OK`. Ordinary
+  `job` scripts, `push` and `pull` worked although nobody had logged on since boot.
 - `wsl.exe -l -v` nevertheless failed with `Wsl/E_ACCESSDENIED` while pocstd had no
-  interactive session. After the user logged in, the same WSL probe completed with exit 0.
+  interactive session, 20 minutes after boot as well as right after it, with `WslService`
+  running. After the user logged in, on the same boot, the same WSL probe completed with
+  exit 0. This was seen twice.
+- Scheduled tasks registered with `LogonType=Interactive` stayed `Ready` and did not start
+  until the user logged on.
 
 VMware Tools can authenticate and execute `job` without creating the interactive session
-that this WSL configuration requires. This is not a credential failure and does not mean
-that `status` should become a WSL-specific health check.
+that this WSL configuration requires (the wrapper never passes `-interactive` or
+`-activeWindow` to `vmrun`). This is not a credential failure and does not mean that `status`
+should become a WSL-specific health check.
+
+Why WSL refused was not isolated (user profile, per-user distribution registration under
+`HKCU\...\Lxss`, or the calling context), and running the same work from a task that does not
+need a logon (S4U, or "run whether user is logged on or not") was not tried. Do not read this
+as "WSL always needs an interactive logon".
 
 Run `examples/check-interactive-session.ps1` through `job` before such a workload. If no
 interactive session exists, stop and report it; do not try to log on through the wrapper or
 repeatedly reboot. A user can configure Autologon inside a disposable guest if reboots
 should recover the session automatically. The agent only checks and reports the result.
+
+Limits of automatic logon:
+
+- The bridge does not configure it and does not store a guest password in the guest. Do not
+  add either to the wrapper or to `config.json`. The user enters the password inside the guest
+  (for example with Sysinternals Autologon), and every snapshot taken afterwards contains it.
+- The other way out is to make the workload session-independent; that has not been verified
+  for WSL here.
+- Verify with a real reboot: a console session of the expected user exists and the workload
+  actually progresses. A registry value alone is not proof.
+- It fixes the missing session and nothing else. On a second VM a WSL
+  `CreateVm/ERROR_TIMEOUT` remained after logon and went away only after raising
+  `kernelBootTimeout` and `distributionStartTimeout` in `.wslconfig`.
