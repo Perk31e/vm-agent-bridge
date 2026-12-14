@@ -191,10 +191,29 @@ that this WSL configuration requires (the wrapper never passes `-interactive` or
 `-activeWindow` to `vmrun`). This is not a credential failure and does not mean that `status`
 should become a WSL-specific health check.
 
-Why WSL refused was not isolated (user profile, per-user distribution registration under
-`HKCU\...\Lxss`, or the calling context), and running the same work from a task that does not
-need a logon (S4U, or "run whether user is logged on or not") was not tried. Do not read this
-as "WSL always needs an interactive logon".
+Why WSL refused on that guest was not isolated (user profile, per-user distribution
+registration under `HKCU\...\Lxss`, or the calling context). Do not read this as "WSL always
+needs an interactive logon": a later test on a second VM shows that it does not.
+
+S4U test on a second VM (Windows 11, WSL 3.0.5.0, reported 2026-12-14): one scheduled task
+registered as S4U ran `wsl -l -v`, a command inside the distribution, and two real fuzzer runs
+of 20 iterations each. It ran in session 0 with the user's profile loaded and no window.
+
+- With the user logged on at the console: all exit codes 0, both fuzzer state counters advanced.
+- After `logoff`, with no interactive session of that user and no `explorer.exe`: the same
+  result.
+
+So on that VM an interactive session is not required for WSL or for the fuzzers; the session
+dependency came from the harness (Interactive tasks, visible windows), not from WSL. What this
+does not show:
+
+- It was run after a logoff, not after a reboot on which nobody had logged on yet, which is
+  the unattended-recovery case. Profile or WSL state may still have been warm.
+- The first guest, where `Wsl/E_ACCESSDENIED` was seen, was not tested this way.
+- The failing calls there went through `job` (Tools guest operations); the working ones here
+  went through an S4U task. The difference may be the calling token rather than the session,
+  but that comparison (`job` versus S4U on the same guest, logged off) has not been made.
+- S4U tokens carry no network credentials, and this was a short run, not a campaign.
 
 Run `examples/check-interactive-session.ps1` through `job` before such a workload. If no
 interactive session exists, stop and report it; do not try to log on through the wrapper or
@@ -208,8 +227,9 @@ Limits of automatic logon:
   (for example with Sysinternals Autologon), and every snapshot taken afterwards contains it.
 - The password does not belong in a command line, a `job` script or a log either. Sysinternals
   Autologon also accepts the credentials as arguments; do not use that form through the bridge.
-- The other way out is to make the workload session-independent; that has not been verified
-  for WSL here.
+- The other way out is to make the workload session-independent, for example an S4U task for
+  the worker and a separate read-only window for watching progress. See the S4U test above for
+  what has and has not been verified.
 - Verify with a real reboot: a console session of the expected user exists and the workload
   actually progresses. A registry value alone is not proof.
 - Reading `AutoAdminLogon` and `DefaultUserName` under Winlogon is a reasonable pre-check before
