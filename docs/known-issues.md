@@ -82,7 +82,8 @@ Auth (p) : UNREACHABLE - guest agent did not answer ...   tools state stale, gue
 
 `13` is not a credential failure (`11`). Do not re-create credentials because of it. Look
 at the VM console instead. Note that the tools state can stay `running` while the guest
-is frozen at a debugger break, so only `Auth: OK` proves the guest is usable.
+is frozen at a debugger break. `Auth: OK` proves that the guest agent answered and the
+credential authenticated; it does not prove that a particular guest workload is usable.
 
 A guest that is merely **slow** lands on `13` too, and that is the usual false alarm:
 
@@ -172,38 +173,43 @@ memory. Six earlier boots without a debugger had been clean. Treat a single fail
 debug-enabled guest on this kind of host as this known problem, not as a new finding, and keep
 reboots to a minimum while the host is loaded.
 
-## 8. `Auth: OK` does not mean somebody is logged on in the guest
+## 8. `Auth: OK` does not mean an interactive Windows session exists
 
-The wrapper runs guest programs with `vmrun runProgramInGuest -gu <user> -gp <pw>` and never
-passes `-interactive` or `-activeWindow`. That works at the Windows logon screen: `status`
-(`Auth: OK`), `job`, `push`, `pull` and ordinary diagnostic scripts all succeeded on a guest
-where nobody had logged on since boot (Windows 11 guest, reported 2026-12-04). So `Auth: OK`
-proves that guest operations authenticate. It says nothing about an interactive session.
+Observed in a disposable Windows 11 fuzzing guest after reboot:
 
-Work that is tied to a user session still needs one. Observed on the same guest:
-
+- VMware `status` reported power running, Tools running and `Auth (pocstd): OK`. Ordinary
+  `job` scripts, `push` and `pull` worked although nobody had logged on since boot.
+- `wsl.exe -l -v` nevertheless failed with `Wsl/E_ACCESSDENIED` while pocstd had no
+  interactive session, 20 minutes after boot as well as right after it, with `WslService`
+  running. After the user logged in, on the same boot, the same WSL probe completed with
+  exit 0. This was seen twice.
 - Scheduled tasks registered with `LogonType=Interactive` stayed `Ready` and did not start
   until the user logged on.
-- `wsl -l -v` and other WSL calls failed with `Wsl/E_ACCESSDENIED` before logon although
-  `WslService` was running, 20 minutes after boot as well as right after it. On the same boot,
-  without a restart, they succeeded once the user had logged on. This was seen twice.
+
+VMware Tools can authenticate and execute `job` without creating the interactive session
+that this WSL configuration requires (the wrapper never passes `-interactive` or
+`-activeWindow` to `vmrun`). This is not a credential failure and does not mean that `status`
+should become a WSL-specific health check.
 
 Why WSL refused was not isolated (user profile, per-user distribution registration under
 `HKCU\...\Lxss`, or the calling context), and running the same work from a task that does not
-need a logon (S4U, or "run whether user is logged on or not") was not tried. Do not read this as
-"WSL always needs an interactive logon".
+need a logon (S4U, or "run whether user is logged on or not") was not tried. Do not read this
+as "WSL always needs an interactive logon".
 
-What to do with it:
+Run `examples/check-interactive-session.ps1` through `job` before such a workload. If no
+interactive session exists, stop and report it; do not try to log on through the wrapper or
+repeatedly reboot. A user can configure Autologon inside a disposable guest if reboots
+should recover the session automatically. The agent only checks and reports the result.
 
-- The bridge does not configure automatic logon and does not store a guest password in the
-  guest. Do not add either to the wrapper or to `config.json`.
-- If a workload has to survive a reboot unattended and depends on a session, there are two
-  ways out: make it session-independent, or enable automatic logon on that one VM. Automatic
-  logon is acceptable only on an isolated, disposable analysis VM; the user enters the password
-  inside the guest (for example with Sysinternals Autologon), and every snapshot taken afterwards
-  contains it.
+Limits of automatic logon:
+
+- The bridge does not configure it and does not store a guest password in the guest. Do not
+  add either to the wrapper or to `config.json`. The user enters the password inside the guest
+  (for example with Sysinternals Autologon), and every snapshot taken afterwards contains it.
+- The other way out is to make the workload session-independent; that has not been verified
+  for WSL here.
 - Verify with a real reboot: a console session of the expected user exists and the workload
   actually progresses. A registry value alone is not proof.
-- Automatic logon fixes the missing session and nothing else. On a second VM a WSL
+- It fixes the missing session and nothing else. On a second VM a WSL
   `CreateVm/ERROR_TIMEOUT` remained after logon and went away only after raising
   `kernelBootTimeout` and `distributionStartTimeout` in `.wslconfig`.

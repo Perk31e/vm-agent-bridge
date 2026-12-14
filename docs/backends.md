@@ -43,6 +43,9 @@ and will probably need small fixes on first contact. Please send them.
     `Out-File -Encoding utf8`; the wrapper reads logs as UTF-8.
   - Admin guest accounts get a full High-integrity token through Tools (UAC does not filter
     it), so `bcdedit`, service control and the like work from `-Profile admin`.
+  - Tools-based execution does not itself create an interactive Windows logon session.
+    Workloads that need one, such as WSL in some configurations, still require a logged-in
+    user even when `status` reports `Auth: OK`.
 
 ## VirtualBox (`VBoxManage guestcontrol`)
 
