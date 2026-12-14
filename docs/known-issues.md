@@ -202,18 +202,31 @@ of 20 iterations each. It ran in session 0 with the user's profile loaded and no
 - With the user logged on at the console: all exit codes 0, both fuzzer state counters advanced.
 - After `logoff`, with no interactive session of that user and no `explorer.exe`: the same
   result.
+- After a reboot on which nobody had logged on (automatic logon switched off for the test,
+  console session `Conn` only, no `explorer.exe`): the same result again.
+
+On that last boot a direct `wsl` call from `job` was made as well, as the same user and also in
+session 0. Every call failed with `Wsl/Service/WSL_E_DISTRO_NOT_FOUND`: the Tools guest-operation
+context did not see the user's WSL distribution, while the S4U task did.
 
 So on that VM an interactive session is not required for WSL or for the fuzzers; the session
-dependency came from the harness (Interactive tasks, visible windows), not from WSL. What this
-does not show:
+dependency came from the harness (Interactive tasks, visible windows), not from WSL. What
+decides is the calling context: a direct `wsl` call from `job` fails without a logged-on user,
+an S4U task started from `job` works.
 
-- It was run after a logoff, not after a reboot on which nobody had logged on yet, which is
-  the unattended-recovery case. Profile or WSL state may still have been warm.
-- The first guest, where `Wsl/E_ACCESSDENIED` was seen, was not tested this way.
-- The failing calls there went through `job` (Tools guest operations); the working ones here
-  went through an S4U task. The difference may be the calling token rather than the session,
-  but that comparison (`job` versus S4U on the same guest, logged off) has not been made.
-- S4U tokens carry no network credentials, and this was a short run, not a campaign.
+Pattern that follows for WSL work that must survive a reboot unattended: register an S4U task
+for the worker once, start it with `job` (`Start-ScheduledTask`), and read its log back with
+`job` or `pull`. Do not call `wsl.exe` directly from a `job` script unless a user is logged on.
+
+What this does not show:
+
+- The first guest was only half tested. On a boot without logon the direct `wsl` calls from
+  `job` failed again with `Wsl/E_ACCESSDENIED`, but registering the S4U task was refused there
+  (`Register-ScheduledTask`, `0x80070005`), so whether S4U works on that guest is unknown.
+  Registering such a task can need administrative rights; set it up beforehand.
+- The two guests fail differently from `job` (`WSL_E_DISTRO_NOT_FOUND` versus
+  `E_ACCESSDENIED`). The reason was not found.
+- S4U tokens carry no network credentials, and these were short runs, not a campaign.
 
 Run `examples/check-interactive-session.ps1` through `job` before such a workload. If no
 interactive session exists, stop and report it; do not try to log on through the wrapper or
