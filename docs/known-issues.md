@@ -206,10 +206,21 @@ Limits of automatic logon:
 - The bridge does not configure it and does not store a guest password in the guest. Do not
   add either to the wrapper or to `config.json`. The user enters the password inside the guest
   (for example with Sysinternals Autologon), and every snapshot taken afterwards contains it.
+- The password does not belong in a command line, a `job` script or a log either. Sysinternals
+  Autologon also accepts the credentials as arguments; do not use that form through the bridge.
 - The other way out is to make the workload session-independent; that has not been verified
   for WSL here.
 - Verify with a real reboot: a console session of the expected user exists and the workload
   actually progresses. A registry value alone is not proof.
+- Reading `AutoAdminLogon` and `DefaultUserName` under Winlogon is a reasonable pre-check before
+  that reboot (never print a password), but only in one direction: `AutoAdminLogon=0` explains
+  why no session appeared, while `AutoAdminLogon=1` still needs the reboot. A missing
+  `DefaultPassword` value does not mean the setup failed, because Sysinternals Autologon keeps
+  the secret in LSA instead of that value. Seen on a second VM: `AutoAdminLogon=1`, no
+  `DefaultPassword`, and the user's console session came up after one graceful reboot.
+- A workload that needs the desktop shell, such as the visible fuzzer windows here, should
+  also wait until `explorer.exe` runs as that user. A workload that only needs the session does
+  not need this check.
 - It fixes the missing session and nothing else. On a second VM a WSL
   `CreateVm/ERROR_TIMEOUT` remained after logon and went away only after raising
   `kernelBootTimeout` and `distributionStartTimeout` in `.wslconfig`.
