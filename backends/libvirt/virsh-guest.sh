@@ -106,11 +106,16 @@ case "$cmd" in
     else guest_exec /bin/mkdir -p "$VAB_GUEST_WORK_DIR" >/dev/null 2>&1 || true; fi
     host_launcher="$job_dir/$base$(vab_launcher_ext)"; vab_launcher_text "$guest_script" "$guest_log" > "$host_launcher"
     guest_write_file "$host_script" "$guest_script"; guest_write_file "$host_launcher" "$guest_launcher"
-    interp "$guest_launcher"; guest_exec "${ia[@]}" >/dev/null 2>&1 || true
+    # Replace any log of an earlier job with this name. If this write fails, "set -e" stops
+    # the job here, before anything runs.
+    vab_job_marker "$host_log"; guest_write_file "$host_log" "$guest_log"
+    # The launcher ends with "echo RC=...", so it returns 0 whatever the script returned.
+    interp "$guest_launcher"; run_rc=0; run_err="$(guest_exec "${ia[@]}" 2>&1 >/dev/null)" || run_rc=$?
+    [ "$run_rc" = 0 ] || [ -z "$run_err" ] || printf '%s\n' "$run_err" >&2
     guest_read_file "$guest_log" "$host_log"
-    echo "---- $leaf (guest log: $guest_log, host copy: $host_log) ----"; cat "$host_log"; echo "----"
-    rc="$(vab_exit_code_from_log "$host_log")"; [ -n "$rc" ] || { echo "warning: no RC= line in log" >&2; exit 1; }
-    exit "$rc" ;;
+    echo "---- $leaf (guest log: $guest_log, host copy: $host_log) ----"
+    # 13 when the agent went away and the log is not complete; otherwise 1.
+    if [ "$run_rc" = 13 ]; then vab_job_result "$host_log" "$run_rc" 13; else vab_job_result "$host_log" "$run_rc"; fi ;;
   raw)   [ ${#args[@]} -eq 1 ] || vab_die "usage: raw '<json qemu-agent command>'"; qga "${args[0]}" ;;
   *) vab_die "unknown verb '$cmd'" ;;
 esac

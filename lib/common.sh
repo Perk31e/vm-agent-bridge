@@ -35,10 +35,11 @@ vab_profile_field() {
 }
 
 # vab_secret <profile>  -> prints the password to stdout (capture it, never echo it)
+# Call it through vab_load_auth, not directly: see there.
 vab_secret() {
   local profile="$1" store ref
-  store="$(vab_profile_field "$profile" store)"
-  ref="$(vab_profile_field "$profile" ref)"
+  store="$(vab_profile_field "$profile" store)" || return 1
+  ref="$(vab_profile_field "$profile" ref)" || return 1
   case "$store" in
     keychain)
       command -v security >/dev/null 2>&1 || vab_die "'security' not found; keychain store needs macOS"
@@ -52,6 +53,24 @@ vab_secret() {
       ;;
     *) vab_die "credential store '$store' is not supported by the shell backends (use keychain or secret-tool)" ;;
   esac
+}
+
+# vab_load_auth <profile>: sets VAB_AUTH_USER and VAB_AUTH_PW, or ends the script.
+# Call it as a plain command at the top level of a verb, before the first hypervisor call that
+# logs in. Never call it inside "if", "||", "&&" or "$( )": bash switches "set -e" off there
+# and an "exit" would only leave the subshell. That is how a secret that could not be read
+# once became a login attempt with an empty password.
+VAB_AUTH_USER="" VAB_AUTH_PW="" VAB_AUTH_LOADED=0
+vab_load_auth() {
+  VAB_AUTH_USER="$(vab_profile_field "$1" username)" || exit 1
+  VAB_AUTH_PW="$(vab_secret "$1")" || exit 1
+  [ -n "$VAB_AUTH_PW" ] || vab_die "the stored secret for profile '$1' is empty. The user must create it again with setup/unix/new-guest-credential.sh --profile $1"
+  VAB_AUTH_LOADED=1
+}
+# vab_require_auth: for the functions that log in. Returns 1 when vab_load_auth has not run.
+vab_require_auth() {
+  [ "$VAB_AUTH_LOADED" = 1 ] && [ -n "$VAB_AUTH_PW" ] && return 0
+  echo "vm-agent-bridge: internal error: credential not loaded, the hypervisor was not called" >&2; return 1
 }
 
 vab_guest_path() {
@@ -88,5 +107,24 @@ vab_launcher_text() {
 }
 
 vab_launcher_ext() { if [ "$VAB_GUEST_OS" = "windows" ]; then echo ".launcher.cmd"; else echo ".launcher.sh"; fi; }
+
+# vab_job_marker <host-file>: the text a job puts into the guest log before the launcher runs.
+# The launcher overwrites it. If it is still there afterwards, the launcher never started, and the
+# log of an earlier job with the same name cannot be mistaken for this run's result.
+vab_job_marker() { printf 'vm-agent-bridge: job submitted, the launcher has not written this log yet\n' > "$1"; }
+
+# vab_job_result <host-log> <launcher-exit-code> [<code-to-use-without-RC-line>]
+# Prints the log and exits with the code from its last RC= line.
+vab_job_result() {
+  local log="$1" run_rc="$2" fallback="${3:-1}" rc
+  cat "$log"; echo "----"
+  rc="$(vab_exit_code_from_log "$log")"
+  if [ -z "$rc" ]; then
+    echo "vm-agent-bridge: no RC= line in the log: the script did not start or did not finish (the launcher call returned $run_rc)" >&2
+    exit "$fallback"
+  fi
+  [ "$run_rc" = 0 ] || echo "vm-agent-bridge: warning: the launcher call returned $run_rc, but the log is complete; using RC=$rc" >&2
+  exit "$rc"
+}
 
 vab_exit_code_from_log() { sed -n 's/^RC=\(-\{0,1\}[0-9]\{1,\}\)[[:space:]]*$/\1/p' "$1" | tail -n 1; }

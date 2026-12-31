@@ -6,8 +6,8 @@ shaped the wrapper.
 
 | Backend | Script | Verified |
 |---|---|---|
-| VMware Workstation / Fusion / Player | `backends/vmware/vmrun-guest.ps1`, `vmrun-guest.sh` | **ps1: yes** (Win11 host, WS 26, Win11 guest); sh: no |
-| VirtualBox | `backends/virtualbox/vbox-guest.ps1`, `vbox-guest.sh` | no |
+| VMware Workstation / Fusion / Player | `backends/vmware/vmrun-guest.ps1`, `vmrun-guest.sh` | **ps1: yes** (Win11 host, WS 26, Win11 guest); sh: no (fake `vmrun` only) |
+| VirtualBox | `backends/virtualbox/vbox-guest.ps1`, `vbox-guest.sh` | no (sh: fake `VBoxManage` only) |
 | Hyper-V | `backends/hyperv/hyperv-guest.ps1` | **yes** (Win11 Pro host, Win11 26H2 guest, admin and standard guest accounts) |
 | libvirt / QEMU | `backends/libvirt/virsh-guest.sh` | **yes**, Linux guest (Ubuntu 26.04 host with KVM, Ubuntu 24.04 guest); Windows guest: no |
 
@@ -147,6 +147,16 @@ and will probably need small fixes on first contact. Please send them.
 
 Copy the closest wrapper, keep the verbs and their exit codes (`10` = VM not running, `11` =
 auth failed, `12` = host prerequisite missing, `13` = guest agent not running or not answering
-(implemented by `status` in `vmrun-guest.ps1` and `virsh-guest.sh`), otherwise the guest script's code), load the
+(implemented by `status` in `vmrun-guest.ps1`, `vmrun-guest.sh` and `virsh-guest.sh`), otherwise the guest script's code), load the
 credential through `lib/common.*`, and never let the password reach stdout, stderr or a log.
 Add a row to the tables above with "Verified: no" until someone has run it for real.
+
+Two rules for a shell wrapper, both learned from bugs:
+
+- Load the credential with `vab_load_auth` as a plain command at the top level of the verb.
+  Inside `if`, `||`, `&&` or `$( )` bash switches `set -e` off, and a failed read of the secret
+  once went on to a login attempt with an empty password. The login function must refuse to call
+  the hypervisor when nothing is loaded (`vab_require_auth`).
+- In `job`, replace the guest log before the launcher runs (`vab_job_marker`), stop if that
+  fails, and keep the launcher's exit code (`vab_job_result`). Otherwise a launcher that never
+  starts hands back the log of an earlier job with the same name.

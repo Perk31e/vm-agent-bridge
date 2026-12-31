@@ -45,6 +45,8 @@ case "$cmd" in
   guest-file-close) echo '{"return":{}}' ;;
   guest-exec)
     path="$(jq -r '.arguments.path' <<<"$json")"
+    # Refuse to start the launcher, but still allow the mkdir before it.
+    if [ -n "${VAB_STUB_EXEC_FAIL:-}" ] && [ "$path" = /bin/sh ]; then echo 'error: stub refuses guest-exec' >&2; exit 1; fi
     argv=(); while IFS= read -r one; do argv+=("$one"); done < <(jq -r '.arguments.arg[]' <<<"$json")
     n="$(( $(cat "$state/next" 2>/dev/null || echo 1000) + 1 ))"; echo "$n" > "$state/next"
     rc=0; "$path" "${argv[@]}" > "$state/p$n.out" 2> "$state/p$n.err" || rc=$?
@@ -121,3 +123,13 @@ rc=0; VAB_STUB_AGENT_DOWN=1 timeout 20 "$wrapper" job "$work/hello-job.sh" >/dev
 rc=0; VAB_STUB_AGENT_DOWN=1 timeout 20 "$wrapper" run "$work/guest/hello-job.sh" >/dev/null 2>&1 || rc=$?
 [ "$rc" = 13 ] || fail "run with a silent agent exits $rc, expected 13"
 echo 'PASS: a powered-off guest gives 10 and a silent agent ends the call instead of hanging.'
+
+# A launcher that never starts must not hand back the log of an earlier job with the same name.
+printf '#!/bin/sh\necho old-run-output\nexit 7\n' > "$work/stale.sh"
+rc=0; "$wrapper" job "$work/stale.sh" >/dev/null 2>&1 || rc=$?
+[ "$rc" = 7 ] || fail "the first run of stale.sh exits $rc, expected 7"
+rc=0; out="$(VAB_STUB_EXEC_FAIL=1 timeout 20 "$wrapper" job "$work/stale.sh" 2>&1)" || rc=$?
+[ "$rc" = 13 ] || fail "job whose launcher cannot start exits $rc, expected 13"
+case "$out" in *old-run-output*|*RC=7*) fail "the old log was reported as this run's result: $out" ;; esac
+case "$out" in *"stub refuses guest-exec"*) ;; *) fail "the reason is missing from the output: $out" ;; esac
+echo 'PASS: job does not report the log of an earlier run when the launcher cannot start.'

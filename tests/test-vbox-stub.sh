@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# Drives backends/virtualbox/vbox-guest.sh with a fake VBoxManage and a fake secret-tool.
+# No VM and no real credential is used. Requires: bash, jq.
+# The fake's exit codes and messages are assumptions: this test shows which path the wrapper
+# takes, not how a real VBoxManage behaves.
+set -uo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+w="$here/../backends/virtualbox/vbox-guest.sh"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+mkdir -p "$T/bin" "$T/cfg" "$T/creds"
+
+cat > "$T/bin/VBoxManage" <<'S'
+#!/usr/bin/env bash
+if [ "$1" = showvminfo ]; then
+  if [ "$STUB_MODE" = off ]; then echo 'VMState="poweroff"'; else echo 'VMState="running"'; fi
+  echo 'GuestAdditionsRunLevel=2'; exit 0
+fi
+[ "$1" = guestcontrol ] || { echo "stub: unsupported $1" >&2; exit 1; }
+sub="$3"; shift 3
+pw=UNSET
+while :; do case "${1:-}" in --username) shift 2;; --passwordfile) pw="$(cat "$2")"; pwf="$2"; shift 2;; *) break;; esac; done
+if [ "$pw" = UNSET ]; then p=none; elif [ -z "$pw" ]; then p=EMPTY; else p=set; fi
+echo "$sub pw=$p mode=$(stat -c %a "$pwf" 2>/dev/null) args=$*" >> "$STUB_LOG"
+[ "$pw" = dummy ] || { echo 'VBoxManage: error: The specified user was not able to logon on guest' >&2; exit 1; }
+case "$sub" in
+  mkdir) [ "$1" = --parents ] && shift; mkdir -p "$1" ;;
+  copyto) shift; d="$1"; shift
+    for f in "$@"; do
+      case "$f" in *.log) [ "${STUB_LOGCOPY:-}" = fail ] && { echo 'VBoxManage: error: stub refuses to copy the log' >&2; exit 1; } ;; esac
+      cp "$f" "$d/"
+    done ;;
+  copyfrom) shift; cp "$2" "$1/" ;;
+  run)
+    exe=""
+    while [ $# -gt 0 ]; do case "$1" in --exe) exe="$2"; shift 2;; --wait-stdout|--wait-stderr) shift;; --) shift; break;; *) break;; esac; done
+    shift   # argv0
+    [ "${STUB_RUN:-}" = fail ] && { echo 'VBoxManage: error: stub refuses to start the program' >&2; exit 1; }
+    "$exe" "$@" ;;
+  *) echo "stub: $sub $*" ;;
+esac
+S
+cat > "$T/bin/secret-tool" <<'S'
+#!/bin/sh
+case "${STUB_SECRET:-ok}" in missing) exit 1 ;; empty) exit 0 ;; wrong) printf wrong ;; *) printf dummy ;; esac
+S
+chmod +x "$T"/bin/*
+export PATH="$T/bin:$PATH" VBOXMANAGE="$T/bin/VBoxManage" STUB_LOG="$T/log" STUB_MODE=on
+export VM_AGENT_BRIDGE_CONFIG="$T/cfg/config.json"
+g="$T/guest"
+jq -n --arg wd "$g" --arg cd "$T/creds" \
+  '{backend:"virtualbox",vm:"stub-vm",guestOS:"linux",guestWorkDir:$wd,credDir:$cd,profiles:{user:{username:"labuser",store:"secret-tool",ref:"user"}}}' > "$VM_AGENT_BRIDGE_CONFIG"
+
+fails=0; out=""; rc=0
+call() { : > "$STUB_LOG"; rc=0; out="$(timeout 60 "$@" 2>&1)" || rc=$?; }
+ok()   { echo "PASS: $1"; }
+bad()  { echo "FAIL: $1"; printf '%s\n' "$out" | sed 's/^/      /'; echo "      VBoxManage calls: $(tr '\n' ';' < "$STUB_LOG")"; fails=$((fails+1)); }
+check() { if eval "$2"; then ok "$1"; else bad "$1 (exit $rc)"; fi; }
+no_login() { [ ! -s "$STUB_LOG" ]; }
+no_pwfile_left() { [ -z "$(ls -A "$T/creds")" ]; }
+
+call "$w" status; check "status: 0 with the guest user name" '[ $rc = 0 ] && grep -q "^Auth (user) : OK (" <<<"$out"'
+check "the password file had mode 600 and is gone afterwards" 'grep -q "mode=600" "$STUB_LOG" && no_pwfile_left'
+STUB_MODE=off call "$w" status;     check "status: 10 when the VM is off" '[ $rc = 10 ] && no_login'
+STUB_SECRET=wrong call "$w" status; check "status: 11 for a wrong password" '[ $rc = 11 ]'
+
+printf '#!/bin/bash\na=(1 2 3); echo "n=${#a[@]}"; exit 7\n' > "$T/a.sh"
+mkdir -p "$T/dl"
+for v in status "job $T/a.sh" "push $T/a.sh $g" "pull $g/a.sh $T/dl" "run $g/a.sh" reboot "raw stat $g"; do
+  # shellcheck disable=SC2086
+  STUB_SECRET=missing call "$w" $v; check "unreadable secret, $v: exit 1 and no VBoxManage login" '[ $rc = 1 ] && no_login && no_pwfile_left'
+  # shellcheck disable=SC2086
+  STUB_SECRET=empty call "$w" $v;   check "empty secret, $v: exit 1 and no VBoxManage login" '[ $rc = 1 ] && no_login && no_pwfile_left'
+done
+
+call "$w" job "$T/a.sh"; check "job: bash script with an array returns 7" '[ $rc = 7 ] && grep -q "^n=3$" <<<"$out"'
+STUB_MODE=off call "$w" job "$T/a.sh"; check "job: 10 when the VM is off" '[ $rc = 10 ] && no_login'
+STUB_RUN=fail call "$w" job "$T/a.sh"
+check "job: launcher never started -> exit 1, the old log is not reported" \
+  '[ $rc = 1 ] && ! grep -q "^RC=7$" <<<"$out" && ! grep -q "^n=3$" <<<"$out" && grep -q "stub refuses to start" <<<"$out"'
+call "$w" job "$T/a.sh"   # put a complete a.log back
+STUB_LOGCOPY=fail call "$w" job "$T/a.sh"
+check "job: the log cannot be replaced -> stops before running anything" \
+  '[ $rc != 0 ] && [ $rc != 7 ] && ! grep -q "^run " "$STUB_LOG" && ! grep -q "^RC=7$" <<<"$out"'
+
+head -c 100000 /dev/urandom > "$T/b"
+call "$w" push "$T/b" "$g"; r1=$rc; call "$w" pull "$g/b" "$T/dl"
+check "push and pull round-trip" '[ $r1 = 0 ] && [ $rc = 0 ] && cmp -s "$T/b" "$T/dl/b"'
+STUB_MODE=off call "$w" push "$T/b" "$g"; check "push: 10 when the VM is off" '[ $rc = 10 ] && no_login'
+printf 'exit 4\n' > "$g/r.sh"; call "$w" run "$g/r.sh"; check "run: returns the exit code (4)" '[ $rc = 4 ]'
+
+[ "$fails" = 0 ] || { echo "$fails check(s) failed"; exit 1; }
+echo "All checks passed."
