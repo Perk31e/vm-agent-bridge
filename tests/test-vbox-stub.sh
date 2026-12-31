@@ -18,9 +18,9 @@ fi
 [ "$1" = guestcontrol ] || { echo "stub: unsupported $1" >&2; exit 1; }
 sub="$3"; shift 3
 pw=UNSET
-while :; do case "${1:-}" in --username) shift 2;; --passwordfile) pw="$(cat "$2")"; pwf="$2"; shift 2;; *) break;; esac; done
+while :; do case "${1:-}" in --username) shift 2;; --passwordfile) if [ "$2" = stdin ]; then pw="$(cat)"; pwf=stdin; else pw="$(cat "$2")"; pwf=file; fi; shift 2;; *) break;; esac; done
 if [ "$pw" = UNSET ]; then p=none; elif [ -z "$pw" ]; then p=EMPTY; else p=set; fi
-echo "$sub pw=$p mode=$(stat -c %a "$pwf" 2>/dev/null) args=$*" >> "$STUB_LOG"
+echo "$sub pw=$p from=${pwf:-none} args=$*" >> "$STUB_LOG"
 [ "${STUB_MODE:-}" = hang ] && sleep 5
 [ "$pw" = dummy ] || { echo 'VBoxManage: error: The specified user was not able to logon on guest' >&2; exit 1; }
 case "$sub" in
@@ -60,7 +60,7 @@ no_login() { [ ! -s "$STUB_LOG" ]; }
 no_pwfile_left() { [ -z "$(ls -A "$T/creds")" ]; }
 
 call "$w" status; check "status: 0 with the guest user name" '[ $rc = 0 ] && grep -q "^Auth (user) : OK (" <<<"$out"'
-check "the password file had mode 600 and is gone afterwards" 'grep -q "mode=600" "$STUB_LOG" && no_pwfile_left'
+check "the password goes through stdin, not a file" 'grep -q "from=stdin" "$STUB_LOG" && ! grep -q "from=file" "$STUB_LOG" && no_pwfile_left'
 STUB_MODE=off call "$w" status;     check "status: 10 when the VM is off" '[ $rc = 10 ] && no_login'
 STUB_SECRET=wrong call "$w" status; check "status: 11 for a wrong password" '[ $rc = 11 ]'
 
@@ -91,7 +91,7 @@ done
 printf 'printf no-newline\n' > "$T/nl.sh"
 call "$w" job "$T/nl.sh"; check "job: output without a final newline still returns 0" '[ $rc = 0 ] && grep -q "^no-newline$" <<<"$out"'
 
-# Ended while VBoxManage runs: the password file must be gone, whether the signal reaches only the
+# Ended while VBoxManage runs: no file may exist at any time, whether the signal reaches only the
 # wrapper or its whole process group (Ctrl-C, timeout). setsid gives the wrapper its own group.
 for v in status "job $T/a.sh" "raw stat $g"; do for how in one group; do
   : > "$STUB_LOG"; out=""; rc=0
@@ -101,7 +101,7 @@ for v in status "job $T/a.sh" "raw stat $g"; do for how in one group; do
   seen="$(find "$T/creds" -name '.tmp-passwordfile.*' | wc -l)"
   if [ "$how" = one ]; then kill -TERM "$p"; else kill -TERM -- "-$p"; fi
   wait "$p" 2>/dev/null || rc=$?
-  check "$v ended by SIGTERM ($how): no password file left" '[ "$seen" -eq 1 ] && [ $rc != 0 ] && no_pwfile_left'
+  check "$v ended by SIGTERM ($how): no password file left" '[ "$seen" -eq 0 ] && [ -s "$STUB_LOG" ] && [ $rc != 0 ] && no_pwfile_left'
   kill -KILL -- "-$p" 2>/dev/null; rm -f "$T"/creds/.tmp-*
 done; done
 echo x > "$T/creds/.tmp-passwordfile.old"; touch -t 202001010000 "$T/creds/.tmp-passwordfile.old"

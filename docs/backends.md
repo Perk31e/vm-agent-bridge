@@ -65,11 +65,12 @@ and will probably need small fixes on first contact. Please send them.
 ## VirtualBox (`VBoxManage guestcontrol`)
 
 - **Needs:** Guest Additions running (run level 2 or higher). VBoxManage 6.1+ for `--passwordfile`.
-- **Credential path:** `--username <user> --passwordfile <file>`. The wrapper writes the file
-  into your credential directory (already ACL/mode locked), uses it for one call, deletes it in
-  a `finally`. Nothing on the command line. The shell wrapper also deletes it when Ctrl-C or
-  SIGTERM ends the script. After SIGKILL or a power loss it stays; the next call removes password
-  files older than an hour.
+- **Credential path:** `--username <user> --passwordfile <file>`. `vbox-guest.ps1` writes the
+  file into your credential directory (already ACL locked), uses it for one call, deletes it in
+  a `finally`. `vbox-guest.sh` writes no file: it passes `stdin` as the file name and sends the
+  password through a pipe. The manual names it only for `unattended`. It is in the source of 7.1,
+  and a real VBoxManage 7.0.16 was seen reading the password from stdin for `run`, `mkdir`,
+  `copyto`, `copyfrom` and `stat` (no VM was running). Nothing on the command line.
 - **Refused login:** in `vbox-guest.sh`, `job` and `push` stop with `11` after the first refused
   login, so a wrong password costs one attempt per call and not several. This rests on the text
   of VBoxManage's error message and was only tried with a fake `VBoxManage`. `vmrun-guest.sh job`
@@ -177,7 +178,7 @@ Four rules for a shell wrapper, all learned from bugs:
 - In `job`, replace the guest log before the launcher runs (`vab_job_marker`), stop if that
   fails, and keep the launcher's exit code (`vab_job_result`). Otherwise a launcher that never
   starts hands back the log of an earlier job with the same name.
-- Never call a function that creates a password file inside `$( )` or a pipe. The variable with
-  its name is then set only in the subshell, and the `EXIT` trap cannot delete the file.
+- Do not write the password to a file, not even briefly. An `EXIT` trap does not always delete
+  it: a second SIGTERM (`timeout` sends two) or a subshell gets in the way. Use a pipe.
 - Stop at the first refused login. Every further call is another failed login and can lock the
   guest account.

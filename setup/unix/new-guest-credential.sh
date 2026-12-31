@@ -51,7 +51,7 @@ echo "  VM      : $vm"
 echo "  Profile : $profile"
 echo
 
-# ---- 1. credential directory (used for config + temp password files; secrets live in the OS store)
+# ---- 1. credential directory (used for config; secrets live in the OS store)
 if [ -z "$cred_dir" ]; then
   echo "Where should vm-agent-bridge keep its credential directory?"
   echo "Recommended: $recommended"
