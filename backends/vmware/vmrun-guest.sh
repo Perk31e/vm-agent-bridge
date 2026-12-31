@@ -19,7 +19,7 @@ profile="user" no_wait=0 args=()
 cmd="${1:-}"; shift || true
 while [ $# -gt 0 ]; do
   case "$1" in
-    --profile) profile="$2"; shift 2 ;;
+    --profile) [ $# -ge 2 ] || vab_die "--profile needs a value"; profile="$2"; shift 2 ;;
     --no-wait) no_wait=1; shift ;;
     *) args+=("$1"); shift ;;
   esac
@@ -108,6 +108,7 @@ case "$cmd" in
   reboot) vmrun_plain reset "$VAB_VM" soft && echo 'reboot requested (graceful). Poll "status" until Tools is running again.' ;;
   job)
     [ ${#args[@]} -eq 1 ] || vab_die "usage: job <hostScript> [--profile p]"
+    vab_check_job_script "${args[0]}"
     host_script="$(cd "$(dirname "${args[0]}")" && pwd)/$(basename "${args[0]}")"
     leaf="$(basename "$host_script")"; base="${leaf%.*}"
     case "$leaf" in *" "*) vab_die "script file name must not contain spaces";; esac

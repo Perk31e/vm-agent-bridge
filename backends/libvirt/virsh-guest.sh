@@ -18,12 +18,15 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 no_wait=0 args=()
 cmd="${1:-}"; shift || true
 while [ $# -gt 0 ]; do
-  case "$1" in --no-wait) no_wait=1; shift ;; --profile) shift 2 ;; *) args+=("$1"); shift ;; esac
+  case "$1" in --no-wait) no_wait=1; shift ;; --profile) [ $# -ge 2 ] || vab_die "--profile needs a value"; shift 2 ;; *) args+=("$1"); shift ;; esac
 done
 [ -n "$cmd" ] || vab_die "usage: $(basename "$0") <status|push|pull|run|reboot|job|raw> ..."
 vab_load_config
 command -v virsh >/dev/null 2>&1 || vab_die "virsh not found"
 
+# virsh translates its output: on a Korean host "domstate" prints "실행 중" and not "running", and
+# a running guest was taken for one that is off (10).
+virsh() { LC_ALL=C command virsh "$@"; }
 qga() { virsh qemu-agent-command "$VAB_VM" "$1" --timeout 30; }
 
 # Verbs that need the guest stop here with 10 when the domain is not running, like "status".
@@ -55,7 +58,7 @@ guest_exec() {  # guest_exec <path> [args...]
   printf '%s' "$st" | jq -r '.return."out-data" // empty' | base64 -d || true
   printf '%s' "$st" | jq -r '.return."err-data" // empty' | base64 -d >&2 || true
   # A program ended by a signal has no exitcode; report it the way a shell does.
-  return "$(printf '%s' "$st" | jq -r '.return | .exitcode // (if .signal then 128 + .signal else 1 end)')"
+  return "$(vab_shell_code "$(printf '%s' "$st" | jq -r '.return | .exitcode // (if .signal then 128 + .signal else 1 end)')")"
 }
 
 agent_answers() { qga '{"execute":"guest-ping"}' >/dev/null 2>&1; }
@@ -69,6 +72,8 @@ file_failed() {
 # where "set -e" is off. They return 1 or 13, see file_failed.
 guest_write_file() {  # guest_write_file <hostPath> <guestPath>
   local h
+  # Before the open: that empties the guest file.
+  [ -f "$1" ] && [ -r "$1" ] || { echo "vm-agent-bridge: not found or not readable on the host: $1" >&2; return 1; }
   h="$(qga "$(jq -nc --arg p "$2" '{execute:"guest-file-open",arguments:{path:$p,mode:"wb"}}')" | jq -r '.return')" \
     || { file_failed "opening '$2'"; return; }
   # The braces matter: without them the pipe binds tighter than ||, so a working
@@ -115,6 +120,8 @@ case "$cmd" in
   reboot) virsh reboot "$VAB_VM" --mode agent && echo 'reboot requested via guest agent. Poll "status": it exits 13 while the guest is down, then 0 again.' ;;
   job)
     [ ${#args[@]} -eq 1 ] || vab_die "usage: job <hostScript>"
+    vab_check_job_script "${args[0]}"
+    no_wait=0   # a job always waits, as in the other wrappers; it has to read the log afterwards
     require_running
     host_script="$(cd "$(dirname "${args[0]}")" && pwd)/$(basename "${args[0]}")"; leaf="$(basename "$host_script")"; base="${leaf%.*}"
     job_dir="$(vab_job_dir)"; host_log="$job_dir/$base.log"

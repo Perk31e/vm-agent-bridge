@@ -83,6 +83,27 @@ vab_job_dir() {
   mkdir -p "$d"; echo "$d"
 }
 
+# vab_check_job_script <host-script>: call it as a plain command before anything is copied.
+vab_check_job_script() {
+  local leaf; leaf="$(basename "$1")"
+  [ -f "$1" ] && [ -r "$1" ] || vab_die "job script not found or not readable on the host: $1"
+  # The launcher puts the name between quotes. The log of "x" is x.log, so a script called
+  # x.log would be replaced by the empty log and "succeed" without running.
+  case "$leaf" in
+    *[\'\"%]*) vab_die "job script name must not contain a quote or %: $leaf" ;;
+    *.log|*.LOG) vab_die "job script name must not end in .log, that is the name of its log: $leaf" ;;
+  esac
+}
+
+# vab_shell_code <code>: prints the exit code a shell can pass on. Only the low 8 bits survive
+# "exit", so 256 or -1073741824 (Windows) would become 0, a success. Those become 1.
+vab_shell_code() {
+  local n="$1" m
+  m=$((n & 255)); [ "$n" = 0 ] || [ "$m" != 0 ] || m=1
+  [ "$n" = "$m" ] || echo "vm-agent-bridge: the guest exit code is $n; this shell can only return $m" >&2
+  echo "$m"
+}
+
 # vab_launcher_text <guest-script> <guest-log>
 vab_launcher_text() {
   local script="$1" log="$2"
@@ -129,7 +150,8 @@ vab_job_result() {
     exit "$fallback"
   fi
   [ "$run_rc" = 0 ] || echo "vm-agent-bridge: warning: the launcher call returned $run_rc, but the log is complete; using RC=$rc" >&2
-  exit "$rc"
+  exit "$(vab_shell_code "$rc")"
 }
 
-vab_exit_code_from_log() { sed -n 's/^RC=\(-\{0,1\}[0-9]\{1,\}\)[[:space:]]*$/\1/p' "$1" | tail -n 1; }
+# LC_ALL=C: BSD sed stops with "illegal byte sequence" when the output is not valid UTF-8.
+vab_exit_code_from_log() { LC_ALL=C sed -n 's/^RC=\(-\{0,1\}[0-9]\{1,\}\)[[:space:]]*$/\1/p' "$1" | tail -n 1; }

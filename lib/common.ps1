@@ -109,14 +109,25 @@ function New-VabLauncherText($cfg, [string]$GuestScript, [string]$GuestLog) {
     return "#!/bin/sh`ni=`$(sed -n '1s/^#![[:space:]]*//p' '$GuestScript' | tr -d '\r')`n`${i:-/bin/sh} '$GuestScript' > '$GuestLog' 2>&1`nr=`$?`n[ `"`$(tail -c 1 '$GuestLog' | wc -l)`" -eq 1 ] || echo >> '$GuestLog'`necho RC=`$r >> '$GuestLog'`n"
 }
 
+function Assert-VabJobScriptName([string]$Leaf) {
+    # The launcher puts the name between quotes. The log of "x" is x.log, so a script called
+    # x.log would be overwritten by its own log.
+    if ($Leaf -match '[''"%]') { throw "Job script name must not contain a quote or % ('$Leaf')" }
+    if ($Leaf -match '\.log$') { throw "Job script name must not end in .log, that is the name of its log ('$Leaf')" }
+}
+
 function Write-VabTextFile([string]$Path, [string]$Content, [switch]$Unix) {
     $enc = if ($Unix) { New-Object System.Text.UTF8Encoding($false) } else { [System.Text.Encoding]::ASCII }
     [IO.File]::WriteAllText($Path, $Content, $enc)
 }
 
 function Get-VabExitCodeFromLog([string]$LogText) {
-    if ($LogText -match '(?m)^RC=(-?\d+)\s*$') { return [int]$Matches[1] }
-    return $null
+    # The last RC= line is the launcher's. An earlier one was printed by the script itself.
+    $all = [regex]::Matches($LogText, '(?m)^RC=(-?\d+)\s*$')
+    if ($all.Count -eq 0) { return $null }
+    $code = [long]$all[$all.Count - 1].Groups[1].Value
+    if ($code -gt [int]::MaxValue) { $code -= 4294967296 }   # an NTSTATUS written as unsigned
+    return [int]$code
 }
 
 function Get-VabLauncherExtension($cfg) {

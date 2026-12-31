@@ -149,6 +149,7 @@ switch ($Command) {
         if ($Rest.Count -ne 1) { throw 'usage: job <hostScript.ps1|.cmd|.bat> [-Profile p]' }
         $hostScript = (Resolve-Path -LiteralPath $Rest[0]).Path
         $leaf = [IO.Path]::GetFileName($hostScript)
+        Assert-VabJobScriptName $leaf
         if ($leaf -match '\s') { throw "Script file name must not contain spaces ('$leaf')" }
         $base = [IO.Path]::GetFileNameWithoutExtension($hostScript)
         $jobDir = Get-VabJobDir

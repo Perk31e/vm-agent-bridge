@@ -148,8 +148,18 @@ and will probably need small fixes on first contact. Please send them.
   - A `job` may run longer than the 30 s agent timeout (a 40 s script was tried): the timeout
     applies to each agent call, not to the script.
   - `run` keeps stdout and stderr apart. UTF-8 output comes back byte for byte.
+  - The wrapper calls `virsh` with `LC_ALL=C`. `virsh` translates its output, and on a Korean
+    host a running guest (`실행 중`) was taken for one that is off.
   - A script file name with a space works with `job` here (the VMware wrapper refuses it).
   - Everything runs as root in the guest. There is no less-privileged profile on this backend.
+
+## Rules for `job` on every backend
+
+- The script name must not contain a quote or `%` and must not end in `.log`: the log of `x.sh`
+  is `x.log`, in the same folder.
+- The exit code is the last `RC=` line of the log. The shell wrappers can return only 0-255: a
+  larger or negative guest code is cut to its low 8 bits, never to 0, and the full number is
+  printed on stderr.
 
 ## Adding a backend
 

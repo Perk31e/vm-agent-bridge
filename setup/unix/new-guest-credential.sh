@@ -101,12 +101,14 @@ else
     command -v security >/dev/null 2>&1 || vab_die "'security' not found"
     store="keychain"
     echo "Keychain will now prompt for the GUEST password (and ask you to retype it)."
-    security add-generic-password -U -s vm-agent-bridge -a "$ref" -l "vm-agent-bridge/$ref" -j "guest $username on $vm"
+    # -w as the last argument, without a value, is what makes "security" ask for the password.
+    security add-generic-password -U -s vm-agent-bridge -a "$ref" -l "vm-agent-bridge/$ref" -j "guest $username on $vm" -w
   else
     command -v secret-tool >/dev/null 2>&1 || vab_die "'secret-tool' not found (apt install libsecret-tools)"
     store="secret-tool"
-    read -r -s -p "GUEST password: " pw1; echo
-    read -r -s -p "Retype GUEST password: " pw2; echo
+    # IFS= keeps spaces at the start or end of the password.
+    IFS= read -r -s -p "GUEST password: " pw1; echo
+    IFS= read -r -s -p "Retype GUEST password: " pw2; echo
     [ "$pw1" = "$pw2" ] || vab_die "passwords do not match; nothing stored"
     [ -n "$pw1" ] || vab_die "empty password; nothing stored"
     printf '%s' "$pw1" | secret-tool store --label="vm-agent-bridge/$ref" service vm-agent-bridge profile "$ref"
@@ -120,7 +122,8 @@ cfg_path="$(vab_config_path)"
 mkdir -p "$(dirname "$cfg_path")"
 [ -f "$cfg_path" ] || echo '{"profiles":{}}' > "$cfg_path"
 if [ -z "$guest_work_dir" ]; then
-  guest_work_dir="$(jq -r '.guestWorkDir // empty' "$cfg_path")"
+  # Keep the configured folder, but not one that belongs to the other guest OS.
+  guest_work_dir="$(jq -r --arg os "$guest_os" 'if (.guestOS // $os) == $os then .guestWorkDir // empty else empty end' "$cfg_path")"
   if [ -z "$guest_work_dir" ]; then
     if [ "$guest_os" = "windows" ]; then guest_work_dir='C:\Users\Public\vm-agent-bridge'; else guest_work_dir='/tmp/vm-agent-bridge'; fi
   fi
