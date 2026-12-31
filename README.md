@@ -35,7 +35,7 @@ dozens of commands *inside* the guest. See
 |---|---|---|---|
 | VMware Workstation / Fusion (`vmrun`) | Windows, macOS, Linux | wrapper → `vmrun -gu/-gp` | **Verified** (Windows host, Windows 11 guest) |
 | VirtualBox (`VBoxManage guestcontrol`) | Windows, macOS, Linux | wrapper → `--passwordfile` (temp file in your locked-down cred dir) | Reference implementation, not yet verified |
-| Hyper-V (PowerShell Direct) | Windows | `Invoke-Command -VMName -Credential` (no plaintext at all) | Reference implementation, not yet verified |
+| Hyper-V (PowerShell Direct) | Windows | `Invoke-Command -VMName -Credential` (no plaintext at all) | **Verified** (Windows 11 Pro host, Windows 11 guest; wrapper must run elevated) |
 | libvirt / QEMU (`virsh` + qemu-guest-agent) | Linux | none needed (guest agent runs as root) | Reference implementation, not yet verified |
 
 Details and per-backend caveats: [docs/backends.md](docs/backends.md).
@@ -144,9 +144,9 @@ docs/                     credential model, backends, known issues, case study
 - The agent still has full control of the guest through the wrapper. Scope the
   guest account accordingly (a non-admin profile for routine work, an admin
   profile only when needed).
-- Only the VMware/Windows path has been exercised end to end. The others are
-  written against the documented CLIs and marked as such; please open an issue
-  or PR when you verify one.
+- Only the VMware and Hyper-V wrappers on a Windows host have been exercised end to end, both
+  with a Windows 11 guest. The others are written against the documented CLIs and marked as
+  such; please open an issue or PR when you verify one.
 
 ## TODO and open decisions
 
