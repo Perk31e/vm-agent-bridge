@@ -17,7 +17,7 @@ state="$VAB_STUB_STATE"
 case "$1" in
   domstate) echo running; exit 0 ;;
   reboot) exit 0 ;;
-  qemu-agent-command) ;;
+  qemu-agent-command) [ -z "${VAB_STUB_AGENT_DOWN:-}" ] || { echo 'error: Guest agent is not responding' >&2; exit 1; } ;;
   *) echo "stub virsh: unsupported $1" >&2; exit 1 ;;
 esac
 json="$3"
@@ -75,6 +75,9 @@ roundtrip() {  # roundtrip <label> <hostFile>
 }
 
 "$wrapper" status >/dev/null || fail 'status against the stub'
+rc=0; VAB_STUB_AGENT_DOWN=1 "$wrapper" status >/dev/null 2>&1 || rc=$?
+[ "$rc" = 13 ] || fail "status with a silent agent exits $rc, expected 13"
+echo 'PASS: status exits 0 with the agent up and 13 with a silent agent.'
 
 printf 'hello\n' > "$work/small.txt";            roundtrip 'small text' "$work/small.txt"
 : > "$work/empty.bin";                           roundtrip 'empty file' "$work/empty.bin"

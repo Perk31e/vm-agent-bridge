@@ -6,7 +6,10 @@
 # Credential model: NONE. The guest agent runs as root inside the guest and libvirt authorizes the
 # host user through its own policy (libvirt group / polkit). Profiles in config.json are ignored.
 # Set LIBVIRT_DEFAULT_URI (e.g. qemu:///system) if needed. Requires: virsh, jq, base64.
-# Status: reference implementation (QEMU guest agent protocol), not yet verified end to end.
+# A non-root user's virsh talks to qemu:///session by default; a domain created with sudo or virt-manager
+# lives in qemu:///system, so that variable usually has to be set.
+# Verified on: Ubuntu 26.04 host (KVM, libvirt 12.0, qemu 10.2), Ubuntu 24.04 guest, qemu-guest-agent 8.2.2.
+# Not verified: a Windows guest.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../../lib/common.sh
@@ -70,12 +73,14 @@ case "$cmd" in
     echo "VM        : $VAB_VM"
     state="$(virsh domstate "$VAB_VM" 2>/dev/null || echo unknown)"; echo "Power     : $state"
     [ "$state" = "running" ] || exit 10
-    if out="$(qga '{"execute":"guest-ping"}' 2>&1)"; then echo "Agent     : responding"; else echo "Agent     : NOT responding - $out"; exit 11; fi
+    # 13, not 11: this backend has no credential, so a silent agent is never an auth failure.
+    # Seen live for about 10 s while the guest reboots.
+    if out="$(qga '{"execute":"guest-ping"}' 2>&1)"; then echo "Agent     : responding"; else echo "Agent     : NOT responding - $out"; exit 13; fi
     echo "Auth      : n/a (guest agent runs as root; access controlled by libvirt policy)" ;;
   push)  [ ${#args[@]} -eq 2 ] || vab_die "usage: push <hostPath> <guestPath>"; guest_write_file "${args[0]}" "${args[1]}"; echo "pushed ${args[0]} -> ${args[1]}" ;;
   pull)  [ ${#args[@]} -eq 2 ] || vab_die "usage: pull <guestPath> <hostPath>"; guest_read_file "${args[0]}" "${args[1]}"; echo "pulled ${args[0]} -> ${args[1]}" ;;
   run)   [ ${#args[@]} -eq 1 ] || vab_die "usage: run <guestScript> [--no-wait]"; mapfile -t ia < <(interp "${args[0]}"); guest_exec "${ia[@]}" ;;
-  reboot) virsh reboot "$VAB_VM" --mode agent && echo 'reboot requested via guest agent. Poll "status".' ;;
+  reboot) virsh reboot "$VAB_VM" --mode agent && echo 'reboot requested via guest agent. Poll "status": it exits 13 while the guest is down, then 0 again.' ;;
   job)
     [ ${#args[@]} -eq 1 ] || vab_die "usage: job <hostScript>"
     host_script="$(cd "$(dirname "${args[0]}")" && pwd)/$(basename "${args[0]}")"; leaf="$(basename "$host_script")"; base="${leaf%.*}"
