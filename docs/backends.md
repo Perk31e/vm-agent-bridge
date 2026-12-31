@@ -8,7 +8,7 @@ shaped the wrapper.
 |---|---|---|
 | VMware Workstation / Fusion / Player | `backends/vmware/vmrun-guest.ps1`, `vmrun-guest.sh` | **ps1: yes** (Win11 host, WS 26, Win11 guest); sh: no |
 | VirtualBox | `backends/virtualbox/vbox-guest.ps1`, `vbox-guest.sh` | no |
-| Hyper-V | `backends/hyperv/hyperv-guest.ps1` | **yes** (Win11 Pro host, Win11 26H2 guest, admin guest account) |
+| Hyper-V | `backends/hyperv/hyperv-guest.ps1` | **yes** (Win11 Pro host, Win11 26H2 guest, admin and standard guest accounts) |
 | libvirt / QEMU | `backends/libvirt/virsh-guest.sh` | no |
 
 "Verified" means exercised end to end against a real VM. The others follow the documented CLI
@@ -93,7 +93,11 @@ and will probably need small fixes on first contact. Please send them.
     `raw "Remove-Item C:\x.txt -ErrorAction SilentlyContinue"`.
   - `status` reports every failed connection as `11`. A wrong credential and a guest that is
     not answering are not told apart yet.
-  - Only an administrator guest account has been tried.
+  - A standard guest account works without extra setup. Tried with a local account that is a
+    member of `Users` only: `status`, `job` (exit code 7 returned) and `push` succeeded, and
+    `whoami /groups` showed `BUILTIN\Users` at Medium integrity. It did not have to be added to
+    `Remote Management Users`. `run`, `pull`, `run -NoWait` and `reboot` were tried with the
+    administrator account only.
   - `Copy-Item -ToSession/-FromSession` handles file transfer.
   - Linux guests would need PowerShell installed in the guest; not covered.
 
