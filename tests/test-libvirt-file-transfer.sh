@@ -15,7 +15,7 @@ cat > "$work/bin/virsh" <<'STUB'
 set -euo pipefail
 state="$VAB_STUB_STATE"
 case "$1" in
-  domstate) echo running; exit 0 ;;
+  domstate) if [ -n "${VAB_STUB_POWERED_OFF:-}" ]; then echo 'shut off'; else echo running; fi; exit 0 ;;
   reboot) exit 0 ;;
   qemu-agent-command) [ -z "${VAB_STUB_AGENT_DOWN:-}" ] || { echo 'error: Guest agent is not responding' >&2; exit 1; } ;;
   *) echo "stub virsh: unsupported $1" >&2; exit 1 ;;
@@ -93,3 +93,15 @@ rc=0; out="$("$wrapper" job "$work/hello-job.sh")" || rc=$?
 [ "$rc" = 7 ] || fail "job exit code is $rc, expected 7"
 case "$out" in *"job says hi"*) ;; *) fail 'job output was not returned' ;; esac
 echo 'PASS: job pushes the script, runs it and returns its output and exit code.'
+
+# A guest that is off or silent must end the call, with the right code. Before the fix "job"
+# waited forever here, so every call is wrapped in timeout (124 = it hung).
+for verb in "job $work/hello-job.sh" "push $work/small.txt $work/guest/x" "pull $work/guest/in.bin $work/y" "run $work/guest/hello-job.sh"; do
+  rc=0; VAB_STUB_POWERED_OFF=1 timeout 20 "$wrapper" $verb >/dev/null 2>&1 || rc=$?
+  [ "$rc" = 10 ] || fail "'$verb' on a powered-off guest exits $rc, expected 10"
+done
+rc=0; VAB_STUB_AGENT_DOWN=1 timeout 20 "$wrapper" job "$work/hello-job.sh" >/dev/null 2>&1 || rc=$?
+[ "$rc" != 124 ] && [ "$rc" != 0 ] || fail "job with a silent agent exits $rc (124 means it hung)"
+rc=0; VAB_STUB_AGENT_DOWN=1 timeout 20 "$wrapper" run "$work/guest/hello-job.sh" >/dev/null 2>&1 || rc=$?
+[ "$rc" = 13 ] || fail "run with a silent agent exits $rc, expected 13"
+echo 'PASS: a powered-off guest gives 10 and a silent agent ends the call instead of hanging.'

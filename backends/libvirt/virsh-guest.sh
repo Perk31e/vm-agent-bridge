@@ -26,21 +26,35 @@ command -v virsh >/dev/null 2>&1 || vab_die "virsh not found"
 
 qga() { virsh qemu-agent-command "$VAB_VM" "$1" --timeout 30; }
 
-# guest-exec with wait; prints stdout/stderr (base64-decoded) and returns the exit code
+# Verbs that need the guest stop here with 10 when the domain is not running, like "status".
+require_running() {
+  local state
+  state="$(virsh domstate "$VAB_VM" 2>/dev/null || echo unknown)"
+  [ "$state" = "running" ] || { echo "vm-agent-bridge: domain '$VAB_VM' is not running (state: $state)" >&2; exit 10; }
+}
+
+# guest-exec with wait; prints stdout/stderr (base64-decoded) and returns the exit code.
+# Returns 13 when the agent cannot be reached, before or during the wait. Every agent call is
+# checked: this function is also called as "guest_exec ... || true", where "set -e" is off, and
+# an unchecked failure there used to leave an empty pid and a wait loop that never ended.
 guest_exec() {  # guest_exec <path> [args...]
   local path="$1"; shift
-  local argjson pid st
+  local argjson reply pid st
   argjson="$(printf '%s\n' "$@" | jq -R . | jq -s .)"
-  pid="$(qga "$(jq -nc --arg p "$path" --argjson a "$argjson" '{execute:"guest-exec",arguments:{path:$p,arg:$a,"capture-output":true}}')" | jq -r '.return.pid')"
+  reply="$(qga "$(jq -nc --arg p "$path" --argjson a "$argjson" '{execute:"guest-exec",arguments:{path:$p,arg:$a,"capture-output":true}}')" 2>&1)" \
+    || { echo "vm-agent-bridge: guest agent did not accept guest-exec: $reply" >&2; return 13; }
+  pid="$(printf '%s' "$reply" | jq -r '.return.pid // empty' 2>/dev/null || true)"
+  case "$pid" in ''|*[!0-9]*) echo "vm-agent-bridge: guest-exec returned no pid: $reply" >&2; return 13 ;; esac
   [ "$no_wait" = 1 ] && { echo "started pid $pid"; return 0; }
   while :; do
-    st="$(qga "$(jq -nc --argjson pid "$pid" '{execute:"guest-exec-status",arguments:{pid:$pid}}')")"
-    [ "$(echo "$st" | jq -r '.return.exited')" = "true" ] && break
+    st="$(qga "$(jq -nc --argjson pid "$pid" '{execute:"guest-exec-status",arguments:{pid:$pid}}')" 2>&1)" \
+      || { echo "vm-agent-bridge: guest agent stopped answering while waiting for pid $pid: $st" >&2; return 13; }
+    [ "$(printf '%s' "$st" | jq -r '.return.exited')" = "true" ] && break
     sleep 1
   done
-  echo "$st" | jq -r '.return."out-data" // empty' | base64 -d || true
-  echo "$st" | jq -r '.return."err-data" // empty' | base64 -d >&2 || true
-  return "$(echo "$st" | jq -r '.return.exitcode // 1')"
+  printf '%s' "$st" | jq -r '.return."out-data" // empty' | base64 -d || true
+  printf '%s' "$st" | jq -r '.return."err-data" // empty' | base64 -d >&2 || true
+  return "$(printf '%s' "$st" | jq -r '.return.exitcode // 1')"
 }
 
 guest_write_file() {  # guest_write_file <hostPath> <guestPath>
@@ -77,12 +91,13 @@ case "$cmd" in
     # Seen live for about 10 s while the guest reboots.
     if out="$(qga '{"execute":"guest-ping"}' 2>&1)"; then echo "Agent     : responding"; else echo "Agent     : NOT responding - $out"; exit 13; fi
     echo "Auth      : n/a (guest agent runs as root; access controlled by libvirt policy)" ;;
-  push)  [ ${#args[@]} -eq 2 ] || vab_die "usage: push <hostPath> <guestPath>"; guest_write_file "${args[0]}" "${args[1]}"; echo "pushed ${args[0]} -> ${args[1]}" ;;
-  pull)  [ ${#args[@]} -eq 2 ] || vab_die "usage: pull <guestPath> <hostPath>"; guest_read_file "${args[0]}" "${args[1]}"; echo "pulled ${args[0]} -> ${args[1]}" ;;
-  run)   [ ${#args[@]} -eq 1 ] || vab_die "usage: run <guestScript> [--no-wait]"; mapfile -t ia < <(interp "${args[0]}"); guest_exec "${ia[@]}" ;;
+  push)  [ ${#args[@]} -eq 2 ] || vab_die "usage: push <hostPath> <guestPath>"; require_running; guest_write_file "${args[0]}" "${args[1]}"; echo "pushed ${args[0]} -> ${args[1]}" ;;
+  pull)  [ ${#args[@]} -eq 2 ] || vab_die "usage: pull <guestPath> <hostPath>"; require_running; guest_read_file "${args[0]}" "${args[1]}"; echo "pulled ${args[0]} -> ${args[1]}" ;;
+  run)   [ ${#args[@]} -eq 1 ] || vab_die "usage: run <guestScript> [--no-wait]"; require_running; mapfile -t ia < <(interp "${args[0]}"); guest_exec "${ia[@]}" ;;
   reboot) virsh reboot "$VAB_VM" --mode agent && echo 'reboot requested via guest agent. Poll "status": it exits 13 while the guest is down, then 0 again.' ;;
   job)
     [ ${#args[@]} -eq 1 ] || vab_die "usage: job <hostScript>"
+    require_running
     host_script="$(cd "$(dirname "${args[0]}")" && pwd)/$(basename "${args[0]}")"; leaf="$(basename "$host_script")"; base="${leaf%.*}"
     job_dir="$(vab_job_dir)"; host_log="$job_dir/$base.log"
     guest_script="$(vab_guest_path "$leaf")"; guest_launcher="$(vab_guest_path "$base$(vab_launcher_ext)")"; guest_log="$(vab_guest_path "$base.log")"
