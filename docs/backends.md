@@ -109,7 +109,8 @@ and will probably need small fixes on first contact. Please send them.
   and discarded so the agent-facing interface stays identical.
 - **Quirks:**
   - File transfer is `guest-file-open/write/read/close` with base64 chunks. Fine for scripts and
-    logs, slow for anything large.
+    logs, slow for anything large. Measured on a small KVM guest: a 5 MB file took 4 s to push
+    and 3.4 s to pull, so a little over 1 MB/s.
   - `guest-exec` returns a pid; the wrapper polls `guest-exec-status` once per second.
   - `virsh reboot --mode agent` is the graceful path.
   - On Windows guests the QEMU guest agent service must be installed from the virtio-win ISO.
@@ -121,6 +122,13 @@ and will probably need small fixes on first contact. Please send them.
     a small KVM guest: poll `status` until it has failed once and then succeeds. Each failing
     poll can take up to 30 s (`--timeout 30`).
   - `run --no-wait` returns the guest pid; the program keeps running in the guest.
+  - `push`, `pull`, `run` and `job` exit `10` at once when the domain is not running, and a call
+    whose agent stops answering ends with `13`. Before that check `job` waited forever on a
+    guest that was shut off.
+  - A `job` may run longer than the 30 s agent timeout (a 40 s script was tried): the timeout
+    applies to each agent call, not to the script.
+  - `run` keeps stdout and stderr apart. UTF-8 output comes back byte for byte.
+  - A script file name with a space works with `job` here (the VMware wrapper refuses it).
   - Everything runs as root in the guest. There is no less-privileged profile on this backend.
 
 ## Adding a backend
