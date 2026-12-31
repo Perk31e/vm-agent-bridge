@@ -36,7 +36,7 @@ dozens of commands *inside* the guest. See
 | VMware Workstation / Fusion (`vmrun`) | Windows, macOS, Linux | wrapper → `vmrun -gu/-gp` | **Verified** (Windows host, Windows 11 guest) |
 | VirtualBox (`VBoxManage guestcontrol`) | Windows, macOS, Linux | wrapper → `--passwordfile` (temp file in your locked-down cred dir) | Reference implementation, not yet verified |
 | Hyper-V (PowerShell Direct) | Windows | `Invoke-Command -VMName -Credential` (no plaintext at all) | **Verified** (Windows 11 Pro host, Windows 11 guest; wrapper must run elevated) |
-| libvirt / QEMU (`virsh` + qemu-guest-agent) | Linux | none needed (guest agent runs as root) | Reference implementation, not yet verified |
+| libvirt / QEMU (`virsh` + qemu-guest-agent) | Linux | none needed (guest agent runs as root) | **Verified** (Ubuntu 26.04 host with KVM, Ubuntu 24.04 guest); Windows guest not tried |
 
 Details and per-backend caveats: [docs/backends.md](docs/backends.md).
 
@@ -101,8 +101,9 @@ setup) picks another stored credential.
 `13` is not a credential problem: the guest may be in recovery, on a bugcheck screen, halted in a
 kernel debugger, or the host may be thrashing for memory. Look at the VM console first.
 The limit defaults to 45 s and can be changed with `VM_AGENT_BRIDGE_STATUS_TIMEOUT` (seconds).
-It currently applies only to `status` in `backends/vmware/vmrun-guest.ps1`; the `.sh` backend and
-`job`/`push`/`pull`/`run`/`reboot` are still unbounded.
+The limit applies only to `status` in `backends/vmware/vmrun-guest.ps1`; `vmrun-guest.sh` and
+`job`/`push`/`pull`/`run`/`reboot` are still unbounded. `virsh-guest.sh status` also exits `13`
+for a silent agent, after virsh's own 30 s timeout.
 
 ## Where things live
 
@@ -144,9 +145,10 @@ docs/                     credential model, backends, known issues, case study
 - The agent still has full control of the guest through the wrapper. Scope the
   guest account accordingly (a non-admin profile for routine work, an admin
   profile only when needed).
-- Only the VMware and Hyper-V wrappers on a Windows host have been exercised end to end, both
-  with a Windows 11 guest. The others are written against the documented CLIs and marked as
-  such; please open an issue or PR when you verify one.
+- Exercised end to end: the VMware and Hyper-V wrappers on a Windows host (Windows 11 guest),
+  and the libvirt wrapper on a Linux host (Linux guest). `vmrun-guest.sh` and both VirtualBox
+  wrappers are written against the documented CLIs and marked as such; please open an issue or
+  PR when you verify one.
 
 ## TODO and open decisions
 
@@ -172,8 +174,9 @@ Things that are provisional or not verified yet. Revisit them as testing goes on
 - [ ] **Should `status` report whether a console session exists?** Suggested in review; needs a
       code change and a check on a live guest. Until then use
       `examples/check-interactive-session.ps1`.
-- [ ] **Probe timeouts and exit code 13 exist only in `vmrun-guest.ps1`.** `vmrun-guest.sh` and
-      the other backends still block on an unreachable guest.
+- [ ] **Exit code 13 exists only in `vmrun-guest.ps1` and `virsh-guest.sh`.** `vmrun-guest.sh`
+      still blocks on an unreachable guest; the VirtualBox and Hyper-V wrappers report an
+      unreachable guest as `11`.
 
 - [ ] **Encrypted VM images work only through `vmrun-guest.ps1`.** `vmrun-guest.sh` never
       passes `-vp`, and there is no Unix setup script for the image password.

@@ -9,7 +9,7 @@ shaped the wrapper.
 | VMware Workstation / Fusion / Player | `backends/vmware/vmrun-guest.ps1`, `vmrun-guest.sh` | **ps1: yes** (Win11 host, WS 26, Win11 guest); sh: no |
 | VirtualBox | `backends/virtualbox/vbox-guest.ps1`, `vbox-guest.sh` | no |
 | Hyper-V | `backends/hyperv/hyperv-guest.ps1` | **yes** (Win11 Pro host, Win11 26H2 guest, admin and standard guest accounts) |
-| libvirt / QEMU | `backends/libvirt/virsh-guest.sh` | no |
+| libvirt / QEMU | `backends/libvirt/virsh-guest.sh` | **yes**, Linux guest (Ubuntu 26.04 host with KVM, Ubuntu 24.04 guest); Windows guest: no |
 
 "Verified" means exercised end to end against a real VM. The others follow the documented CLI
 and will probably need small fixes on first contact. Please send them.
@@ -109,15 +109,32 @@ and will probably need small fixes on first contact. Please send them.
   and discarded so the agent-facing interface stays identical.
 - **Quirks:**
   - File transfer is `guest-file-open/write/read/close` with base64 chunks. Fine for scripts and
-    logs, slow for anything large.
+    logs, slow for anything large. Measured on a small KVM guest: a 5 MB file took 4 s to push
+    and 3.4 s to pull, so a little over 1 MB/s.
   - `guest-exec` returns a pid; the wrapper polls `guest-exec-status` once per second.
   - `virsh reboot --mode agent` is the graceful path.
   - On Windows guests the QEMU guest agent service must be installed from the virtio-win ISO.
+    A Windows guest has not been tried.
+  - A non-root user's `virsh` uses `qemu:///session`, where a domain created with `sudo` or
+    virt-manager does not exist. Export `LIBVIRT_DEFAULT_URI=qemu:///system` (and be in the
+    `libvirt` group) in the environment the agent runs the wrapper from.
+  - `status` exits `13` when the agent does not answer. After `reboot` that lasted about 10 s on
+    a small KVM guest: poll `status` until it has failed once and then succeeds. Each failing
+    poll can take up to 30 s (`--timeout 30`).
+  - `run --no-wait` returns the guest pid; the program keeps running in the guest.
+  - `push`, `pull`, `run` and `job` exit `10` at once when the domain is not running, and a call
+    whose agent stops answering ends with `13`. Before that check `job` waited forever on a
+    guest that was shut off.
+  - A `job` may run longer than the 30 s agent timeout (a 40 s script was tried): the timeout
+    applies to each agent call, not to the script.
+  - `run` keeps stdout and stderr apart. UTF-8 output comes back byte for byte.
+  - A script file name with a space works with `job` here (the VMware wrapper refuses it).
+  - Everything runs as root in the guest. There is no less-privileged profile on this backend.
 
 ## Adding a backend
 
 Copy the closest wrapper, keep the verbs and their exit codes (`10` = VM not running, `11` =
 auth failed, `12` = host prerequisite missing, `13` = guest agent not running or not answering
-(currently implemented by `vmrun-guest.ps1 status` only), otherwise the guest script's code), load the
+(implemented by `status` in `vmrun-guest.ps1` and `virsh-guest.sh`), otherwise the guest script's code), load the
 credential through `lib/common.*`, and never let the password reach stdout, stderr or a log.
 Add a row to the tables above with "Verified: no" until someone has run it for real.

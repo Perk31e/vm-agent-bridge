@@ -30,7 +30,7 @@ vm-agent-bridge는 그 문제를 푸는 작고 단순한 패턴입니다.
 | VMware Workstation / Fusion (`vmrun`) | Windows, macOS, Linux | 래퍼 → `vmrun -gu/-gp` | **검증됨** (Windows 호스트, Windows 11 게스트) |
 | VirtualBox (`VBoxManage guestcontrol`) | Windows, macOS, Linux | 래퍼 → `--passwordfile` (잠긴 cred 디렉토리의 임시 파일) | 참조 구현, 미검증 |
 | Hyper-V (PowerShell Direct) | Windows | `Invoke-Command -VMName -Credential` (평문 노출 없음) | **검증됨** (Windows 11 Pro 호스트, Windows 11 게스트; 래퍼는 관리자 권한으로 실행) |
-| libvirt / QEMU (`virsh` + qemu-guest-agent) | Linux | 불필요 (게스트 에이전트가 root로 실행) | 참조 구현, 미검증 |
+| libvirt / QEMU (`virsh` + qemu-guest-agent) | Linux | 불필요 (게스트 에이전트가 root로 실행) | **검증됨** (KVM을 쓰는 Ubuntu 26.04 호스트, Ubuntu 24.04 게스트); Windows 게스트는 미확인 |
 
 백엔드별 세부 사항과 주의점: [docs/backends.md](docs/backends.md).
 
@@ -115,8 +115,9 @@ vm-agent-bridge는 그 문제를 푸는 작고 단순한 패턴입니다.
   보호하는 것이고, 침해된 호스트로부터 보호하는 것이 아닙니다. Hyper-V PowerShell Direct에는 이런 노출이 없습니다.
 - 에이전트는 래퍼를 통해 게스트를 완전히 제어합니다. 게스트 계정 권한을 그에 맞게 설계하세요
   (일상 작업은 비관리자 프로필, 관리자 프로필은 필요할 때만).
-- Windows 호스트의 VMware와 Hyper-V 래퍼만 끝까지 실제로 실행해 봤습니다(둘 다 Windows 11 게스트).
-  나머지는 공식 CLI 문서를 기준으로 작성했고 그렇게 표시했습니다. 검증하셨다면 이슈나 PR을 열어 주세요.
+- 끝까지 실제로 실행해 본 것은 Windows 호스트의 VMware와 Hyper-V 래퍼(Windows 11 게스트), 그리고
+  Linux 호스트의 libvirt 래퍼(Linux 게스트)입니다. `vmrun-guest.sh`와 VirtualBox 래퍼 두 개는 공식 CLI
+  문서를 기준으로 작성했고 그렇게 표시했습니다. 검증하셨다면 이슈나 PR을 열어 주세요.
 
 ## TODO와 미결정 사항
 
@@ -138,8 +139,9 @@ vm-agent-bridge는 그 문제를 푸는 작고 단순한 패턴입니다.
       `WSL_E_DISTRO_NOT_FOUND`)로 실패하는 이유도 모릅니다.
 - [ ] **`status`가 console 세션 유무를 보고해야 하는가.** 검토에서 나온 제안입니다. 코드 변경과
       실제 게스트 확인이 필요합니다. 그때까지는 `examples/check-interactive-session.ps1`을 씁니다.
-- [ ] **probe 시간 제한과 종료 코드 13은 `vmrun-guest.ps1`에만 있습니다.** `vmrun-guest.sh`와
-      다른 백엔드는 응답 없는 게스트에서 여전히 멈춥니다.
+- [ ] **종료 코드 13은 `vmrun-guest.ps1`과 `virsh-guest.sh`에만 있습니다.** `vmrun-guest.sh`는
+      응답 없는 게스트에서 여전히 멈추고, VirtualBox와 Hyper-V 래퍼는 응답 없는 게스트를 `11`로
+      보고합니다.
 
 - [ ] **암호화된 VM 이미지는 `vmrun-guest.ps1`에서만 동작합니다.** `vmrun-guest.sh`는 `-vp`를
       넘기지 않고, 이미지 비밀번호를 저장하는 Unix용 setup 스크립트도 없습니다.
