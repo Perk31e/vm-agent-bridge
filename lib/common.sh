@@ -75,7 +75,15 @@ vab_launcher_text() {
     esac
     printf '@echo off\r\n%s > "%s" 2>&1\r\necho RC=%%ERRORLEVEL%% >> "%s"\r\n' "$inner" "$log" "$log"
   else
-    printf '#!/bin/sh\n/bin/sh '"'"'%s'"'"' > '"'"'%s'"'"' 2>&1\necho RC=$? >> '"'"'%s'"'"'\n' "$script" "$log" "$log"
+    # The job script runs with the interpreter named on its first line; without a #! line,
+    # with /bin/sh. The interpreter is called explicitly, so the script needs no execute bit and
+    # a noexec /tmp does not matter. (Before this the launcher always used /bin/sh, which is
+    # dash on Debian and Ubuntu, and a "#!/bin/bash" script failed there with a syntax error.)
+    local q="'"
+    printf '#!/bin/sh\n'
+    printf 'i=$(sed -n %s1s/^#![[:space:]]*//p%s %s%s%s | tr -d %s\\r%s)\n' "$q" "$q" "$q" "$script" "$q" "$q" "$q"
+    printf '${i:-/bin/sh} %s%s%s > %s%s%s 2>&1\n' "$q" "$script" "$q" "$q" "$log" "$q"
+    printf 'echo RC=$? >> %s%s%s\n' "$q" "$log" "$q"
   fi
 }
 

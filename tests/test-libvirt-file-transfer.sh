@@ -45,7 +45,7 @@ case "$cmd" in
   guest-file-close) echo '{"return":{}}' ;;
   guest-exec)
     path="$(jq -r '.arguments.path' <<<"$json")"
-    mapfile -t argv < <(jq -r '.arguments.arg[]' <<<"$json")
+    argv=(); while IFS= read -r one; do argv+=("$one"); done < <(jq -r '.arguments.arg[]' <<<"$json")
     n="$(( $(cat "$state/next" 2>/dev/null || echo 1000) + 1 ))"; echo "$n" > "$state/next"
     rc=0; "$path" "${argv[@]}" > "$state/p$n.out" 2> "$state/p$n.err" || rc=$?
     echo "$rc" > "$state/p$n.rc"
@@ -93,6 +93,22 @@ rc=0; out="$("$wrapper" job "$work/hello-job.sh")" || rc=$?
 [ "$rc" = 7 ] || fail "job exit code is $rc, expected 7"
 case "$out" in *"job says hi"*) ;; *) fail 'job output was not returned' ;; esac
 echo 'PASS: job pushes the script, runs it and returns its output and exit code.'
+
+# The job script's first line picks its interpreter. /bin/sh is dash on Debian and Ubuntu, so
+# an array, which is bash only, fails there unless the #!/bin/bash line is honoured.
+printf '#!/bin/bash\nwords=(bash array works)\necho "${words[*]}"\nexit 6\n' > "$work/bashism.sh"
+rc=0; out="$("$wrapper" job "$work/bashism.sh")" || rc=$?
+[ "$rc" = 6 ] || fail "job with a #!/bin/bash script exits $rc, expected 6: $out"
+case "$out" in *"bash array works"*) ;; *) fail "bash script output missing: $out" ;; esac
+printf '#!/usr/bin/env bash\r\n[[ -n "$BASH_VERSION" ]] && echo env-bash-crlf-ok\r\n' > "$work/envbash.sh"
+out="$("$wrapper" job "$work/envbash.sh")" || true
+case "$out" in *"env-bash-crlf-ok"*) ;; *) fail "#!/usr/bin/env bash with a CRLF first line was not honoured: $out" ;; esac
+printf 'echo "no shebang: ${BASH_VERSION:-plain-sh}"\n' > "$work/plain.sh"
+out="$("$wrapper" job "$work/plain.sh")" || fail 'job without a #! line'
+if [ "$(readlink -f /bin/sh)" != "$(readlink -f "$(command -v bash)")" ]; then
+  case "$out" in *"no shebang: plain-sh"*) ;; *) fail "a script without #! should run with /bin/sh: $out" ;; esac
+fi
+echo 'PASS: job runs a script with the interpreter on its first line, and with /bin/sh without one.'
 
 # A guest that is off or silent must end the call, with the right code. Before the fix "job"
 # waited forever here, so every call is wrapped in timeout (124 = it hung).

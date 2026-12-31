@@ -29,16 +29,18 @@ vbox_guest() {  # vbox_guest <sub> [args...]
   local sub="$1"; shift
   local user tmp rc=0
   user="$(vab_profile_field "$profile" username)"
-  tmp="$(mktemp "$VAB_CRED_DIR/.tmp-XXXXXX.passwordfile")"
+  # The Xs go last: BSD mktemp (macOS) only replaces a trailing run of X.
+  tmp="$(mktemp "$VAB_CRED_DIR/.tmp-passwordfile.XXXXXX")"
   chmod 600 "$tmp"
   vab_secret "$profile" | tr -d '\n' > "$tmp"
   "$vbox" guestcontrol "$VAB_VM" "$sub" --username "$user" --passwordfile "$tmp" "$@" || rc=$?
   rm -f "$tmp"
   return $rc
 }
+# Sets the array "ra" (no mapfile: macOS ships bash 3.2).
 run_args() {
-  if [ "$VAB_GUEST_OS" = "windows" ]; then printf '%s\n' --exe 'C:\Windows\System32\cmd.exe' -- cmd.exe /c "$1"
-  else printf '%s\n' --exe /bin/sh -- sh "$1"; fi
+  if [ "$VAB_GUEST_OS" = "windows" ]; then ra=(--exe 'C:\Windows\System32\cmd.exe' -- cmd.exe /c "$1")
+  else ra=(--exe /bin/sh -- sh "$1"); fi
 }
 
 case "$cmd" in
@@ -56,7 +58,7 @@ case "$cmd" in
   pull)  [ ${#args[@]} -eq 2 ] || vab_die "usage: pull <guestPath> <hostDir>"
          mkdir -p "${args[1]}"; vbox_guest copyfrom --target-directory "${args[1]}" "${args[0]}" && echo "pulled ${args[0]} -> ${args[1]}" ;;
   run)   [ ${#args[@]} -eq 1 ] || vab_die "usage: run <guestScript> [--no-wait]"
-         mapfile -t ra < <(run_args "${args[0]}")
+         run_args "${args[0]}"
          if [ "$no_wait" = 1 ]; then vbox_guest run "${ra[@]}"; else vbox_guest run --wait-stdout --wait-stderr "${ra[@]}"; fi ;;
   reboot)
     if [ "$VAB_GUEST_OS" = "windows" ]; then vbox_guest run --exe 'C:\Windows\System32\shutdown.exe' -- shutdown /r /t 0
@@ -72,7 +74,7 @@ case "$cmd" in
     vbox_guest mkdir --parents "$VAB_GUEST_WORK_DIR" >/dev/null 2>&1 || true
     vab_launcher_text "$guest_script" "$guest_log" > "$host_launcher"
     vbox_guest copyto --target-directory "$VAB_GUEST_WORK_DIR" "$host_script" "$host_launcher"
-    mapfile -t ra < <(run_args "$guest_launcher")
+    run_args "$guest_launcher"
     vbox_guest run --wait-stdout --wait-stderr "${ra[@]}" || true
     rm -f "$host_log"
     vbox_guest copyfrom --target-directory "$job_dir" "$guest_log"

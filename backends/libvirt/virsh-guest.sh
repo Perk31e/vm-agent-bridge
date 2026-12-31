@@ -80,7 +80,8 @@ guest_read_file() {  # guest_read_file <guestPath> <hostPath>
   done
   qga "$(jq -nc --argjson h "$h" '{execute:"guest-file-close",arguments:{handle:$h}}')" >/dev/null
 }
-interp() { if [ "$VAB_GUEST_OS" = "windows" ]; then printf '%s\n' 'C:\Windows\System32\cmd.exe' /c "$1"; else printf '%s\n' /bin/sh "$1"; fi; }
+# Sets the array "ia" (no mapfile, to stay within bash 3.2 like the other wrappers).
+interp() { if [ "$VAB_GUEST_OS" = "windows" ]; then ia=('C:\Windows\System32\cmd.exe' /c "$1"); else ia=(/bin/sh "$1"); fi; }
 
 case "$cmd" in
   status)
@@ -93,7 +94,7 @@ case "$cmd" in
     echo "Auth      : n/a (guest agent runs as root; access controlled by libvirt policy)" ;;
   push)  [ ${#args[@]} -eq 2 ] || vab_die "usage: push <hostPath> <guestPath>"; require_running; guest_write_file "${args[0]}" "${args[1]}"; echo "pushed ${args[0]} -> ${args[1]}" ;;
   pull)  [ ${#args[@]} -eq 2 ] || vab_die "usage: pull <guestPath> <hostPath>"; require_running; guest_read_file "${args[0]}" "${args[1]}"; echo "pulled ${args[0]} -> ${args[1]}" ;;
-  run)   [ ${#args[@]} -eq 1 ] || vab_die "usage: run <guestScript> [--no-wait]"; require_running; mapfile -t ia < <(interp "${args[0]}"); guest_exec "${ia[@]}" ;;
+  run)   [ ${#args[@]} -eq 1 ] || vab_die "usage: run <guestScript> [--no-wait]"; require_running; interp "${args[0]}"; guest_exec "${ia[@]}" ;;
   reboot) virsh reboot "$VAB_VM" --mode agent && echo 'reboot requested via guest agent. Poll "status": it exits 13 while the guest is down, then 0 again.' ;;
   job)
     [ ${#args[@]} -eq 1 ] || vab_die "usage: job <hostScript>"
@@ -105,7 +106,7 @@ case "$cmd" in
     else guest_exec /bin/mkdir -p "$VAB_GUEST_WORK_DIR" >/dev/null 2>&1 || true; fi
     host_launcher="$job_dir/$base$(vab_launcher_ext)"; vab_launcher_text "$guest_script" "$guest_log" > "$host_launcher"
     guest_write_file "$host_script" "$guest_script"; guest_write_file "$host_launcher" "$guest_launcher"
-    mapfile -t ia < <(interp "$guest_launcher"); guest_exec "${ia[@]}" >/dev/null 2>&1 || true
+    interp "$guest_launcher"; guest_exec "${ia[@]}" >/dev/null 2>&1 || true
     guest_read_file "$guest_log" "$host_log"
     echo "---- $leaf (guest log: $guest_log, host copy: $host_log) ----"; cat "$host_log"; echo "----"
     rc="$(vab_exit_code_from_log "$host_log")"; [ -n "$rc" ] || { echo "warning: no RC= line in log" >&2; exit 1; }
