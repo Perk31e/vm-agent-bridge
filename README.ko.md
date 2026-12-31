@@ -141,6 +141,9 @@ vm-agent-bridge는 그 문제를 푸는 작고 단순한 패턴입니다.
 - [ ] **probe 시간 제한과 종료 코드 13은 `vmrun-guest.ps1`에만 있습니다.** `vmrun-guest.sh`와
       다른 백엔드는 응답 없는 게스트에서 여전히 멈춥니다.
 
+- [ ] **암호화된 VM 이미지는 `vmrun-guest.ps1`에서만 동작합니다.** `vmrun-guest.sh`는 `-vp`를
+      넘기지 않고, 이미지 비밀번호를 저장하는 Unix용 setup 스크립트도 없습니다.
+
 앞의 세 항목의 배경: `docs/known-issues.md` 8번.
 
 ## 라이선스

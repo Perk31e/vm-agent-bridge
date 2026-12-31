@@ -4,6 +4,9 @@
 #   status [--profile p] | push <host> <guest> | pull <guest> <host> | run <guestScript> [--no-wait]
 #   reboot | job <hostScript> [--profile p] | raw <vmrunCommand> [args...]
 # Status: reference implementation (written against the vmrun manual, not yet exercised on a Unix host).
+# Not supported here: encrypted VM images. This script never passes -vp and ignores vmEncryption in
+# config.json, so vmrun stops with "A password is required for this operation". Only
+# vmrun-guest.ps1 on a Windows host handles them.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../../lib/common.sh

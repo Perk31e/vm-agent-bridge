@@ -20,20 +20,26 @@ Evidence:
   and fails **while the VM is running**.
 - A wrong password fails all of the above with `Cannot open VM ... Incorrect password`.
 
-Workaround (verified):
+Workaround: suspend, snapshot, start again. Go through the wrapper, which injects `-vp`
+itself, so nobody has to load the credential file or hold the password in a variable:
 
 ```powershell
-$vmx = 'C:\Virtual Machines\Windows 11\Windows 11.vmx'
-$vmrun = 'C:\Program Files (x86)\VMware\VMware Workstation\vmrun.exe'
-$cred = Import-Clixml "$env:LOCALAPPDATA\vm-agent-bridge\creds\vmware-vm-encryption.cred"
-$vp = $cred.GetNetworkCredential().Password
+$wrapper = 'C:\tools\vm-agent-bridge\backends\vmware\vmrun-guest.ps1'
 
-& $vmrun -T ws -vp $vp suspend $vmx
+& $wrapper raw suspend
 Start-Sleep -Seconds 6
-& $vmrun -T ws -vp $vp snapshot $vmx "<snapshot-name>"
-& $vmrun -T ws -vp $vp start $vmx gui
-$vp = $null
+& $wrapper raw snapshot before-test
+& $wrapper raw start gui
 ```
+
+`raw` inserts the VMX path after the vmrun command, so these become `suspend <vmx>`,
+`snapshot <vmx> before-test` and `start <vmx> gui`. The suspend, snapshot, start sequence was
+verified with `vmrun` called directly; the wrapper calls have not been run against the
+encrypted VM yet.
+
+Do not decrypt the credential file by hand (`Import-Clixml`, `GetNetworkCredential()`) to
+build the `vmrun` command line. An agent following such a snippet would break hard rule 1 in
+`PROMPT.md`.
 
 Do not conclude that the password is wrong from the snapshot error alone. Verify it
 with `listSnapshots` first.
