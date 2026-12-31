@@ -77,6 +77,10 @@ and will probably need small fixes on first contact. Please send them.
   of VBoxManage's error message and was only tried with a fake `VBoxManage`. `vmrun-guest.sh job`
   does the same.
 - **Quirks:**
+  - `status` tells `13` from `11` by VirtualBox's English messages. VirtualBox 7.x translates them
+    into Russian and Turkish only (7.1 source), and it takes the language from its own setting or
+    from the already running VBoxSVC, so `LC_ALL=C` on the wrapper would not be enough. With
+    those two languages an unreachable guest shows as `11`.
   - `copyto`/`copyfrom` keep the source file name and take `--target-directory`. `push`/`pull`
     therefore require the destination to end with the same file name or to be a directory.
   - `run` needs `--exe <absolute path>` plus the argv after `--` (argv[0] repeated by convention).

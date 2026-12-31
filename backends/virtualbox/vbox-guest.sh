@@ -77,13 +77,11 @@ case "$cmd" in
     # not reported as a failed login (11).
     vab_load_auth "$profile"
     if [ "$VAB_GUEST_OS" = "windows" ]; then who=(--exe 'C:\Windows\System32\whoami.exe' --wait-stdout -- whoami); else who=(--exe /usr/bin/id --wait-stdout -- id -un); fi
-    limit="${VM_AGENT_BRIDGE_STATUS_TIMEOUT:-45}"
-    tbin="$(command -v timeout || command -v gtimeout || true)"
-    [ -z "$tbin" ] || bound=("$tbin" "$limit")
+    vab_status_limit
     rc=0; out="$(vbox_guest run "${who[@]}" 2>&1)" || rc=$?
     # The texts are those of GuestSessionImpl.cpp, GuestProcessImpl.cpp and GuestCtrlImpl.cpp (7.1).
     if [ "$rc" = 0 ]; then echo "Auth ($profile) : OK ($out)"
-    elif [ -n "$tbin" ] && [ "$rc" = 124 ]; then
+    elif vab_timed_out "$rc"; then
       echo "Auth ($profile) : UNREACHABLE - guest did not answer within $limit s (VM_AGENT_BRIDGE_STATUS_TIMEOUT)"; exit 13
     elif grep -Eqi 'execution service is not (ready|available)|Guest Additions are not installed or not ready|did not respond within time' <<<"$out"; then
       echo "Auth ($profile) : UNREACHABLE - $out"; exit 13
