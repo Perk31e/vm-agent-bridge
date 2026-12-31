@@ -20,6 +20,8 @@ case "$1" in
   qemu-agent-command) [ -z "${VAB_STUB_AGENT_DOWN:-}" ] || { echo 'error: Guest agent is not responding' >&2; exit 1; } ;;
   *) echo "stub virsh: unsupported $1" >&2; exit 1 ;;
 esac
+# A guest that went down during the job: silent, or (VAB_STUB_BACK) up again after the reboot.
+[ ! -e "$state/down" ] || { echo 'error: Guest agent is not responding' >&2; exit 1; }
 json="$3"
 cmd="$(jq -r '.execute' <<<"$json")"
 case "$cmd" in
@@ -45,6 +47,8 @@ case "$cmd" in
   guest-file-close) echo '{"return":{}}' ;;
   guest-exec)
     path="$(jq -r '.arguments.path' <<<"$json")"
+    # Refuse to start the launcher, but still allow the mkdir before it.
+    if [ -n "${VAB_STUB_EXEC_FAIL:-}" ] && [ "$path" = /bin/sh ]; then echo 'error: stub refuses guest-exec' >&2; exit 1; fi
     argv=(); while IFS= read -r one; do argv+=("$one"); done < <(jq -r '.arguments.arg[]' <<<"$json")
     n="$(( $(cat "$state/next" 2>/dev/null || echo 1000) + 1 ))"; echo "$n" > "$state/next"
     rc=0; "$path" "${argv[@]}" > "$state/p$n.out" 2> "$state/p$n.err" || rc=$?
@@ -52,6 +56,17 @@ case "$cmd" in
     echo "{\"return\":{\"pid\":$n}}" ;;
   guest-exec-status)
     pid="$(jq -r '.arguments.pid' <<<"$json")"
+    # Only a launcher (not the mkdir before it) meets the reboot; its script writes "started".
+    if [ -n "${VAB_STUB_REBOOT:-}" ] && [ -e "$state/started" ]; then
+      rm -f "$state/started"
+      case "$VAB_STUB_REBOOT" in
+        silent) : > "$state/down"; echo 'error: Guest agent is not responding' >&2; exit 1 ;;
+        back)   rm -f "$VAB_STUB_GUEST"/*; echo "error: internal error: unable to execute QEMU agent command 'guest-exec-status': PID $pid does not exist" >&2; exit 1 ;;
+        killed) sed -i '/^RC=/d' "$VAB_STUB_GUEST"/reboot.log
+                (sleep 2; : > "$state/down") >/dev/null 2>&1 & echo '{"return":{"exited":true,"signal":15}}'; exit 0 ;;
+        survives) sed -i '/^RC=/d' "$VAB_STUB_GUEST"/reboot.log; echo '{"return":{"exited":true,"signal":9}}'; exit 0 ;;
+      esac
+    fi
     jq -nc --argjson rc "$(cat "$state/p$pid.rc")" --arg o "$(base64 < "$state/p$pid.out" | tr -d '\n')" \
       --arg e "$(base64 < "$state/p$pid.err" | tr -d '\n')" \
       '{return:{exited:true,exitcode:$rc,"out-data":$o,"err-data":$e}}' ;;
@@ -121,3 +136,34 @@ rc=0; VAB_STUB_AGENT_DOWN=1 timeout 20 "$wrapper" job "$work/hello-job.sh" >/dev
 rc=0; VAB_STUB_AGENT_DOWN=1 timeout 20 "$wrapper" run "$work/guest/hello-job.sh" >/dev/null 2>&1 || rc=$?
 [ "$rc" = 13 ] || fail "run with a silent agent exits $rc, expected 13"
 echo 'PASS: a powered-off guest gives 10 and a silent agent ends the call instead of hanging.'
+
+# A launcher that never starts must not hand back the log of an earlier job with the same name.
+printf '#!/bin/sh\necho old-run-output\nexit 7\n' > "$work/stale.sh"
+rc=0; "$wrapper" job "$work/stale.sh" >/dev/null 2>&1 || rc=$?
+[ "$rc" = 7 ] || fail "the first run of stale.sh exits $rc, expected 7"
+rc=0; out="$(VAB_STUB_EXEC_FAIL=1 timeout 20 "$wrapper" job "$work/stale.sh" 2>&1)" || rc=$?
+[ "$rc" = 13 ] || fail "job whose launcher cannot start exits $rc, expected 13"
+case "$out" in *old-run-output*|*RC=7*) fail "the old log was reported as this run's result: $out" ;; esac
+case "$out" in *"stub refuses guest-exec"*) ;; *) fail "the reason is missing from the output: $out" ;; esac
+echo 'PASS: job does not report the log of an earlier run when the launcher cannot start.'
+
+# The guest goes down while the job runs: 13. A launcher killed in a guest that stays up: 1.
+export VAB_STUB_GUEST="$work/guest"
+printf 'echo before-reboot; : > "%s/started"\n' "$work/state" > "$work/reboot.sh"
+for c in silent:13 back:13 killed:13 survives:1; do
+  rm -f "$work/state/down" "$work/state/started"
+  rc=0; out="$(VAB_STUB_REBOOT="${c%:*}" timeout 30 "$wrapper" job "$work/reboot.sh" 2>&1)" || rc=$?
+  [ "$rc" = "${c#*:}" ] || fail "job, guest reboot (${c%:*}) exits $rc, expected ${c#*:}: $out"
+done
+rm -f "$work/state/down"
+rc=0; "$wrapper" pull "$work/guest/no-such-file" "$work/y" >/dev/null 2>&1 || rc=$?
+[ "$rc" = 1 ] || fail "pull of a missing file exits $rc, expected 1"
+echo 'PASS: job returns 13 when the guest goes down during the run, 1 when only the launcher was killed.'
+
+# Output without a final newline must not swallow the RC= line. A NUL at the end counts as that.
+for c in "printf no-newline:0" "printf no-newline; exit 5:5" "printf 'a\\000'; exit 3:3" "exit 4:4" "echo x; exit 2:2"; do
+  printf '%s\n' "${c%:*}" > "$work/nonl.sh"
+  rc=0; out="$("$wrapper" job "$work/nonl.sh" 2>&1 | tr -d '\000'; exit "${PIPESTATUS[0]}")" || rc=$?
+  [ "$rc" = "${c##*:}" ] || fail "job '${c%:*}' exits $rc, expected ${c##*:}: $out"
+done
+echo 'PASS: job finds the exit code when the output does not end with a newline.'

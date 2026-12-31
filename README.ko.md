@@ -28,7 +28,7 @@ vm-agent-bridge는 그 문제를 푸는 작고 단순한 패턴입니다.
 | 백엔드 | 호스트 | 자격 증명 전달 경로 | 상태 |
 |---|---|---|---|
 | VMware Workstation / Fusion (`vmrun`) | Windows, macOS, Linux | 래퍼 → `vmrun -gu/-gp` | **검증됨** (Windows 호스트, Windows 11 게스트) |
-| VirtualBox (`VBoxManage guestcontrol`) | Windows, macOS, Linux | 래퍼 → `--passwordfile` (잠긴 cred 디렉토리의 임시 파일) | 참조 구현, 미검증 |
+| VirtualBox (`VBoxManage guestcontrol`) | Windows, macOS, Linux | 래퍼 → `--passwordfile` (`.sh`는 파이프, `.ps1`은 잠긴 cred 디렉토리의 임시 파일) | 참조 구현, 미검증 |
 | Hyper-V (PowerShell Direct) | Windows | `Invoke-Command -VMName -Credential` (평문 노출 없음) | **검증됨** (Windows 11 Pro 호스트, Windows 11 게스트; 래퍼는 관리자 권한으로 실행) |
 | libvirt / QEMU (`virsh` + qemu-guest-agent) | Linux | 불필요 (게스트 에이전트가 root로 실행) | **검증됨** (KVM을 쓰는 Ubuntu 26.04 호스트, Ubuntu 24.04 게스트); Windows 게스트는 미확인 |
 

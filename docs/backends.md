@@ -6,8 +6,8 @@ shaped the wrapper.
 
 | Backend | Script | Verified |
 |---|---|---|
-| VMware Workstation / Fusion / Player | `backends/vmware/vmrun-guest.ps1`, `vmrun-guest.sh` | **ps1: yes** (Win11 host, WS 26, Win11 guest); sh: no |
-| VirtualBox | `backends/virtualbox/vbox-guest.ps1`, `vbox-guest.sh` | no |
+| VMware Workstation / Fusion / Player | `backends/vmware/vmrun-guest.ps1`, `vmrun-guest.sh` | **ps1: yes** (Win11 host, WS 26, Win11 guest); sh: no (fake `vmrun` only) |
+| VirtualBox | `backends/virtualbox/vbox-guest.ps1`, `vbox-guest.sh` | no (sh: fake `VBoxManage` only) |
 | Hyper-V | `backends/hyperv/hyperv-guest.ps1` | **yes** (Win11 Pro host, Win11 26H2 guest, admin and standard guest accounts) |
 | libvirt / QEMU | `backends/libvirt/virsh-guest.sh` | **yes**, Linux guest (Ubuntu 26.04 host with KVM, Ubuntu 24.04 guest); Windows guest: no |
 
@@ -65,9 +65,16 @@ and will probably need small fixes on first contact. Please send them.
 ## VirtualBox (`VBoxManage guestcontrol`)
 
 - **Needs:** Guest Additions running (run level 2 or higher). VBoxManage 6.1+ for `--passwordfile`.
-- **Credential path:** `--username <user> --passwordfile <file>`. The wrapper writes the file
-  into your credential directory (already ACL/mode locked), uses it for one call, deletes it in
-  a `finally`. Nothing on the command line.
+- **Credential path:** `--username <user> --passwordfile <file>`. `vbox-guest.ps1` writes the
+  file into your credential directory (already ACL locked), uses it for one call, deletes it in
+  a `finally`. `vbox-guest.sh` writes no file: it passes `stdin` as the file name and sends the
+  password through a pipe. The manual names it only for `unattended`. It is in the source of 7.1,
+  and a real VBoxManage 7.0.16 was seen reading the password from stdin for `run`, `mkdir`,
+  `copyto`, `copyfrom` and `stat` (no VM was running). Nothing on the command line.
+- **Refused login:** in `vbox-guest.sh`, `job` and `push` stop with `11` after the first refused
+  login, so a wrong password costs one attempt per call and not several. This rests on the text
+  of VBoxManage's error message and was only tried with a fake `VBoxManage`. `vmrun-guest.sh job`
+  does the same.
 - **Quirks:**
   - `copyto`/`copyfrom` keep the source file name and take `--target-directory`. `push`/`pull`
     therefore require the destination to end with the same file name or to be a directory.
@@ -135,7 +142,8 @@ and will probably need small fixes on first contact. Please send them.
     poll can take up to 30 s (`--timeout 30`).
   - `run --no-wait` returns the guest pid; the program keeps running in the guest.
   - `push`, `pull`, `run` and `job` exit `10` at once when the domain is not running, and a call
-    whose agent stops answering ends with `13`. Before that check `job` waited forever on a
+    whose agent stops answering ends with `13`. That includes a guest that reboots while a `job`
+    runs, also when it is already back and its `/tmp` is empty. Before that check `job` waited forever on a
     guest that was shut off.
   - A `job` may run longer than the 30 s agent timeout (a 40 s script was tried): the timeout
     applies to each agent call, not to the script.
@@ -147,6 +155,20 @@ and will probably need small fixes on first contact. Please send them.
 
 Copy the closest wrapper, keep the verbs and their exit codes (`10` = VM not running, `11` =
 auth failed, `12` = host prerequisite missing, `13` = guest agent not running or not answering
-(implemented by `status` in `vmrun-guest.ps1` and `virsh-guest.sh`), otherwise the guest script's code), load the
+(implemented by `status` in `vmrun-guest.ps1`, `vmrun-guest.sh` and `virsh-guest.sh`), otherwise the guest script's code), load the
 credential through `lib/common.*`, and never let the password reach stdout, stderr or a log.
 Add a row to the tables above with "Verified: no" until someone has run it for real.
+
+Four rules for a shell wrapper, all learned from bugs:
+
+- Load the credential with `vab_load_auth` as a plain command at the top level of the verb.
+  Inside `if`, `||`, `&&` or `$( )` bash switches `set -e` off, and a failed read of the secret
+  once went on to a login attempt with an empty password. The login function must refuse to call
+  the hypervisor when nothing is loaded (`vab_require_auth`).
+- In `job`, replace the guest log before the launcher runs (`vab_job_marker`), stop if that
+  fails, and keep the launcher's exit code (`vab_job_result`). Otherwise a launcher that never
+  starts hands back the log of an earlier job with the same name.
+- Do not write the password to a file, not even briefly. An `EXIT` trap does not always delete
+  it: a second SIGTERM (`timeout` sends two) or a subshell gets in the way. Use a pipe.
+- Stop at the first refused login. Every further call is another failed login and can lock the
+  guest account.

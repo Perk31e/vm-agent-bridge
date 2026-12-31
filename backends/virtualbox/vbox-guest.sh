@@ -2,8 +2,9 @@
 # vm-agent-bridge backend for Oracle VirtualBox on macOS/Linux (VBoxManage guestcontrol).
 # Verbs: status [--profile p] | push <host> <guest> | pull <guest> <host> | run <guestScript> [--no-wait]
 #        reboot | job <hostScript> [--profile p] | raw <guestcontrol-subcommand> [args...]
-# Password goes to VBoxManage through --passwordfile (a short-lived file in your mode-700 cred dir), never argv.
-# Status: reference implementation (VBoxManage 7.x manual), not yet verified end to end.
+# Password goes to VBoxManage through a pipe (--passwordfile stdin), never argv and never a file.
+# Status: reference implementation (VBoxManage 7.x manual). Exercised only against a fake
+# VBoxManage (tests/test-vbox-stub.sh), not yet on a live guest.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../../lib/common.sh
@@ -23,19 +24,37 @@ vab_load_config
 [ "$VAB_BACKEND" = "virtualbox" ] || echo "warning: config backend is '$VAB_BACKEND', using virtualbox wrapper" >&2
 vbox="${VBOXMANAGE:-$(command -v VBoxManage || true)}"
 [ -n "$vbox" ] || vab_die "VBoxManage not found; set VBOXMANAGE"
-[ -n "$VAB_CRED_DIR" ] && [ -d "$VAB_CRED_DIR" ] || vab_die "credDir in config must exist (used for the short-lived password file)"
 
+# Earlier versions wrote the password to a short-lived file here. Remove one that a SIGKILL or a
+# power loss left behind.
+if [ -n "$VAB_CRED_DIR" ] && [ -d "$VAB_CRED_DIR" ]; then
+  find "$VAB_CRED_DIR" -maxdepth 1 -type f -name '.tmp-passwordfile.*' -mmin +60 -exec rm -f {} + 2>/dev/null || true
+fi
+# Needs vab_load_auth first. Without a loaded password it does not call VBoxManage at all.
+# The password goes through a pipe, so there is no file to clean up however the script ends.
+# "stdin" is a special name for VBoxManage (readPasswordFile in its source; the
+# manual names it only for "unattended").
+# Not a here-string: bash before 5.1 writes those to a temp file.
 vbox_guest() {  # vbox_guest <sub> [args...]
   local sub="$1"; shift
-  local user tmp rc=0
-  user="$(vab_profile_field "$profile" username)"
-  # The Xs go last: BSD mktemp (macOS) only replaces a trailing run of X.
-  tmp="$(mktemp "$VAB_CRED_DIR/.tmp-passwordfile.XXXXXX")"
-  chmod 600 "$tmp"
-  vab_secret "$profile" | tr -d '\n' > "$tmp"
-  "$vbox" guestcontrol "$VAB_VM" "$sub" --username "$user" --passwordfile "$tmp" "$@" || rc=$?
-  rm -f "$tmp"
-  return $rc
+  vab_require_auth || return 1
+  "$vbox" guestcontrol "$VAB_VM" "$sub" --username "$VAB_AUTH_USER" --passwordfile stdin "$@" < <(printf '%s' "$VAB_AUTH_PW")
+}
+# make_guest_dir <dir>: the first login of push and job. Its failure is ignored (the directory may
+# exist), except a refused login: every further call would be one more failed login and could lock
+# the guest account.
+make_guest_dir() {
+  local out
+  out="$(vbox_guest mkdir --parents "$1" 2>&1)" && return 0
+  if grep -Eqi 'not able to logon|VERR_AUTHENTICATION|VERR_ACCOUNT|VERR_PASSWORD' <<<"$out"; then
+    printf '%s\n' "$out" >&2
+    echo "vm-agent-bridge: the guest refused the login of profile '$profile'; stopped after one attempt" >&2; exit 11
+  fi
+}
+vm_state() { "$vbox" showvminfo "$VAB_VM" --machinereadable 2>/dev/null | sed -n 's/^VMState="\(.*\)"$/\1/p'; }
+require_running() {
+  local s; s="$(vm_state || true)"
+  [ "$s" = "running" ] || { echo "vm-agent-bridge: VM '$VAB_VM' is not running (state: ${s:-unknown})" >&2; exit 10; }
 }
 # Sets the array "ra" (no mapfile: macOS ships bash 3.2).
 run_args() {
@@ -50,17 +69,24 @@ case "$cmd" in
     ga="$(echo "$info" | sed -n 's/^GuestAdditionsRunLevel=\(.*\)$/\1/p')"
     echo "VM        : $VAB_VM"; echo "Power     : $state"; echo "Additions : run level $ga"
     [ "$state" = "running" ] || exit 10
+    # Before the first login. A secret that cannot be read ends the script here with 1; it is
+    # not reported as a failed login (11).
+    vab_load_auth "$profile"
     if [ "$VAB_GUEST_OS" = "windows" ]; then who=(--exe 'C:\Windows\System32\whoami.exe' --wait-stdout -- whoami); else who=(--exe /usr/bin/id --wait-stdout -- id -un); fi
     if out="$(vbox_guest run "${who[@]}" 2>&1)"; then echo "Auth ($profile) : OK ($out)"; else echo "Auth ($profile) : FAILED - $out"; exit 11; fi ;;
   push)  [ ${#args[@]} -eq 2 ] || vab_die "usage: push <hostPath> <guestDir>"
-         vbox_guest mkdir --parents "${args[1]}" >/dev/null 2>&1 || true
+         require_running; vab_load_auth "$profile"
+         make_guest_dir "${args[1]}"
          vbox_guest copyto --target-directory "${args[1]}" "${args[0]}" && echo "pushed ${args[0]} -> ${args[1]}" ;;
   pull)  [ ${#args[@]} -eq 2 ] || vab_die "usage: pull <guestPath> <hostDir>"
+         require_running; vab_load_auth "$profile"
          mkdir -p "${args[1]}"; vbox_guest copyfrom --target-directory "${args[1]}" "${args[0]}" && echo "pulled ${args[0]} -> ${args[1]}" ;;
   run)   [ ${#args[@]} -eq 1 ] || vab_die "usage: run <guestScript> [--no-wait]"
+         require_running; vab_load_auth "$profile"
          run_args "${args[0]}"
          if [ "$no_wait" = 1 ]; then vbox_guest run "${ra[@]}"; else vbox_guest run --wait-stdout --wait-stderr "${ra[@]}"; fi ;;
   reboot)
+    require_running; vab_load_auth "$profile"
     if [ "$VAB_GUEST_OS" = "windows" ]; then vbox_guest run --exe 'C:\Windows\System32\shutdown.exe' -- shutdown /r /t 0
     else vbox_guest run --exe /bin/sh -- sh -c 'systemctl reboot || reboot'; fi
     echo 'reboot requested. Poll "status" until Additions run level is back.' ;;
@@ -71,17 +97,22 @@ case "$cmd" in
     job_dir="$(vab_job_dir)"
     guest_script="$(vab_guest_path "$leaf")"; guest_launcher="$(vab_guest_path "$base$(vab_launcher_ext)")"; guest_log="$(vab_guest_path "$base.log")"
     host_launcher="$job_dir/$base$(vab_launcher_ext)"; host_log="$job_dir/$base.log"
-    vbox_guest mkdir --parents "$VAB_GUEST_WORK_DIR" >/dev/null 2>&1 || true
+    require_running; vab_load_auth "$profile"
+    make_guest_dir "$VAB_GUEST_WORK_DIR"
     vab_launcher_text "$guest_script" "$guest_log" > "$host_launcher"
-    vbox_guest copyto --target-directory "$VAB_GUEST_WORK_DIR" "$host_script" "$host_launcher"
+    # The third file replaces any log of an earlier job with this name. If the copy fails,
+    # "set -e" stops the job here, before anything runs.
+    vab_job_marker "$host_log"
+    vbox_guest copyto --target-directory "$VAB_GUEST_WORK_DIR" "$host_script" "$host_launcher" "$host_log"
     run_args "$guest_launcher"
-    vbox_guest run --wait-stdout --wait-stderr "${ra[@]}" || true
+    # The launcher ends with "echo RC=...", so it returns 0 whatever the script returned.
+    run_rc=0; vbox_guest run --wait-stdout --wait-stderr "${ra[@]}" || run_rc=$?
     rm -f "$host_log"
     vbox_guest copyfrom --target-directory "$job_dir" "$guest_log"
-    echo "---- $leaf (guest log: $guest_log, host copy: $host_log) ----"; cat "$host_log"; echo "----"
-    rc="$(vab_exit_code_from_log "$host_log")"; [ -n "$rc" ] || { echo "warning: no RC= line in log" >&2; exit 1; }
-    exit "$rc" ;;
+    echo "---- $leaf (guest log: $guest_log, host copy: $host_log) ----"
+    vab_job_result "$host_log" "$run_rc" ;;
   raw)   [ ${#args[@]} -ge 1 ] || vab_die "usage: raw <guestcontrol-subcommand> [args...]"
+         vab_load_auth "$profile"
          vbox_guest "${args[0]}" "${args[@]:1}" ;;
   *) vab_die "unknown verb '$cmd'" ;;
 esac

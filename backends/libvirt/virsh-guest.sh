@@ -54,32 +54,49 @@ guest_exec() {  # guest_exec <path> [args...]
   done
   printf '%s' "$st" | jq -r '.return."out-data" // empty' | base64 -d || true
   printf '%s' "$st" | jq -r '.return."err-data" // empty' | base64 -d >&2 || true
-  return "$(printf '%s' "$st" | jq -r '.return.exitcode // 1')"
+  # A program ended by a signal has no exitcode; report it the way a shell does.
+  return "$(printf '%s' "$st" | jq -r '.return | .exitcode // (if .signal then 128 + .signal else 1 end)')"
 }
 
+agent_answers() { qga '{"execute":"guest-ping"}' >/dev/null 2>&1; }
+# file_failed <what>: returns 13 when the agent is silent, 1 when it answers but refused.
+file_failed() {
+  if agent_answers; then echo "vm-agent-bridge: $1 failed in the guest" >&2; return 1; fi
+  echo "vm-agent-bridge: guest agent stopped answering: $1 failed" >&2; return 13
+}
+
+# Both file functions check every agent call themselves, so they also work after "||" or in "if",
+# where "set -e" is off. They return 1 or 13, see file_failed.
 guest_write_file() {  # guest_write_file <hostPath> <guestPath>
   local h
-  h="$(qga "$(jq -nc --arg p "$2" '{execute:"guest-file-open",arguments:{path:$p,mode:"wb"}}')" | jq -r '.return')"
+  h="$(qga "$(jq -nc --arg p "$2" '{execute:"guest-file-open",arguments:{path:$p,mode:"wb"}}')" | jq -r '.return')" \
+    || { file_failed "opening '$2'"; return; }
   # The braces matter: without them the pipe binds tighter than ||, so a working
   # "base64 -w0" printed to stdout and nothing reached the loop.
   # 65536 is a multiple of 4, so every chunk is valid base64 on its own. The last chunk has
   # no trailing newline, hence the "|| [ -n ... ]".
   { base64 -w0 "$1" 2>/dev/null || base64 "$1" | tr -d '\n'; } | fold -w 65536 | while read -r chunk || [ -n "$chunk" ]; do
-    qga "$(jq -nc --argjson h "$h" --arg b "$chunk" '{execute:"guest-file-write",arguments:{handle:$h,"buf-b64":$b}}')" >/dev/null
-  done
-  qga "$(jq -nc --argjson h "$h" '{execute:"guest-file-close",arguments:{handle:$h}}')" >/dev/null
+    qga "$(jq -nc --argjson h "$h" --arg b "$chunk" '{execute:"guest-file-write",arguments:{handle:$h,"buf-b64":$b}}')" >/dev/null || exit 1
+  done || { file_failed "writing '$2'"; return; }
+  qga "$(jq -nc --argjson h "$h" '{execute:"guest-file-close",arguments:{handle:$h}}')" >/dev/null \
+    || { file_failed "closing '$2'"; return; }
 }
 guest_read_file() {  # guest_read_file <guestPath> <hostPath>
   local h r
-  h="$(qga "$(jq -nc --arg p "$1" '{execute:"guest-file-open",arguments:{path:$p,mode:"r"}}')" | jq -r '.return')"
-  : > "$2"
+  h="$(qga "$(jq -nc --arg p "$1" '{execute:"guest-file-open",arguments:{path:$p,mode:"r"}}')" | jq -r '.return')" \
+    || { file_failed "opening '$1'"; return; }
+  : > "$2" || return 1
   while :; do
-    r="$(qga "$(jq -nc --argjson h "$h" '{execute:"guest-file-read",arguments:{handle:$h,count:65536}}')")"
-    echo "$r" | jq -r '.return."buf-b64"' | base64 -d >> "$2"
+    r="$(qga "$(jq -nc --argjson h "$h" '{execute:"guest-file-read",arguments:{handle:$h,count:65536}}')")" \
+      || { file_failed "reading '$1'"; return; }
+    echo "$r" | jq -r '.return."buf-b64"' | base64 -d >> "$2" || return 1
     [ "$(echo "$r" | jq -r '.return.eof')" = "true" ] && break
   done
-  qga "$(jq -nc --argjson h "$h" '{execute:"guest-file-close",arguments:{handle:$h}}')" >/dev/null
+  # Everything has been read, so a failed close does not matter.
+  qga "$(jq -nc --argjson h "$h" '{execute:"guest-file-close",arguments:{handle:$h}}')" >/dev/null || true
 }
+# agent_goes_away: 0 when the agent stops answering within about 5 s.
+agent_goes_away() { local n; for n in 1 2 3 4 5; do agent_answers || return 0; sleep 1; done; return 1; }
 # Sets the array "ia" (no mapfile, to stay within bash 3.2 like the other wrappers).
 interp() { if [ "$VAB_GUEST_OS" = "windows" ]; then ia=('C:\Windows\System32\cmd.exe' /c "$1"); else ia=(/bin/sh "$1"); fi; }
 
@@ -106,11 +123,26 @@ case "$cmd" in
     else guest_exec /bin/mkdir -p "$VAB_GUEST_WORK_DIR" >/dev/null 2>&1 || true; fi
     host_launcher="$job_dir/$base$(vab_launcher_ext)"; vab_launcher_text "$guest_script" "$guest_log" > "$host_launcher"
     guest_write_file "$host_script" "$guest_script"; guest_write_file "$host_launcher" "$guest_launcher"
-    interp "$guest_launcher"; guest_exec "${ia[@]}" >/dev/null 2>&1 || true
-    guest_read_file "$guest_log" "$host_log"
-    echo "---- $leaf (guest log: $guest_log, host copy: $host_log) ----"; cat "$host_log"; echo "----"
-    rc="$(vab_exit_code_from_log "$host_log")"; [ -n "$rc" ] || { echo "warning: no RC= line in log" >&2; exit 1; }
-    exit "$rc" ;;
+    # Replace any log of an earlier job with this name. If this write fails, "set -e" stops
+    # the job here, before anything runs.
+    vab_job_marker "$host_log"; guest_write_file "$host_log" "$guest_log"
+    # The launcher ends with "echo RC=...", so it returns 0 whatever the script returned.
+    interp "$guest_launcher"; run_rc=0; run_err="$(guest_exec "${ia[@]}" 2>&1 >/dev/null)" || run_rc=$?
+    [ "$run_rc" = 0 ] || [ -z "$run_err" ] || printf '%s\n' "$run_err" >&2
+    # The guest can go down while the job runs. Three ways it shows: the agent is silent (run_rc
+    # 13), the shutdown killed the launcher just before the agent went away, or the log cannot be
+    # read (agent silent, or back after the reboot with an empty /tmp).
+    read_rc=0; guest_read_file "$guest_log" "$host_log" || read_rc=$?
+    fallback=1
+    if [ "$run_rc" = 13 ] || [ "$read_rc" = 13 ]; then fallback=13
+    elif [ "$run_rc" != 0 ] && [ -z "$(vab_exit_code_from_log "$host_log")" ] && agent_goes_away; then fallback=13; fi
+    if [ "$read_rc" != 0 ]; then
+      echo "vm-agent-bridge: no result for $leaf: its log could not be read back (the launcher call returned $run_rc)" >&2
+      exit "$fallback"
+    fi
+    echo "---- $leaf (guest log: $guest_log, host copy: $host_log) ----"
+    # 13 when the agent went away and the log is not complete; otherwise 1.
+    vab_job_result "$host_log" "$run_rc" "$fallback" ;;
   raw)   [ ${#args[@]} -eq 1 ] || vab_die "usage: raw '<json qemu-agent command>'"; qga "${args[0]}" ;;
   *) vab_die "unknown verb '$cmd'" ;;
 esac

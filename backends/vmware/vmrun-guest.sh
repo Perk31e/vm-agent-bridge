@@ -3,7 +3,10 @@
 # Same verbs as vmrun-guest.ps1:
 #   status [--profile p] | push <host> <guest> | pull <guest> <host> | run <guestScript> [--no-wait]
 #   reboot | job <hostScript> [--profile p] | raw <vmrunCommand> [args...]
-# Status: reference implementation (written against the vmrun manual, not yet exercised on a Unix host).
+# Status: reference implementation (written against the vmrun manual). Exercised only against a
+# fake vmrun (tests/test-vmrun-stub.sh), not yet on a live guest from a Unix host.
+# Exit codes of "status": 0 ok, 10 VM not running, 11 login failed, 13 VMware Tools not running
+# or not answering. push, pull, run and job also stop with 10 when the VM is not running.
 # Not supported here: encrypted VM images. This script never passes -vp and ignores vmEncryption in
 # config.json, so vmrun stops with "A password is required for this operation". Only
 # vmrun-guest.ps1 on a Windows host handles them.
@@ -32,13 +35,19 @@ elif [ -x "/Applications/VMware Fusion.app/Contents/Public/vmrun" ]; then vmrun=
 else vab_die "vmrun not found; set VMRUN"; fi
 host_type="ws"; [ "$(uname -s)" = "Darwin" ] && host_type="fusion"
 
-vmrun_plain() { "$vmrun" -T "$host_type" "$@"; }
+# "status" puts a time limit in front of its probes when the host has one (coreutils timeout;
+# macOS ships none, "brew install coreutils" gives gtimeout). Empty for the other verbs.
+bound=()
+vmrun_plain() { ${bound[@]+"${bound[@]}"} "$vmrun" -T "$host_type" "$@"; }
+# Needs vab_load_auth first. Without a loaded password it does not call vmrun at all.
 vmrun_auth() {
-  local user pw
-  user="$(vab_profile_field "$profile" username)"
-  pw="$(vab_secret "$profile")"
-  "$vmrun" -T "$host_type" -gu "$user" -gp "$pw" "$@"
+  vab_require_auth || return 1
+  ${bound[@]+"${bound[@]}"} "$vmrun" -T "$host_type" -gu "$VAB_AUTH_USER" -gp "$VAB_AUTH_PW" "$@"
 }
+# The list is captured first: "vmrun list | grep -q" can end vmrun with SIGPIPE, and with
+# pipefail a running VM would then be reported as not running.
+is_running() { local l; l="$(vmrun_plain list 2>/dev/null || true)"; grep -Fxq "$VAB_VM" <<<"$l"; }
+require_running() { is_running || { echo "vm-agent-bridge: VM '$VAB_VM' is not running" >&2; exit 10; }; }
 # Sets the array "ia". Not printed and read back with mapfile: that needs bash 4, and macOS
 # ships bash 3.2.
 interp_args() {
@@ -47,25 +56,53 @@ interp_args() {
     ia=('C:\Windows\System32\cmd.exe' "/c $1")
   else ia=('/bin/sh' "$1"); fi
 }
+# The first login of "job". When the call fails for any reason other than a missing directory the
+# job stops: with a wrong password every further call would be one more failed login and could
+# lock the guest account.
 ensure_workdir() {
-  if vmrun_auth directoryExistsInGuest "$VAB_VM" "$VAB_GUEST_WORK_DIR" 2>/dev/null | grep -q 'exists'; then return; fi
+  local o rc=0
+  o="$(vmrun_auth directoryExistsInGuest "$VAB_VM" "$VAB_GUEST_WORK_DIR" 2>/dev/null)" || rc=$?
+  case "$o" in *"not exist"*) ;; *exists*) return 0 ;; *)
+    if [ "$rc" != 0 ]; then
+      printf '%s\n' "$o" >&2
+      echo "vm-agent-bridge: the first guest call failed (vmrun returned $rc); the job was not started and no further login was tried" >&2
+      if grep -qi 'invalid user name or password' <<<"$o"; then exit 11; fi
+      if grep -qi 'Tools are not running' <<<"$o"; then exit 13; fi
+      exit 1
+    fi ;;
+  esac
   vmrun_auth createDirectoryInGuest "$VAB_VM" "$VAB_GUEST_WORK_DIR" >/dev/null 2>&1 || true
 }
 
 case "$cmd" in
   status)
-    # Deliberately unbounded: macOS ships no coreutils `timeout`, and this backend is not
-    # verified. The PowerShell wrapper bounds its probes; see docs/known-issues.md #5.
     echo "VM        : $VAB_VM"
-    if vmrun_plain list | grep -Fxq "$VAB_VM"; then echo "Power     : running"; else echo "Power     : not running"; exit 10; fi
-    echo "Tools     : $(vmrun_plain checkToolsState "$VAB_VM")"
-    if out="$(vmrun_auth listProcessesInGuest "$VAB_VM" 2>&1)"; then echo "Auth ($profile) : OK ($(echo "$out" | head -n1))"
+    if is_running; then echo "Power     : running"; else echo "Power     : not running"; exit 10; fi
+    # Before the first login. A secret that cannot be read ends the script here with 1; it is
+    # not reported as a failed login (11).
+    vab_load_auth "$profile"
+    limit="${VM_AGENT_BRIDGE_STATUS_TIMEOUT:-45}"
+    tbin="$(command -v timeout || command -v gtimeout || true)"
+    [ -z "$tbin" ] || bound=("$tbin" "$limit")
+    tools="$(vmrun_plain checkToolsState "$VAB_VM" 2>/dev/null || true)"
+    echo "Tools     : ${tools:-unknown}"
+    # vmrun prints its errors on stdout and "[AppLoader] ..." notes on stderr (Linux host).
+    rc=0; out="$(vmrun_auth listProcessesInGuest "$VAB_VM" 2>&1)" || rc=$?
+    out="$(printf '%s\n' "$out" | grep -v '^\[AppLoader\]' || true)"
+    if [ "$rc" = 0 ]; then echo "Auth ($profile) : OK ($(printf '%s\n' "$out" | head -n1))"
+    elif [ -n "$tbin" ] && [ "$rc" = 124 ]; then
+      echo "Auth ($profile) : UNREACHABLE - guest agent did not answer within $limit s (VM_AGENT_BRIDGE_STATUS_TIMEOUT)"; exit 13
+    elif printf '%s' "$out" | grep -qi 'Tools are not running'; then
+      echo "Auth ($profile) : SKIPPED - guest agent not running (guest still booting, or halted)"; exit 13
     else echo "Auth ($profile) : FAILED - $out"; exit 11; fi ;;
   push)  [ ${#args[@]} -eq 2 ] || vab_die "usage: push <hostPath> <guestPath>"
+         require_running; vab_load_auth "$profile"
          vmrun_auth copyFileFromHostToGuest "$VAB_VM" "${args[0]}" "${args[1]}" && echo "pushed ${args[0]} -> ${args[1]}" ;;
   pull)  [ ${#args[@]} -eq 2 ] || vab_die "usage: pull <guestPath> <hostPath>"
+         require_running; vab_load_auth "$profile"
          vmrun_auth copyFileFromGuestToHost "$VAB_VM" "${args[0]}" "${args[1]}" && echo "pulled ${args[0]} -> ${args[1]}" ;;
   run)   [ ${#args[@]} -eq 1 ] || vab_die "usage: run <guestScript> [--no-wait]"
+         require_running; vab_load_auth "$profile"
          interp_args "${args[0]}"
          if [ "$no_wait" = 1 ]; then vmrun_auth runProgramInGuest "$VAB_VM" -noWait "${ia[@]}"; else vmrun_auth runProgramInGuest "$VAB_VM" "${ia[@]}"; fi ;;
   reboot) vmrun_plain reset "$VAB_VM" soft && echo 'reboot requested (graceful). Poll "status" until Tools is running again.' ;;
@@ -80,20 +117,24 @@ case "$cmd" in
     guest_log="$(vab_guest_path "$base.log")"
     host_launcher="$job_dir/$base$(vab_launcher_ext)"
     host_log="$job_dir/$base.log"
+    require_running; vab_load_auth "$profile"
     ensure_workdir
     vab_launcher_text "$guest_script" "$guest_log" > "$host_launcher"
     vmrun_auth copyFileFromHostToGuest "$VAB_VM" "$host_script" "$guest_script"
     vmrun_auth copyFileFromHostToGuest "$VAB_VM" "$host_launcher" "$guest_launcher"
+    # Replace any log of an earlier job with this name. If this copy fails, "set -e" stops the
+    # job here, before anything runs.
+    vab_job_marker "$host_log"
+    vmrun_auth copyFileFromHostToGuest "$VAB_VM" "$host_log" "$guest_log"
     interp_args "$guest_launcher"
-    vmrun_auth runProgramInGuest "$VAB_VM" "${ia[@]}" || true
+    # The launcher ends with "echo RC=...", so it returns 0 whatever the script returned.
+    run_rc=0; vmrun_auth runProgramInGuest "$VAB_VM" "${ia[@]}" || run_rc=$?
     rm -f "$host_log"
     vmrun_auth copyFileFromGuestToHost "$VAB_VM" "$guest_log" "$host_log"
     echo "---- $leaf (guest log: $guest_log, host copy: $host_log) ----"
-    cat "$host_log"; echo "----"
-    rc="$(vab_exit_code_from_log "$host_log")"
-    [ -n "$rc" ] || { echo "warning: no RC= line in log" >&2; exit 1; }
-    exit "$rc" ;;
+    vab_job_result "$host_log" "$run_rc" ;;
   raw)   [ ${#args[@]} -ge 1 ] || vab_die "usage: raw <vmrunCommand> [args...]"
+         vab_load_auth "$profile"
          vmrun_auth "${args[0]}" "$VAB_VM" "${args[@]:1}" ;;
   *) vab_die "unknown verb '$cmd'" ;;
 esac

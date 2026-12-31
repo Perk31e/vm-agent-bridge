@@ -291,3 +291,25 @@ Limits of automatic logon:
 - It fixes the missing session and nothing else. On a second VM a WSL
   `CreateVm/ERROR_TIMEOUT` remained after logon and went away only after raising
   `kernelBootTimeout` and `distributionStartTimeout` in `.wslconfig`.
+
+## 9. VMware Workstation inside a Hyper-V guest can reset that guest (nested, Linux host)
+
+Seen once, 2027-01-01, while trying to verify `vmrun-guest.sh`. Not reproduced on purpose.
+
+Setup: Windows 11 Pro with Hyper-V -> Ubuntu 26.04 VM (kernel 7.0.0-56, nested virtualization
+exposed, Secure Boot off) -> VMware Workstation 26H2 for Linux -> Ubuntu 24.04 guest.
+
+- `vmrun start ... nogui` returned 0 and the guest booted, but very slowly: a login prompt after
+  more than 7 minutes, and the VMware Tools heartbeat came and went.
+- First start: the VMware monitor stopped after about 6 minutes with
+  `MONITOR PANIC: vcpu-0:VM-entry failed; VMCS valid (error code 7)`. The Ubuntu VM survived.
+- Second start: about 35 s later the whole Ubuntu VM was reset. Hyper-V-Worker-Admin event
+  18560 on the Windows host says the VM was reset because an unrecoverable error on a virtual
+  processor caused a triple fault. The Ubuntu journal has no shutdown, panic or OOM line.
+
+That the nested VMware guest caused the reset is an inference from the timing and from the
+earlier monitor panic. A KVM guest in the same Ubuntu VM ran all the libvirt tests without
+trouble.
+
+Do not use this arrangement to test the VMware wrapper: the reset takes the whole Linux VM
+with it, including unsaved work. Use a Linux host on bare metal.

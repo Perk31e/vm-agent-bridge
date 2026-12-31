@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# Drives backends/vmware/vmrun-guest.sh with a fake vmrun and a fake secret-tool.
+# No VM and no real credential is used. Requires: bash, jq.
+# The fake writes the "[AppLoader]" note to stderr and its errors to stdout, as vmrun does on
+# a Linux host. Its exit codes and messages for guest operations are assumptions: this test
+# shows which path the wrapper takes, not how a real vmrun behaves.
+# First version written on the Ubuntu test host (2027-01-01); checks added here.
+set -uo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+w="$here/../backends/vmware/vmrun-guest.sh"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+mkdir -p "$T/bin" "$T/cfg"
+
+cat > "$T/bin/vmrun" <<'S'
+#!/usr/bin/env bash
+echo '[AppLoader] Use shipped Linux kernel AIO access library.' >&2
+gp=UNSET
+while :; do case "${1:-}" in -T) shift 2;; -gu) shift 2;; -gp) gp="$2"; shift 2;; *) break;; esac; done
+c="$1"; vm="${2:-}"; shift; [ $# -gt 0 ] && shift
+if [ "$gp" = UNSET ]; then p=none; elif [ -z "$gp" ]; then p=EMPTY; else p=set; fi
+echo "$c pw=$p args=$*" >> "$STUB_LOG"
+if [ "$c" != list ] && [ "$c" != checkToolsState ] && [ "$STUB_MODE" = tools_down ]; then
+  echo 'Error: The VMware Tools are not running in the virtual machine'; exit 255; fi
+if [ "$gp" != UNSET ] && [ "$gp" != dummy ]; then echo 'Error: Invalid user name or password for the guest OS'; exit 255; fi
+case "$c" in
+  list) if [ "$STUB_MODE" = off ]; then echo 'Total running VMs: 0'; else echo 'Total running VMs: 1'; echo "$STUB_VM"; fi ;;
+  checkToolsState) echo running ;;
+  listProcessesInGuest) [ "$STUB_MODE" = hang ] && sleep 30; echo 'Process list: 2'; echo 'pid=1, owner=root, cmd=init' ;;
+  directoryExistsInGuest) if [ -d "$1" ]; then echo 'The directory exists.'; else echo 'The directory does not exist.'; fi ;;
+  createDirectoryInGuest) mkdir -p "$1" ;;
+  copyFileFromHostToGuest)
+    case "$2" in *.log) [ "${STUB_LOGCOPY:-}" = fail ] && { echo 'Error: stub refuses to copy the log'; exit 255; } ;; esac
+    cp "$1" "$2" ;;
+  copyFileFromGuestToHost) cp "$1" "$2" ;;
+  runProgramInGuest)
+    [ "${STUB_RUN:-}" = fail ] && { echo 'Error: stub refuses to start the program'; exit 255; }
+    if [ "$1" = -noWait ]; then shift; "$@" >/dev/null 2>&1 & exit 0; fi
+    "$@" >/dev/null 2>&1; r=$?
+    [ $r = 0 ] || { echo "Guest program exited with non-zero exit code: $r"; exit $r; } ;;
+  reset) echo "reset $1" ;;
+  *) echo "stub: $c $*" ;;
+esac
+S
+cat > "$T/bin/secret-tool" <<'S'
+#!/bin/sh
+case "${STUB_SECRET:-ok}" in missing) exit 1 ;; empty) exit 0 ;; wrong) printf wrong ;; *) printf dummy ;; esac
+S
+chmod +x "$T"/bin/*
+export PATH="$T/bin:$PATH" VMRUN="$T/bin/vmrun" STUB_LOG="$T/log" STUB_VM="$T/vm.vmx" STUB_MODE=on
+export VM_AGENT_BRIDGE_CONFIG="$T/cfg/config.json"
+g="$T/guest work"
+jq -n --arg vm "$STUB_VM" --arg wd "$g" --arg cd "$T/cfg" \
+  '{backend:"vmware",vm:$vm,guestOS:"linux",guestWorkDir:$wd,credDir:$cd,profiles:{user:{username:"labuser",store:"secret-tool",ref:"user"}}}' > "$VM_AGENT_BRIDGE_CONFIG"
+
+fails=0; out=""; rc=0
+call() { : > "$STUB_LOG"; rc=0; out="$(timeout 60 "$@" 2>&1)" || rc=$?; }   # call <command...>
+ok()   { echo "PASS: $1"; }
+bad()  { echo "FAIL: $1"; printf '%s\n' "$out" | sed 's/^/      /'; echo "      vmrun calls: $(tr '\n' ';' < "$STUB_LOG")"; fails=$((fails+1)); }
+check() { if eval "$2"; then ok "$1"; else bad "$1 (exit $rc)"; fi; }       # check <name> <condition>
+no_login() { ! grep -Eq 'pw=(EMPTY|set)' "$STUB_LOG"; }
+
+call "$w" status
+check "status: 0, and the Auth line shows vmrun's answer, not the [AppLoader] note" \
+  '[ $rc = 0 ] && grep -q "^Auth (user) : OK (Process list: 2)$" <<<"$out"'
+STUB_MODE=off call "$w" status;        check "status: 10 when the VM is off" '[ $rc = 10 ] && no_login'
+STUB_MODE=tools_down call "$w" status; check "status: 13 when VMware Tools are not running" '[ $rc = 13 ]'
+STUB_SECRET=wrong call "$w" status;    check "status: 11 for a wrong password" '[ $rc = 11 ]'
+VM_AGENT_BRIDGE_STATUS_TIMEOUT=2 STUB_MODE=hang call "$w" status
+check "status: 13 when the guest does not answer within the limit" '[ $rc = 13 ] && grep -q UNREACHABLE <<<"$out"'
+
+# No path with a space here: $v is split into words on purpose.
+for v in status "job $T/a.sh" "push $T/a.sh $T/gx" "pull $T/gx $T/x" "run $T/gx" "raw listProcessesInGuest"; do
+  printf '#!/bin/bash\na=(1 2 3); echo "n=${#a[@]}"; exit 7\n' > "$T/a.sh"
+  # shellcheck disable=SC2086
+  STUB_SECRET=missing call "$w" $v; check "unreadable secret, $v: exit 1 and no login attempt" '[ $rc = 1 ] && no_login'
+  # shellcheck disable=SC2086
+  STUB_SECRET=empty call "$w" $v;   check "empty secret, $v: exit 1 and no login attempt" '[ $rc = 1 ] && no_login'
+done
+
+call "$w" job "$T/a.sh"; check "job: bash script with an array returns 7" '[ $rc = 7 ] && grep -q "^n=3$" <<<"$out"'
+printf 'readlink -f /proc/$$/exe; exit 3\n' > "$T/n.sh"
+call "$w" job "$T/n.sh"; check "job: script without a #! line returns 3" '[ $rc = 3 ]'
+STUB_MODE=off call "$w" job "$T/a.sh"; check "job: 10 when the VM is off" '[ $rc = 10 ] && no_login'
+# a.log of the run above is still in the guest folder.
+STUB_RUN=fail call "$w" job "$T/a.sh"
+check "job: launcher never started -> exit 1, the old log is not reported" \
+  '[ $rc = 1 ] && ! grep -q "^RC=7$" <<<"$out" && ! grep -q "^n=3$" <<<"$out" && grep -q "stub refuses to start" <<<"$out"'
+call "$w" job "$T/a.sh"   # put a complete a.log back
+STUB_LOGCOPY=fail call "$w" job "$T/a.sh"
+check "job: the log cannot be replaced -> stops before running anything" \
+  '[ $rc != 0 ] && [ $rc != 7 ] && ! grep -q runProgramInGuest "$STUB_LOG" && ! grep -q "^RC=7$" <<<"$out"'
+
+STUB_SECRET=wrong call "$w" job "$T/a.sh"
+check "job: a wrong password gives 11 after exactly one login" '[ $rc = 11 ] && [ "$(grep -c pw=set "$STUB_LOG")" = 1 ]'
+STUB_MODE=tools_down call "$w" job "$T/a.sh"; check "job: 13 when VMware Tools are not running" '[ $rc = 13 ]'
+printf 'printf no-newline\n' > "$T/nl.sh"
+call "$w" job "$T/nl.sh"; check "job: output without a final newline still returns 0" '[ $rc = 0 ] && grep -q "^no-newline$" <<<"$out"'
+
+head -c 100000 /dev/urandom > "$T/b"
+call "$w" push "$T/b" "$g/b"; r1=$rc; call "$w" pull "$g/b" "$T/b2"
+check "push and pull round-trip" '[ $r1 = 0 ] && [ $rc = 0 ] && cmp -s "$T/b" "$T/b2"'
+STUB_MODE=off call "$w" push "$T/b" "$g/b"; check "push: 10 when the VM is off" '[ $rc = 10 ] && no_login'
+printf 'exit 4\n' > "$g/r.sh"; call "$w" run "$g/r.sh"; check "run: passes vmrun's exit code through (4)" '[ $rc = 4 ]'
+printf 'sleep 1; echo x > "%s/nw"\n' "$g" > "$g/nw.sh"; call "$w" run "$g/nw.sh" --no-wait; sleep 2
+check "run --no-wait: returns 0 and the script finishes later" '[ $rc = 0 ] && [ -f "$g/nw" ]'
+call "$w" raw listProcessesInGuest; check "raw" '[ $rc = 0 ] && grep -q "Process list: 2" <<<"$out"'
+call "$w" reboot; check "reboot: soft reset, no login" '[ $rc = 0 ] && grep -q "^reset pw=none args=soft$" "$STUB_LOG"'
+
+[ "$fails" = 0 ] || { echo "$fails check(s) failed"; exit 1; }
+echo "All checks passed."

@@ -34,7 +34,7 @@ dozens of commands *inside* the guest. See
 | Backend | Host | Credential path | Status |
 |---|---|---|---|
 | VMware Workstation / Fusion (`vmrun`) | Windows, macOS, Linux | wrapper → `vmrun -gu/-gp` | **Verified** (Windows host, Windows 11 guest) |
-| VirtualBox (`VBoxManage guestcontrol`) | Windows, macOS, Linux | wrapper → `--passwordfile` (temp file in your locked-down cred dir) | Reference implementation, not yet verified |
+| VirtualBox (`VBoxManage guestcontrol`) | Windows, macOS, Linux | wrapper → `--passwordfile` (a pipe in `.sh`, a temp file in your locked-down cred dir in `.ps1`) | Reference implementation, not yet verified |
 | Hyper-V (PowerShell Direct) | Windows | `Invoke-Command -VMName -Credential` (no plaintext at all) | **Verified** (Windows 11 Pro host, Windows 11 guest; wrapper must run elevated) |
 | libvirt / QEMU (`virsh` + qemu-guest-agent) | Linux | none needed (guest agent runs as root) | **Verified** (Ubuntu 26.04 host with KVM, Ubuntu 24.04 guest); Windows guest not tried |
 
@@ -101,8 +101,9 @@ setup) picks another stored credential.
 `13` is not a credential problem: the guest may be in recovery, on a bugcheck screen, halted in a
 kernel debugger, or the host may be thrashing for memory. Look at the VM console first.
 The limit defaults to 45 s and can be changed with `VM_AGENT_BRIDGE_STATUS_TIMEOUT` (seconds).
-The limit applies only to `status` in `backends/vmware/vmrun-guest.ps1`; `vmrun-guest.sh` and
-`job`/`push`/`pull`/`run`/`reboot` are still unbounded. `virsh-guest.sh status` also exits `13`
+The limit applies only to `status`, in `backends/vmware/vmrun-guest.ps1` and in `vmrun-guest.sh`
+(there it needs `timeout` or `gtimeout` on the host; macOS ships neither, and without one the
+probe is unbounded). `job`/`push`/`pull`/`run`/`reboot` are still unbounded. `virsh-guest.sh status` also exits `13`
 for a silent agent, after virsh's own 30 s timeout.
 
 ## Where things live
@@ -148,7 +149,9 @@ docs/                     credential model, backends, known issues, case study
 - Exercised end to end: the VMware and Hyper-V wrappers on a Windows host (Windows 11 guest),
   and the libvirt wrapper on a Linux host (Linux guest). `vmrun-guest.sh` and both VirtualBox
   wrappers are written against the documented CLIs and marked as such; please open an issue or
-  PR when you verify one.
+  PR when you verify one. The two shell wrappers among them are tested against a fake `vmrun`
+  and a fake `VBoxManage` (`tests/test-vmrun-stub.sh`, `tests/test-vbox-stub.sh`). That shows
+  which path the wrapper takes, not how the real tool answers.
 
 ## TODO and open decisions
 
@@ -174,9 +177,16 @@ Things that are provisional or not verified yet. Revisit them as testing goes on
 - [ ] **Should `status` report whether a console session exists?** Suggested in review; needs a
       code change and a check on a live guest. Until then use
       `examples/check-interactive-session.ps1`.
-- [ ] **Exit code 13 exists only in `vmrun-guest.ps1` and `virsh-guest.sh`.** `vmrun-guest.sh`
-      still blocks on an unreachable guest; the VirtualBox and Hyper-V wrappers report an
-      unreachable guest as `11`.
+- [ ] **Exit code 13 is missing from the VirtualBox and Hyper-V wrappers.** They report an
+      unreachable guest as `11`. `vmrun-guest.ps1`, `vmrun-guest.sh` and `virsh-guest.sh` have it;
+      in `vmrun-guest.sh` it rests on the text of vmrun's error message and was only tried with
+      a fake `vmrun`.
+- [ ] **`vmrun-guest.sh run`: which exit code does `vmrun` on Linux or macOS return for a failing
+      guest program?** `run` passes vmrun's code through. If that is always 255, the real code is
+      only in vmrun's message. `job` is not affected: it reads the code from the log.
+- [ ] **Verify `vmrun-guest.sh` on a live guest.** It needs a Linux host on bare metal (or a Mac
+      with Fusion). An attempt under nested Hyper-V reset the host VM; see
+      `docs/known-issues.md`, section 9.
 
 - [ ] **Encrypted VM images work only through `vmrun-guest.ps1`.** `vmrun-guest.sh` never
       passes `-vp`, and there is no Unix setup script for the image password.
