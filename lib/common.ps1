@@ -101,11 +101,12 @@ function New-VabLauncherText($cfg, [string]$GuestScript, [string]$GuestLog) {
             default { throw "Unsupported guest script extension '$ext' for a Windows guest (use .ps1, .cmd or .bat)" }
         }
         # Note the space before >>: "RC=0>>" would be parsed by cmd as a handle redirect.
-        return "@echo off`r`n$inner > `"$GuestLog`" 2>&1`r`necho RC=%ERRORLEVEL% >> `"$GuestLog`"`r`n"
+        # "echo." puts RC= on a line of its own when the script's output has no final newline.
+        return "@echo off`r`n$inner > `"$GuestLog`" 2>&1`r`nset `"vab_rc=%ERRORLEVEL%`"`r`necho.>> `"$GuestLog`"`r`necho RC=%vab_rc% >> `"$GuestLog`"`r`n"
     }
     # Linux guest: run the script with the interpreter named on its first line, or /bin/sh when
     # it has no #! line. Same text as vab_launcher_text in common.sh; keep the two in step.
-    return "#!/bin/sh`ni=`$(sed -n '1s/^#![[:space:]]*//p' '$GuestScript' | tr -d '\r')`n`${i:-/bin/sh} '$GuestScript' > '$GuestLog' 2>&1`necho RC=`$? >> '$GuestLog'`n"
+    return "#!/bin/sh`ni=`$(sed -n '1s/^#![[:space:]]*//p' '$GuestScript' | tr -d '\r')`n`${i:-/bin/sh} '$GuestScript' > '$GuestLog' 2>&1`nr=`$?`n[ `"`$(tail -c 1 '$GuestLog' | wc -l)`" -eq 1 ] || echo >> '$GuestLog'`necho RC=`$r >> '$GuestLog'`n"
 }
 
 function Write-VabTextFile([string]$Path, [string]$Content, [switch]$Unix) {

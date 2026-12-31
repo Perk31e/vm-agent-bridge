@@ -90,6 +90,12 @@ STUB_LOGCOPY=fail call "$w" job "$T/a.sh"
 check "job: the log cannot be replaced -> stops before running anything" \
   '[ $rc != 0 ] && [ $rc != 7 ] && ! grep -q runProgramInGuest "$STUB_LOG" && ! grep -q "^RC=7$" <<<"$out"'
 
+STUB_SECRET=wrong call "$w" job "$T/a.sh"
+check "job: a wrong password gives 11 after exactly one login" '[ $rc = 11 ] && [ "$(grep -c pw=set "$STUB_LOG")" = 1 ]'
+STUB_MODE=tools_down call "$w" job "$T/a.sh"; check "job: 13 when VMware Tools are not running" '[ $rc = 13 ]'
+printf 'printf no-newline\n' > "$T/nl.sh"
+call "$w" job "$T/nl.sh"; check "job: output without a final newline still returns 0" '[ $rc = 0 ] && grep -q "^no-newline$" <<<"$out"'
+
 head -c 100000 /dev/urandom > "$T/b"
 call "$w" push "$T/b" "$g/b"; r1=$rc; call "$w" pull "$g/b" "$T/b2"
 check "push and pull round-trip" '[ $r1 = 0 ] && [ $rc = 0 ] && cmp -s "$T/b" "$T/b2"'

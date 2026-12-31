@@ -21,6 +21,7 @@ pw=UNSET
 while :; do case "${1:-}" in --username) shift 2;; --passwordfile) pw="$(cat "$2")"; pwf="$2"; shift 2;; *) break;; esac; done
 if [ "$pw" = UNSET ]; then p=none; elif [ -z "$pw" ]; then p=EMPTY; else p=set; fi
 echo "$sub pw=$p mode=$(stat -c %a "$pwf" 2>/dev/null) args=$*" >> "$STUB_LOG"
+[ "${STUB_MODE:-}" = hang ] && sleep 5
 [ "$pw" = dummy ] || { echo 'VBoxManage: error: The specified user was not able to logon on guest' >&2; exit 1; }
 case "$sub" in
   mkdir) [ "$1" = --parents ] && shift; mkdir -p "$1" ;;
@@ -81,6 +82,34 @@ call "$w" job "$T/a.sh"   # put a complete a.log back
 STUB_LOGCOPY=fail call "$w" job "$T/a.sh"
 check "job: the log cannot be replaced -> stops before running anything" \
   '[ $rc != 0 ] && [ $rc != 7 ] && ! grep -q "^run " "$STUB_LOG" && ! grep -q "^RC=7$" <<<"$out"'
+
+for v in "job $T/a.sh" "push $T/a.sh $g"; do
+  # shellcheck disable=SC2086
+  STUB_SECRET=wrong call "$w" $v
+  check "$v: a wrong password gives 11 after exactly one login" '[ $rc = 11 ] && [ "$(wc -l < "$STUB_LOG")" -eq 1 ] && no_pwfile_left'
+done
+printf 'printf no-newline\n' > "$T/nl.sh"
+call "$w" job "$T/nl.sh"; check "job: output without a final newline still returns 0" '[ $rc = 0 ] && grep -q "^no-newline$" <<<"$out"'
+
+# Ended while VBoxManage runs: the password file must be gone, whether the signal reaches only the
+# wrapper or its whole process group (Ctrl-C, timeout). setsid gives the wrapper its own group.
+for v in status "job $T/a.sh" "raw stat $g"; do for how in one group; do
+  : > "$STUB_LOG"; out=""; rc=0
+  # shellcheck disable=SC2086
+  STUB_MODE=hang setsid "$w" $v >/dev/null 2>&1 & p=$!
+  for _ in $(seq 50); do [ -s "$STUB_LOG" ] && break; sleep 0.1; done
+  seen="$(find "$T/creds" -name '.tmp-passwordfile.*' | wc -l)"
+  if [ "$how" = one ]; then kill -TERM "$p"; else kill -TERM -- "-$p"; fi
+  wait "$p" 2>/dev/null || rc=$?
+  check "$v ended by SIGTERM ($how): no password file left" '[ "$seen" -eq 1 ] && [ $rc != 0 ] && no_pwfile_left'
+  kill -KILL -- "-$p" 2>/dev/null; rm -f "$T"/creds/.tmp-*
+done; done
+echo x > "$T/creds/.tmp-passwordfile.old"; touch -t 202001010000 "$T/creds/.tmp-passwordfile.old"
+echo x > "$T/creds/.tmp-passwordfile.new"
+call "$w" status
+check "a password file left by SIGKILL is removed later, a recent one is not" \
+  '[ ! -e "$T/creds/.tmp-passwordfile.old" ] && [ -e "$T/creds/.tmp-passwordfile.new" ]'
+rm -f "$T/creds/.tmp-passwordfile.new"
 
 head -c 100000 /dev/urandom > "$T/b"
 call "$w" push "$T/b" "$g"; r1=$rc; call "$w" pull "$g/b" "$T/dl"

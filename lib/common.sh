@@ -92,7 +92,8 @@ vab_launcher_text() {
       cmd|bat) inner="call \"$script\"" ;;
       *) vab_die "unsupported guest script extension for a Windows guest (.ps1/.cmd/.bat)" ;;
     esac
-    printf '@echo off\r\n%s > "%s" 2>&1\r\necho RC=%%ERRORLEVEL%% >> "%s"\r\n' "$inner" "$log" "$log"
+    # "echo." puts RC= on a line of its own when the script's output has no final newline.
+    printf '@echo off\r\n%s > "%s" 2>&1\r\nset "vab_rc=%%ERRORLEVEL%%"\r\necho.>> "%s"\r\necho RC=%%vab_rc%% >> "%s"\r\n' "$inner" "$log" "$log" "$log"
   else
     # The job script runs with the interpreter named on its first line; without a #! line,
     # with /bin/sh. The interpreter is called explicitly, so the script needs no execute bit and
@@ -102,7 +103,11 @@ vab_launcher_text() {
     printf '#!/bin/sh\n'
     printf 'i=$(sed -n %s1s/^#![[:space:]]*//p%s %s%s%s | tr -d %s\\r%s)\n' "$q" "$q" "$q" "$script" "$q" "$q" "$q"
     printf '${i:-/bin/sh} %s%s%s > %s%s%s 2>&1\n' "$q" "$script" "$q" "$q" "$log" "$q"
-    printf 'echo RC=$? >> %s%s%s\n' "$q" "$log" "$q"
+    # RC= needs a line of its own. Output that does not end with a newline would otherwise give
+    # "outputRC=0", and a job that worked was reported as failed.
+    printf 'r=$?\n'
+    printf '[ "$(tail -c 1 %s%s%s | wc -l)" -eq 1 ] || echo >> %s%s%s\n' "$q" "$log" "$q" "$q" "$log" "$q"
+    printf 'echo RC=$r >> %s%s%s\n' "$q" "$log" "$q"
   fi
 }
 

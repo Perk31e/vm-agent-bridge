@@ -56,8 +56,21 @@ interp_args() {
     ia=('C:\Windows\System32\cmd.exe' "/c $1")
   else ia=('/bin/sh' "$1"); fi
 }
+# The first login of "job". When the call fails for any reason other than a missing directory the
+# job stops: with a wrong password every further call would be one more failed login and could
+# lock the guest account.
 ensure_workdir() {
-  if vmrun_auth directoryExistsInGuest "$VAB_VM" "$VAB_GUEST_WORK_DIR" 2>/dev/null | grep -q 'exists'; then return; fi
+  local o rc=0
+  o="$(vmrun_auth directoryExistsInGuest "$VAB_VM" "$VAB_GUEST_WORK_DIR" 2>/dev/null)" || rc=$?
+  case "$o" in *"not exist"*) ;; *exists*) return 0 ;; *)
+    if [ "$rc" != 0 ]; then
+      printf '%s\n' "$o" >&2
+      echo "vm-agent-bridge: the first guest call failed (vmrun returned $rc); the job was not started and no further login was tried" >&2
+      if grep -qi 'invalid user name or password' <<<"$o"; then exit 11; fi
+      if grep -qi 'Tools are not running' <<<"$o"; then exit 13; fi
+      exit 1
+    fi ;;
+  esac
   vmrun_auth createDirectoryInGuest "$VAB_VM" "$VAB_GUEST_WORK_DIR" >/dev/null 2>&1 || true
 }
 

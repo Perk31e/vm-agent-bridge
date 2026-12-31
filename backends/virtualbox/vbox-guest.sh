@@ -26,9 +26,15 @@ vbox="${VBOXMANAGE:-$(command -v VBoxManage || true)}"
 [ -n "$vbox" ] || vab_die "VBoxManage not found; set VBOXMANAGE"
 [ -n "$VAB_CRED_DIR" ] && [ -d "$VAB_CRED_DIR" ] || vab_die "credDir in config must exist (used for the short-lived password file)"
 
-pwfile=""
-trap '[ -z "$pwfile" ] || rm -f "$pwfile"' EXIT
+pwfile="" outfile=""
+trap 'rm -f ${pwfile:+"$pwfile"} ${outfile:+"$outfile"}' EXIT
+# bash runs the EXIT trap when Ctrl-C, SIGTERM or SIGHUP ends it, but nothing runs after SIGKILL
+# or a power loss. Remove what such an end left behind; an hour is far longer than VBoxManage
+# needs to read the file, so a call that is running now is not disturbed.
+find "$VAB_CRED_DIR" -maxdepth 1 -type f -name '.tmp-passwordfile.*' -mmin +60 -exec rm -f {} + 2>/dev/null || true
 # Needs vab_load_auth first. Without a loaded password it does not call VBoxManage at all.
+# Never call it inside "$( )" or a pipe: "pwfile" would be set only in the subshell, and the trap
+# above could not remove the file when the script is ended. Use vbox_guest_quiet for the output.
 vbox_guest() {  # vbox_guest <sub> [args...]
   local sub="$1"; shift
   local rc=0
@@ -40,6 +46,24 @@ vbox_guest() {  # vbox_guest <sub> [args...]
   "$vbox" guestcontrol "$VAB_VM" "$sub" --username "$VAB_AUTH_USER" --passwordfile "$pwfile" "$@" || rc=$?
   rm -f "$pwfile"; pwfile=""
   return $rc
+}
+# vbox_guest_quiet <sub> [args...]: like vbox_guest, with stdout and stderr in the variable "out".
+vbox_guest_quiet() {
+  local rc=0
+  [ -n "$outfile" ] || outfile="$(mktemp "$VAB_CRED_DIR/.tmp-output.XXXXXX")" || return 1
+  vbox_guest "$@" > "$outfile" 2>&1 || rc=$?
+  out="$(cat "$outfile")"
+  return $rc
+}
+# make_guest_dir <dir>: the first login of push and job. Its failure is ignored (the directory may
+# exist), except a refused login: every further call would be one more failed login and could lock
+# the guest account.
+make_guest_dir() {
+  vbox_guest_quiet mkdir --parents "$1" && return 0
+  if grep -Eqi 'not able to logon|VERR_AUTHENTICATION|VERR_ACCOUNT|VERR_PASSWORD' <<<"$out"; then
+    printf '%s\n' "$out" >&2
+    echo "vm-agent-bridge: the guest refused the login of profile '$profile'; stopped after one attempt" >&2; exit 11
+  fi
 }
 vm_state() { "$vbox" showvminfo "$VAB_VM" --machinereadable 2>/dev/null | sed -n 's/^VMState="\(.*\)"$/\1/p'; }
 require_running() {
@@ -63,10 +87,10 @@ case "$cmd" in
     # not reported as a failed login (11).
     vab_load_auth "$profile"
     if [ "$VAB_GUEST_OS" = "windows" ]; then who=(--exe 'C:\Windows\System32\whoami.exe' --wait-stdout -- whoami); else who=(--exe /usr/bin/id --wait-stdout -- id -un); fi
-    if out="$(vbox_guest run "${who[@]}" 2>&1)"; then echo "Auth ($profile) : OK ($out)"; else echo "Auth ($profile) : FAILED - $out"; exit 11; fi ;;
+    if vbox_guest_quiet run "${who[@]}"; then echo "Auth ($profile) : OK ($out)"; else echo "Auth ($profile) : FAILED - $out"; exit 11; fi ;;
   push)  [ ${#args[@]} -eq 2 ] || vab_die "usage: push <hostPath> <guestDir>"
          require_running; vab_load_auth "$profile"
-         vbox_guest mkdir --parents "${args[1]}" >/dev/null 2>&1 || true
+         make_guest_dir "${args[1]}"
          vbox_guest copyto --target-directory "${args[1]}" "${args[0]}" && echo "pushed ${args[0]} -> ${args[1]}" ;;
   pull)  [ ${#args[@]} -eq 2 ] || vab_die "usage: pull <guestPath> <hostDir>"
          require_running; vab_load_auth "$profile"
@@ -88,7 +112,7 @@ case "$cmd" in
     guest_script="$(vab_guest_path "$leaf")"; guest_launcher="$(vab_guest_path "$base$(vab_launcher_ext)")"; guest_log="$(vab_guest_path "$base.log")"
     host_launcher="$job_dir/$base$(vab_launcher_ext)"; host_log="$job_dir/$base.log"
     require_running; vab_load_auth "$profile"
-    vbox_guest mkdir --parents "$VAB_GUEST_WORK_DIR" >/dev/null 2>&1 || true
+    make_guest_dir "$VAB_GUEST_WORK_DIR"
     vab_launcher_text "$guest_script" "$guest_log" > "$host_launcher"
     # The third file replaces any log of an earlier job with this name. If the copy fails,
     # "set -e" stops the job here, before anything runs.

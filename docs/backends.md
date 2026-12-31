@@ -67,7 +67,13 @@ and will probably need small fixes on first contact. Please send them.
 - **Needs:** Guest Additions running (run level 2 or higher). VBoxManage 6.1+ for `--passwordfile`.
 - **Credential path:** `--username <user> --passwordfile <file>`. The wrapper writes the file
   into your credential directory (already ACL/mode locked), uses it for one call, deletes it in
-  a `finally`. Nothing on the command line.
+  a `finally`. Nothing on the command line. The shell wrapper also deletes it when Ctrl-C or
+  SIGTERM ends the script. After SIGKILL or a power loss it stays; the next call removes password
+  files older than an hour.
+- **Refused login:** in `vbox-guest.sh`, `job` and `push` stop with `11` after the first refused
+  login, so a wrong password costs one attempt per call and not several. This rests on the text
+  of VBoxManage's error message and was only tried with a fake `VBoxManage`. `vmrun-guest.sh job`
+  does the same.
 - **Quirks:**
   - `copyto`/`copyfrom` keep the source file name and take `--target-directory`. `push`/`pull`
     therefore require the destination to end with the same file name or to be a directory.
@@ -135,7 +141,8 @@ and will probably need small fixes on first contact. Please send them.
     poll can take up to 30 s (`--timeout 30`).
   - `run --no-wait` returns the guest pid; the program keeps running in the guest.
   - `push`, `pull`, `run` and `job` exit `10` at once when the domain is not running, and a call
-    whose agent stops answering ends with `13`. Before that check `job` waited forever on a
+    whose agent stops answering ends with `13`. That includes a guest that reboots while a `job`
+    runs, also when it is already back and its `/tmp` is empty. Before that check `job` waited forever on a
     guest that was shut off.
   - A `job` may run longer than the 30 s agent timeout (a 40 s script was tried): the timeout
     applies to each agent call, not to the script.
@@ -151,7 +158,7 @@ auth failed, `12` = host prerequisite missing, `13` = guest agent not running or
 credential through `lib/common.*`, and never let the password reach stdout, stderr or a log.
 Add a row to the tables above with "Verified: no" until someone has run it for real.
 
-Two rules for a shell wrapper, both learned from bugs:
+Four rules for a shell wrapper, all learned from bugs:
 
 - Load the credential with `vab_load_auth` as a plain command at the top level of the verb.
   Inside `if`, `||`, `&&` or `$( )` bash switches `set -e` off, and a failed read of the secret
@@ -160,3 +167,7 @@ Two rules for a shell wrapper, both learned from bugs:
 - In `job`, replace the guest log before the launcher runs (`vab_job_marker`), stop if that
   fails, and keep the launcher's exit code (`vab_job_result`). Otherwise a launcher that never
   starts hands back the log of an earlier job with the same name.
+- Never call a function that creates a password file inside `$( )` or a pipe. The variable with
+  its name is then set only in the subshell, and the `EXIT` trap cannot delete the file.
+- Stop at the first refused login. Every further call is another failed login and can lock the
+  guest account.
