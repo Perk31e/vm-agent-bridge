@@ -67,7 +67,8 @@ and will probably need small fixes on first contact. Please send them.
 - **Needs:** Guest Additions running (run level 2 or higher). VBoxManage 6.1+ for `--passwordfile`.
 - **Credential path:** `--username <user> --passwordfile <file>`. `vbox-guest.ps1` writes the
   file into your credential directory (already ACL locked), uses it for one call, deletes it in
-  a `finally`. `vbox-guest.sh` writes no file: it passes `stdin` as the file name and sends the
+  a `finally`. A killed process leaves the file there; the next call removes such files once they
+  are an hour old. `vbox-guest.sh` writes no file: it passes `stdin` as the file name and sends the
   password through a pipe. The manual names it only for `unattended`. It is in the source of 7.1,
   and a real VBoxManage 7.0.16 was seen reading the password from stdin for `run`, `mkdir`,
   `copyto`, `copyfrom` and `stat` (no VM was running). Nothing on the command line.

@@ -46,6 +46,13 @@ if ($cfg.backend -ne 'virtualbox') { Write-Warning "config.json says backend '$(
 $vm = $cfg.vm
 $vbox = Find-VBoxManage
 
+# "finally" does not run when the process is killed (Task Manager, taskkill /F, power loss), and the
+# password file then stays. Remove such files after an hour; a running call needs its file only for
+# a moment. A failure here must not stop the verb.
+Get-ChildItem -LiteralPath $cfg.credDir -Filter '.tmp-*.passwordfile' -File -Force -ErrorAction SilentlyContinue |
+    Where-Object { $_.LastWriteTime -lt (Get-Date).AddHours(-1) } |
+    Remove-Item -Force -ErrorAction SilentlyContinue
+
 function Invoke-VBoxPlain([string[]]$Arguments) {
     $out = & $vbox @Arguments 2>&1
     $script:rc = $LASTEXITCODE
