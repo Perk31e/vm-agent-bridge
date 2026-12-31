@@ -10,8 +10,9 @@
     Requirements: run from an elevated PowerShell on the Hyper-V host; Windows guest with Hyper-V
     integration services; `vm` in config.json is the Hyper-V VM name.
 
-    `job` here does not need the launcher dance: Invoke-Command -FilePath runs the host script in the
-    guest and streams the output back. The script's exit code is taken from $LASTEXITCODE if it sets one.
+    `job` works like the other backends: the script and a small launcher are copied into the guest
+    work folder, the launcher sends stdout+stderr to a log and appends "RC=<exit code>", and the log
+    is copied back. The wrapper exits with the guest script's exit code.
 
 .NOTES
     Status: reference implementation; not yet verified end to end.
@@ -89,42 +90,93 @@ switch ($Command) {
         if ($Rest.Count -ne 1) { throw 'usage: run <guestScriptPath> [-NoWait]' }
         $s = New-GuestSession
         try {
+            # No "exit" in here: in a remote script block it ends the block and the code is lost.
+            # The exit code travels back as data instead.
             $sb = {
                 param($p)
-                switch ([IO.Path]::GetExtension($p).ToLowerInvariant()) {
-                    '.ps1' { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $p 2>&1; exit $LASTEXITCODE }
-                    default { & cmd.exe /c $p 2>&1; exit $LASTEXITCODE }
+                if ([IO.Path]::GetExtension($p).ToLowerInvariant() -eq '.ps1') {
+                    $lines = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $p 2>&1
+                } else {
+                    $lines = & cmd.exe /c $p 2>&1
                 }
+                [pscustomobject]@{ VabExitCode = $LASTEXITCODE; VabLines = @($lines | ForEach-Object { "$_" }) }
             }
-            if ($NoWait) { Invoke-Command -Session $s -ScriptBlock $sb -ArgumentList $Rest[0] -AsJob | Out-Null; Write-Host 'started (no wait)'; exit 0 }
-            Invoke-Command -Session $s -ScriptBlock $sb -ArgumentList $Rest[0] | ForEach-Object { Write-Host $_ }
-            exit 0
+            if ($NoWait) {
+                # A background job would be torn down with the session in "finally" below. A process
+                # created through WMI is not a child of the session, so it keeps running.
+                $started = Invoke-Command -Session $s -ScriptBlock {
+                    param($p)
+                    if ([IO.Path]::GetExtension($p).ToLowerInvariant() -eq '.ps1') {
+                        $commandLine = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$p`""
+                    } else {
+                        $commandLine = "cmd.exe /c `"$p`""
+                    }
+                    $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $commandLine }
+                    [pscustomobject]@{ VabReturn = $r.ReturnValue; VabPid = $r.ProcessId }
+                } -ArgumentList $Rest[0]
+                if ($null -eq $started -or $started.VabReturn -ne 0) {
+                    $why = 'no result'
+                    if ($null -ne $started) { $why = "Win32_Process.Create returned $($started.VabReturn)" }
+                    Write-Host "could not start $($Rest[0]) in the guest: $why"
+                    exit 1
+                }
+                Write-Host "started (no wait), guest pid $($started.VabPid)"
+                exit 0
+            }
+            $result = Invoke-Command -Session $s -ScriptBlock $sb -ArgumentList $Rest[0]
+            if ($null -eq $result) { Write-Host 'the guest returned no result'; exit 1 }
+            $result.VabLines | ForEach-Object { Write-Host $_ }
+            $code = 1
+            if ($null -ne $result.VabExitCode) { $code = [int]$result.VabExitCode }
+            exit $code
         } finally { Remove-PSSession $s }
     }
 
     'reboot' {
         $cred = Get-VabCredential $cfg $Profile
-        Invoke-Command -VMName $vmName -Credential $cred -ScriptBlock { shutdown.exe /r /t 0 } -ErrorAction Stop
-        Write-Host 'reboot requested. Poll "status" until Heartbeat is OkApplicationsHealthy again.'
+        # A few seconds of delay, so this call returns before the guest drops the connection.
+        $shutdownRc = Invoke-Command -VMName $vmName -Credential $cred -ScriptBlock { shutdown.exe /r /t 5 | Out-Null; $LASTEXITCODE } -ErrorAction Stop
+        if ($shutdownRc -ne 0) { Write-Host "shutdown.exe in the guest returned $shutdownRc; the reboot was not scheduled."; exit 1 }
+        Write-Host 'reboot requested. Poll "status" until it reports Auth OK again (Heartbeat may stay OkApplicationsUnknown).'
         exit 0
     }
 
     'job' {
-        if ($Rest.Count -ne 1) { throw 'usage: job <hostScript.ps1> [-Profile p]' }
+        if ($Rest.Count -ne 1) { throw 'usage: job <hostScript.ps1|.cmd|.bat> [-Profile p]' }
         $hostScript = (Resolve-Path -LiteralPath $Rest[0]).Path
-        if ([IO.Path]::GetExtension($hostScript) -ne '.ps1') { throw 'Hyper-V job runs .ps1 scripts via Invoke-Command -FilePath; wrap .cmd work in a .ps1' }
+        $leaf = [IO.Path]::GetFileName($hostScript)
+        if ($leaf -match '\s') { throw "Script file name must not contain spaces ('$leaf')" }
+        $base = [IO.Path]::GetFileNameWithoutExtension($hostScript)
         $jobDir = Get-VabJobDir
-        $hostLog = Join-Path $jobDir ([IO.Path]::GetFileNameWithoutExtension($hostScript) + '.log')
-        $cred = Get-VabCredential $cfg $Profile
-        $code = 0
-        $out = @()
+
+        $guestScript = Get-VabGuestPath $cfg $leaf
+        $guestLauncher = Get-VabGuestPath $cfg ($base + (Get-VabLauncherExtension $cfg))
+        $guestLog = Get-VabGuestPath $cfg "$base.log"
+        $hostLauncher = Join-Path $jobDir ($base + (Get-VabLauncherExtension $cfg))
+        $hostLog = Join-Path $jobDir "$base.log"
+
+        # Same launcher as the other backends: the script runs as a file, so "exit 7" inside it
+        # means 7 here, and its output goes to a log that is read back as UTF-8.
+        Write-VabTextFile $hostLauncher (New-VabLauncherText $cfg $guestScript $guestLog)
+        $s = New-GuestSession
         try {
-            $out = Invoke-Command -VMName $vmName -Credential $cred -FilePath $hostScript -ErrorAction Continue 2>&1 | ForEach-Object { "$_" }
-        } catch { $out += "ERROR: $($_.Exception.Message)"; $code = 1 }
-        ($out -join "`n") | Set-Content -LiteralPath $hostLog -Encoding UTF8
-        Write-Host "---- $([IO.Path]::GetFileName($hostScript)) (host copy: $hostLog) ----"
-        $out | ForEach-Object { Write-Host $_ }
+            Invoke-Command -Session $s -ScriptBlock {
+                param($d)
+                if (-not (Test-Path -LiteralPath $d)) { New-Item -ItemType Directory -Path $d -Force | Out-Null }
+            } -ArgumentList $cfg.guestWorkDir
+            Copy-Item -LiteralPath $hostScript -Destination $guestScript -ToSession $s -Force
+            Copy-Item -LiteralPath $hostLauncher -Destination $guestLauncher -ToSession $s -Force
+            Invoke-Command -Session $s -ScriptBlock { param($l) & cmd.exe /c $l | Out-Null } -ArgumentList $guestLauncher
+            if (Test-Path -LiteralPath $hostLog) { Remove-Item -LiteralPath $hostLog -Force }
+            Copy-Item -Path $guestLog -Destination $hostLog -FromSession $s -Force
+        } finally { Remove-PSSession $s }
+
+        $log = Get-Content -LiteralPath $hostLog -Raw -Encoding UTF8
+        Write-Host "---- $leaf (guest log: $guestLog, host copy: $hostLog) ----"
+        Write-Host $log.TrimEnd()
         Write-Host '----'
+        $code = Get-VabExitCodeFromLog $log
+        if ($null -eq $code) { Write-Warning 'No RC= line in log; the launcher did not finish normally.'; exit 1 }
         exit $code
     }
 
