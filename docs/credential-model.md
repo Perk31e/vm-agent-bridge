@@ -36,8 +36,8 @@ user's screen under the agent's control, and the agent could read the resulting 
 | Linux | Secret Service | `secret-tool store service vm-agent-bridge profile <ref>` (GNOME Keyring, KWallet via bridge) | the unlocked session keyring |
 
 On Windows the file still has to live somewhere, hence the directory rules below. On macOS/Linux
-the directory holds only the non-secret config and, for VirtualBox, a password file that exists
-for milliseconds; it is still locked down (mode 700) because of that file.
+no backend writes a secret there: the VirtualBox shell wrapper sends the password through a
+pipe. The directory is still locked down (mode 700).
 
 ## Directory rules (enforced by the setup scripts)
 

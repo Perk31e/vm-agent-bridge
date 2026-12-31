@@ -2,7 +2,7 @@
 # vm-agent-bridge backend for Oracle VirtualBox on macOS/Linux (VBoxManage guestcontrol).
 # Verbs: status [--profile p] | push <host> <guest> | pull <guest> <host> | run <guestScript> [--no-wait]
 #        reboot | job <hostScript> [--profile p] | raw <guestcontrol-subcommand> [args...]
-# Password goes to VBoxManage through --passwordfile (a short-lived file in your mode-700 cred dir), never argv.
+# Password goes to VBoxManage through a pipe (--passwordfile stdin), never argv and never a file.
 # Status: reference implementation (VBoxManage 7.x manual). Exercised only against a fake
 # VBoxManage (tests/test-vbox-stub.sh), not yet on a live guest.
 set -euo pipefail
@@ -24,42 +24,28 @@ vab_load_config
 [ "$VAB_BACKEND" = "virtualbox" ] || echo "warning: config backend is '$VAB_BACKEND', using virtualbox wrapper" >&2
 vbox="${VBOXMANAGE:-$(command -v VBoxManage || true)}"
 [ -n "$vbox" ] || vab_die "VBoxManage not found; set VBOXMANAGE"
-[ -n "$VAB_CRED_DIR" ] && [ -d "$VAB_CRED_DIR" ] || vab_die "credDir in config must exist (used for the short-lived password file)"
 
-pwfile="" outfile=""
-trap 'rm -f ${pwfile:+"$pwfile"} ${outfile:+"$outfile"}' EXIT
-# bash runs the EXIT trap when Ctrl-C, SIGTERM or SIGHUP ends it, but nothing runs after SIGKILL
-# or a power loss. Remove what such an end left behind; an hour is far longer than VBoxManage
-# needs to read the file, so a call that is running now is not disturbed.
-find "$VAB_CRED_DIR" -maxdepth 1 -type f -name '.tmp-passwordfile.*' -mmin +60 -exec rm -f {} + 2>/dev/null || true
+# Earlier versions wrote the password to a short-lived file here. Remove one that a SIGKILL or a
+# power loss left behind.
+if [ -n "$VAB_CRED_DIR" ] && [ -d "$VAB_CRED_DIR" ]; then
+  find "$VAB_CRED_DIR" -maxdepth 1 -type f -name '.tmp-passwordfile.*' -mmin +60 -exec rm -f {} + 2>/dev/null || true
+fi
 # Needs vab_load_auth first. Without a loaded password it does not call VBoxManage at all.
-# Never call it inside "$( )" or a pipe: "pwfile" would be set only in the subshell, and the trap
-# above could not remove the file when the script is ended. Use vbox_guest_quiet for the output.
+# The password goes through a pipe, so there is no file to clean up however the script ends.
+# "stdin" is a special name for VBoxManage (readPasswordFile in its source; the
+# manual names it only for "unattended").
+# Not a here-string: bash before 5.1 writes those to a temp file.
 vbox_guest() {  # vbox_guest <sub> [args...]
   local sub="$1"; shift
-  local rc=0
   vab_require_auth || return 1
-  # The Xs go last: BSD mktemp (macOS) only replaces a trailing run of X.
-  pwfile="$(mktemp "$VAB_CRED_DIR/.tmp-passwordfile.XXXXXX")" || return 1
-  chmod 600 "$pwfile"
-  printf '%s' "$VAB_AUTH_PW" > "$pwfile"
-  "$vbox" guestcontrol "$VAB_VM" "$sub" --username "$VAB_AUTH_USER" --passwordfile "$pwfile" "$@" || rc=$?
-  rm -f "$pwfile"; pwfile=""
-  return $rc
-}
-# vbox_guest_quiet <sub> [args...]: like vbox_guest, with stdout and stderr in the variable "out".
-vbox_guest_quiet() {
-  local rc=0
-  [ -n "$outfile" ] || outfile="$(mktemp "$VAB_CRED_DIR/.tmp-output.XXXXXX")" || return 1
-  vbox_guest "$@" > "$outfile" 2>&1 || rc=$?
-  out="$(cat "$outfile")"
-  return $rc
+  "$vbox" guestcontrol "$VAB_VM" "$sub" --username "$VAB_AUTH_USER" --passwordfile stdin "$@" < <(printf '%s' "$VAB_AUTH_PW")
 }
 # make_guest_dir <dir>: the first login of push and job. Its failure is ignored (the directory may
 # exist), except a refused login: every further call would be one more failed login and could lock
 # the guest account.
 make_guest_dir() {
-  vbox_guest_quiet mkdir --parents "$1" && return 0
+  local out
+  out="$(vbox_guest mkdir --parents "$1" 2>&1)" && return 0
   if grep -Eqi 'not able to logon|VERR_AUTHENTICATION|VERR_ACCOUNT|VERR_PASSWORD' <<<"$out"; then
     printf '%s\n' "$out" >&2
     echo "vm-agent-bridge: the guest refused the login of profile '$profile'; stopped after one attempt" >&2; exit 11
@@ -87,7 +73,7 @@ case "$cmd" in
     # not reported as a failed login (11).
     vab_load_auth "$profile"
     if [ "$VAB_GUEST_OS" = "windows" ]; then who=(--exe 'C:\Windows\System32\whoami.exe' --wait-stdout -- whoami); else who=(--exe /usr/bin/id --wait-stdout -- id -un); fi
-    if vbox_guest_quiet run "${who[@]}"; then echo "Auth ($profile) : OK ($out)"; else echo "Auth ($profile) : FAILED - $out"; exit 11; fi ;;
+    if out="$(vbox_guest run "${who[@]}" 2>&1)"; then echo "Auth ($profile) : OK ($out)"; else echo "Auth ($profile) : FAILED - $out"; exit 11; fi ;;
   push)  [ ${#args[@]} -eq 2 ] || vab_die "usage: push <hostPath> <guestDir>"
          require_running; vab_load_auth "$profile"
          make_guest_dir "${args[1]}"
