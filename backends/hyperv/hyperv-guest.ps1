@@ -15,8 +15,8 @@
     is copied back. The wrapper exits with the guest script's exit code.
 
 .NOTES
-    Verified on: Windows 11 Pro host (Hyper-V), Windows 11 26H2 guest, administrator guest account.
-    Not verified: a non-administrator guest account.
+    Verified on: Windows 11 Pro host (Hyper-V), Windows 11 26H2 guest, with an administrator and
+    with a standard (Users only) guest account.
 #>
 [CmdletBinding()]
 param(
