@@ -122,7 +122,8 @@ and SYSTEM can read it. Why each rule exists:
 
 ```
 PROMPT.md                 rules + patterns to paste into the agent
-setup/windows/            New-GuestCredential.ps1
+config.example.json       shape of the non-secret config.json
+setup/windows/            New-GuestCredential.ps1, New-VmEncryptionCredential.ps1
 setup/unix/               new-guest-credential.sh
 backends/vmware/          vmrun-guest.ps1, vmrun-guest.sh
 backends/virtualbox/      vbox-guest.ps1, vbox-guest.sh
@@ -130,7 +131,8 @@ backends/hyperv/          hyperv-guest.ps1
 backends/libvirt/         virsh-guest.sh
 lib/                      shared config/credential loaders
 examples/                 guest-side job scripts
-docs/                     credential model, backends, case study
+tests/                    self-tests with stubs and scratch data (no VM, no real credential)
+docs/                     credential model, backends, known issues, case study
 ```
 
 ## Honest limitations
@@ -172,6 +174,9 @@ Things that are provisional or not verified yet. Revisit them as testing goes on
       `examples/check-interactive-session.ps1`.
 - [ ] **Probe timeouts and exit code 13 exist only in `vmrun-guest.ps1`.** `vmrun-guest.sh` and
       the other backends still block on an unreachable guest.
+
+- [ ] **Encrypted VM images work only through `vmrun-guest.ps1`.** `vmrun-guest.sh` never
+      passes `-vp`, and there is no Unix setup script for the image password.
 
 Background for the first three: `docs/known-issues.md`, section 8.
 

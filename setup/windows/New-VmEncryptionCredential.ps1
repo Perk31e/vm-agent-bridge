@@ -41,18 +41,29 @@ if ($secure.Length -eq 0) { throw 'Empty password; no credential was stored.' }
 # `vmrun listSnapshots` authenticates against the encrypted VM and works whether the
 # VM is powered off, suspended, or running. (checkToolsState requires the guest to be
 # running and is therefore a poor auth probe for setup.)
-$vmrunCandidates = @(
-    'C:\Program Files\VMware\VMware Workstation\vmrun.exe',
-    'C:\Program Files (x86)\VMware\VMware Workstation\vmrun.exe',
-    'C:\Program Files (x86)\VMware\VMware Player\vmrun.exe'
-)
-$vmrun = $vmrunCandidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
-if (-not $vmrun) { $vmrun = (Get-Command vmrun -ErrorAction SilentlyContinue).Source }
-if (-not $vmrun) { throw 'vmrun.exe not found; cannot verify the VM encryption password.' }
+# Same lookup order and host type as backends/vmware/vmrun-guest.ps1, so setup verifies with
+# the vmrun the wrapper will use afterwards.
+$vmrun = $null
+if ($env:VMRUN -and (Test-Path -LiteralPath $env:VMRUN)) { $vmrun = $env:VMRUN }
+if (-not $vmrun) {
+    $vmrunCommand = Get-Command vmrun -ErrorAction SilentlyContinue
+    if ($vmrunCommand) { $vmrun = $vmrunCommand.Source }
+}
+if (-not $vmrun) {
+    $vmrunCandidates = @(
+        'C:\Program Files\VMware\VMware Workstation\vmrun.exe',
+        'C:\Program Files (x86)\VMware\VMware Workstation\vmrun.exe',
+        'C:\Program Files (x86)\VMware\VMware Player\vmrun.exe'
+    )
+    $vmrun = $vmrunCandidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+}
+if (-not $vmrun) { throw 'vmrun.exe not found; cannot verify the VM encryption password. Set $env:VMRUN to its full path.' }
+# $IsMacOS only exists on PowerShell 6+; this script runs under Set-StrictMode (lib/common.ps1).
+$hostType = if ((Get-Variable -Name IsMacOS -ErrorAction SilentlyContinue) -and $IsMacOS) { 'fusion' } else { 'ws' }
 $candidate = New-Object System.Management.Automation.PSCredential('vmware-encrypted-image', $secure)
 $candidatePw = $candidate.GetNetworkCredential().Password
 try {
-    $probe = & $vmrun -T ws -vp $candidatePw listSnapshots $cfg.vm 2>&1
+    $probe = & $vmrun -T $hostType -vp $candidatePw listSnapshots $cfg.vm 2>&1
     if ($LASTEXITCODE -ne 0) {
         throw "VM encryption password was rejected by VMware; the existing credential was left unchanged. $($probe -join ' ')"
     }
@@ -69,9 +80,10 @@ $wrapped | Export-Clixml -LiteralPath $securePath
 
 # Match New-GuestCredential.ps1: no inherited permissions, only this user and SYSTEM.
 $inherit = ''
-$args = @("`"$securePath`"", '/inheritance:r', '/grant:r', "*$($me.User.Value):${inherit}F",
-          '/grant:r', "*S-1-5-18:${inherit}F", '/q')
-$out = & icacls.exe @args 2>&1
+# Not named $args: that is an automatic variable.
+$icaclsArgs = @("`"$securePath`"", '/inheritance:r', '/grant:r', "*$($me.User.Value):${inherit}F",
+                '/grant:r', "*S-1-5-18:${inherit}F", '/q')
+$out = & icacls.exe @icaclsArgs 2>&1
 if ($LASTEXITCODE -ne 0) { throw "icacls failed on '$securePath': $out" }
 Write-Host "Stored VMware encrypted-image credential in $securePath"
 

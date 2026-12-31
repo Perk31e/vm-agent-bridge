@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# Round-trip test for backends/libvirt/virsh-guest.sh against a stub virsh.
+# No VM, no libvirt and no credential is used: the stub answers the QEMU guest agent
+# commands from a temp folder on this machine. Requires: bash, jq, base64.
+set -euo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+wrapper="$here/../backends/libvirt/virsh-guest.sh"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$work/bin" "$work/state" "$work/guest" "$work/cfg"
+
+cat > "$work/bin/virsh" <<'STUB'
+#!/usr/bin/env bash
+# Stub virsh: domstate, reboot and qemu-agent-command (file and exec subset).
+set -euo pipefail
+state="$VAB_STUB_STATE"
+case "$1" in
+  domstate) echo running; exit 0 ;;
+  reboot) exit 0 ;;
+  qemu-agent-command) ;;
+  *) echo "stub virsh: unsupported $1" >&2; exit 1 ;;
+esac
+json="$3"
+cmd="$(jq -r '.execute' <<<"$json")"
+case "$cmd" in
+  guest-ping) echo '{"return":{}}' ;;
+  guest-file-open)
+    path="$(jq -r '.arguments.path' <<<"$json")"; mode="$(jq -r '.arguments.mode' <<<"$json")"
+    n="$(( $(cat "$state/next" 2>/dev/null || echo 1000) + 1 ))"; echo "$n" > "$state/next"
+    echo "$path" > "$state/h$n.path"; echo 0 > "$state/h$n.off"
+    case "$mode" in w*) : > "$path" ;; esac
+    echo "{\"return\":$n}" ;;
+  guest-file-write)
+    h="$(jq -r '.arguments.handle' <<<"$json")"
+    jq -r '.arguments."buf-b64"' <<<"$json" | base64 -d >> "$(cat "$state/h$h.path")"
+    echo '{"return":{"count":0,"eof":false}}' ;;
+  guest-file-read)
+    h="$(jq -r '.arguments.handle' <<<"$json")"; count="$(jq -r '.arguments.count' <<<"$json")"
+    path="$(cat "$state/h$h.path")"; off="$(cat "$state/h$h.off")"; size="$(wc -c < "$path")"
+    # head closes the pipe early on purpose; do not let pipefail turn that into a failure.
+    b64="$(set +o pipefail; tail -c +"$((off + 1))" "$path" | head -c "$count" | base64 | tr -d '\n')"
+    off="$((off + count))"; echo "$off" > "$state/h$h.off"
+    eof=false; [ "$off" -ge "$size" ] && eof=true
+    jq -nc --arg b "$b64" --argjson e "$eof" '{return:{"buf-b64":$b,eof:$e}}' ;;
+  guest-file-close) echo '{"return":{}}' ;;
+  guest-exec)
+    path="$(jq -r '.arguments.path' <<<"$json")"
+    mapfile -t argv < <(jq -r '.arguments.arg[]' <<<"$json")
+    n="$(( $(cat "$state/next" 2>/dev/null || echo 1000) + 1 ))"; echo "$n" > "$state/next"
+    rc=0; "$path" "${argv[@]}" > "$state/p$n.out" 2> "$state/p$n.err" || rc=$?
+    echo "$rc" > "$state/p$n.rc"
+    echo "{\"return\":{\"pid\":$n}}" ;;
+  guest-exec-status)
+    pid="$(jq -r '.arguments.pid' <<<"$json")"
+    jq -nc --argjson rc "$(cat "$state/p$pid.rc")" --arg o "$(base64 < "$state/p$pid.out" | tr -d '\n')" \
+      --arg e "$(base64 < "$state/p$pid.err" | tr -d '\n')" \
+      '{return:{exited:true,exitcode:$rc,"out-data":$o,"err-data":$e}}' ;;
+  *) echo "stub virsh: unsupported agent command $cmd" >&2; exit 1 ;;
+esac
+STUB
+chmod +x "$work/bin/virsh"
+
+cat > "$work/cfg/config.json" <<EOF
+{ "backend": "libvirt", "vm": "stub-domain", "guestOS": "linux",
+  "guestWorkDir": "$work/guest", "credDir": "", "profiles": {} }
+EOF
+export PATH="$work/bin:$PATH" VAB_STUB_STATE="$work/state" VM_AGENT_BRIDGE_CONFIG="$work/cfg/config.json"
+
+fail() { echo "FAIL: $*" >&2; exit 1; }
+roundtrip() {  # roundtrip <label> <hostFile>
+  "$wrapper" push "$2" "$work/guest/in.bin" >/dev/null
+  cmp -s "$2" "$work/guest/in.bin" || fail "$1: pushed file differs from the source"
+  "$wrapper" pull "$work/guest/in.bin" "$work/back.bin" >/dev/null
+  cmp -s "$2" "$work/back.bin" || fail "$1: pulled file differs from the source"
+}
+
+"$wrapper" status >/dev/null || fail 'status against the stub'
+
+printf 'hello\n' > "$work/small.txt";            roundtrip 'small text' "$work/small.txt"
+: > "$work/empty.bin";                           roundtrip 'empty file' "$work/empty.bin"
+head -c 49152 /dev/urandom > "$work/one.bin";    roundtrip 'exactly one chunk (49152 bytes)' "$work/one.bin"
+head -c 200001 /dev/urandom > "$work/multi.bin"; roundtrip 'several chunks, odd tail' "$work/multi.bin"
+echo 'PASS: push and pull round-trip (empty, small, one chunk, several chunks).'
+
+cat > "$work/hello-job.sh" <<'EOF'
+echo "job says hi"
+exit 7
+EOF
+rc=0; out="$("$wrapper" job "$work/hello-job.sh")" || rc=$?
+[ "$rc" = 7 ] || fail "job exit code is $rc, expected 7"
+case "$out" in *"job says hi"*) ;; *) fail 'job output was not returned' ;; esac
+echo 'PASS: job pushes the script, runs it and returns its output and exit code.'
