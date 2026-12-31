@@ -36,6 +36,11 @@ prompt, ...). Replace the two placeholders in "Environment".
    firewall, Defender). Before such a change, name the VM and the exact change,
    ask, and wait for a yes to that question. Re-read this list right before you
    make the change, not only at the start of the task.
+   Debugging setup inside the guest needs no separate approval when the task calls
+   for it: page heap and other IFEO `GlobalFlag` settings, crash dump settings, and
+   scheduled tasks under the account you already use. Report each such change: the
+   VM, the exact setting, the old value and how to undo it. If one would also change
+   anything in the list above, or needs another account or stored password, ask.
 
 ## The one pattern that works: `job`
 
