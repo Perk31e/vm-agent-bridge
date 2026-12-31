@@ -5,6 +5,8 @@
 # Password goes to VBoxManage through a pipe (--passwordfile stdin), never argv and never a file.
 # Status: reference implementation (VBoxManage 7.x manual). Exercised only against a fake
 # VBoxManage (tests/test-vbox-stub.sh), not yet on a live guest.
+# Exit codes of "status": 0 ok, 10 VM not running, 11 login failed, 13 Guest Additions not ready
+# or not answering. push, pull, run, reboot and job also stop with 10 when the VM is not running.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../../lib/common.sh
@@ -35,10 +37,12 @@ fi
 # "stdin" is a special name for VBoxManage (readPasswordFile in its source; the
 # manual names it only for "unattended").
 # Not a here-string: bash before 5.1 writes those to a temp file.
+# "status" sets "bound" to put a time limit in front of its probe, as vmrun-guest.sh does.
+bound=()
 vbox_guest() {  # vbox_guest <sub> [args...]
   local sub="$1"; shift
   vab_require_auth || return 1
-  "$vbox" guestcontrol "$VAB_VM" "$sub" --username "$VAB_AUTH_USER" --passwordfile stdin "$@" < <(printf '%s' "$VAB_AUTH_PW")
+  ${bound[@]+"${bound[@]}"} "$vbox" guestcontrol "$VAB_VM" "$sub" --username "$VAB_AUTH_USER" --passwordfile stdin "$@" < <(printf '%s' "$VAB_AUTH_PW")
 }
 # make_guest_dir <dir>: the first login of push and job. Its failure is ignored (the directory may
 # exist), except a refused login: every further call would be one more failed login and could lock
@@ -46,7 +50,7 @@ vbox_guest() {  # vbox_guest <sub> [args...]
 make_guest_dir() {
   local out
   out="$(vbox_guest mkdir --parents "$1" 2>&1)" && return 0
-  if grep -Eqi 'not able to logon|VERR_AUTHENTICATION|VERR_ACCOUNT|VERR_PASSWORD' <<<"$out"; then
+  if grep -Eqi 'not able to logon|used to logon|VERR_AUTHENTICATION|VERR_ACCOUNT|VERR_PASSWORD' <<<"$out"; then
     printf '%s\n' "$out" >&2
     echo "vm-agent-bridge: the guest refused the login of profile '$profile'; stopped after one attempt" >&2; exit 11
   fi
@@ -73,7 +77,17 @@ case "$cmd" in
     # not reported as a failed login (11).
     vab_load_auth "$profile"
     if [ "$VAB_GUEST_OS" = "windows" ]; then who=(--exe 'C:\Windows\System32\whoami.exe' --wait-stdout -- whoami); else who=(--exe /usr/bin/id --wait-stdout -- id -un); fi
-    if out="$(vbox_guest run "${who[@]}" 2>&1)"; then echo "Auth ($profile) : OK ($out)"; else echo "Auth ($profile) : FAILED - $out"; exit 11; fi ;;
+    limit="${VM_AGENT_BRIDGE_STATUS_TIMEOUT:-45}"
+    tbin="$(command -v timeout || command -v gtimeout || true)"
+    [ -z "$tbin" ] || bound=("$tbin" "$limit")
+    rc=0; out="$(vbox_guest run "${who[@]}" 2>&1)" || rc=$?
+    # The texts are those of GuestSessionImpl.cpp, GuestProcessImpl.cpp and GuestCtrlImpl.cpp (7.1).
+    if [ "$rc" = 0 ]; then echo "Auth ($profile) : OK ($out)"
+    elif [ -n "$tbin" ] && [ "$rc" = 124 ]; then
+      echo "Auth ($profile) : UNREACHABLE - guest did not answer within $limit s (VM_AGENT_BRIDGE_STATUS_TIMEOUT)"; exit 13
+    elif grep -Eqi 'execution service is not (ready|available)|Guest Additions are not installed or not ready|did not respond within time' <<<"$out"; then
+      echo "Auth ($profile) : UNREACHABLE - $out"; exit 13
+    else echo "Auth ($profile) : FAILED - $out"; exit 11; fi ;;
   push)  [ ${#args[@]} -eq 2 ] || vab_die "usage: push <hostPath> <guestDir>"
          require_running; vab_load_auth "$profile"
          make_guest_dir "${args[1]}"

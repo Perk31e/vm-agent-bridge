@@ -63,7 +63,15 @@ switch ($Command) {
             Write-Host ("Auth ({0}) : OK ({1})" -f $Profile, $who)
             exit 0
         } catch {
-            Write-Host ("Auth ({0}) : FAILED - {1}" -f $Profile, $_.Exception.Message)
+            $reason = $_.Exception.Message
+            # The message is translated by Windows, so the heartbeat decides: without one the guest
+            # OS is not up (booting, recovery, hung) and the credential was not the problem.
+            $beat = "$((Get-VM -Name $vmName).Heartbeat)"
+            if ($beat -in 'NoContact', 'LostCommunication') {
+                Write-Host ("Auth ({0}) : UNREACHABLE - heartbeat {1} - {2}" -f $Profile, $beat, $reason)
+                exit 13
+            }
+            Write-Host ("Auth ({0}) : FAILED - {1}" -f $Profile, $reason)
             exit 11
         }
     }

@@ -21,6 +21,7 @@ pw=UNSET
 while :; do case "${1:-}" in --username) shift 2;; --passwordfile) if [ "$2" = stdin ]; then pw="$(cat)"; pwf=stdin; else pw="$(cat "$2")"; pwf=file; fi; shift 2;; *) break;; esac; done
 if [ "$pw" = UNSET ]; then p=none; elif [ -z "$pw" ]; then p=EMPTY; else p=set; fi
 echo "$sub pw=$p from=${pwf:-none} args=$*" >> "$STUB_LOG"
+[ -z "${STUB_ERR:-}" ] || { echo "VBoxManage: error: $STUB_ERR" >&2; exit 1; }
 [ "${STUB_MODE:-}" = hang ] && sleep 5
 [ "$pw" = dummy ] || { echo 'VBoxManage: error: The specified user was not able to logon on guest' >&2; exit 1; }
 case "$sub" in
@@ -63,6 +64,17 @@ call "$w" status; check "status: 0 with the guest user name" '[ $rc = 0 ] && gre
 check "the password goes through stdin, not a file" 'grep -q "from=stdin" "$STUB_LOG" && ! grep -q "from=file" "$STUB_LOG" && no_pwfile_left'
 STUB_MODE=off call "$w" status;     check "status: 10 when the VM is off" '[ $rc = 10 ] && no_login'
 STUB_SECRET=wrong call "$w" status; check "status: 11 for a wrong password" '[ $rc = 11 ]'
+# Texts from the VirtualBox 7.1 source.
+for e in 'The guest execution service is not ready (yet)' 'The guest execution service is not available' \
+         'Guest Additions are not installed or not ready (yet)' 'The guest did not respond within time'; do
+  STUB_ERR="$e" call "$w" status; check "status: 13 for \"$e\"" '[ $rc = 13 ]'
+done
+VM_AGENT_BRIDGE_STATUS_TIMEOUT=1 STUB_MODE=hang call "$w" status
+check "status: 13 when the guest does not answer within the limit" '[ $rc = 13 ] && grep -q UNREACHABLE <<<"$out"'
+e="The specified user account on the guest is restricted and can't be used to logon"
+STUB_ERR="$e" call "$w" status; check "status: 11 for a restricted account" '[ $rc = 11 ]'
+echo 'exit 0' > "$T/e.sh"; STUB_ERR="$e" call "$w" job "$T/e.sh"
+check "job: a restricted account gives 11 after exactly one login" '[ $rc = 11 ] && [ "$(wc -l < "$STUB_LOG")" -eq 1 ]'
 
 printf '#!/bin/bash\na=(1 2 3); echo "n=${#a[@]}"; exit 7\n' > "$T/a.sh"
 mkdir -p "$T/dl"

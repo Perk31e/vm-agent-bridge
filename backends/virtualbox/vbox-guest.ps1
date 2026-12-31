@@ -74,6 +74,16 @@ function Fail([string]$What, [string[]]$Output) {
     exit $code
 }
 
+function New-GuestDir([string]$Dir) {
+    # The first login of push and job. Its failure is ignored (the directory may exist), except a
+    # refused login: every further call would be one more failed login and could lock the account.
+    $out = Invoke-VBoxGuest 'mkdir' @('--parents', $Dir)
+    if ($script:rc -ne 0 -and ($out -join ' ') -match 'not able to logon|used to logon|VERR_AUTHENTICATION|VERR_ACCOUNT|VERR_PASSWORD') {
+        [Console]::Error.WriteLine("The guest refused the login of profile '$Profile'; stopped after one attempt: $(($out -join ' ').Trim())")
+        exit 11
+    }
+}
+
 function Get-RunArgs([string]$GuestScript) {
     if ($cfg.guestOS -eq 'windows') { return @('--exe', 'C:\Windows\System32\cmd.exe', '--', 'cmd.exe', '/c', $GuestScript) }
     return @('--exe', '/bin/sh', '--', 'sh', $GuestScript)
@@ -104,6 +114,10 @@ switch ($Command) {
         if ($state -ne 'running') { exit 10 }
         $who = if ($cfg.guestOS -eq 'windows') { @('--exe', 'C:\Windows\System32\whoami.exe', '--wait-stdout', '--', 'whoami') } else { @('--exe', '/usr/bin/id', '--wait-stdout', '--', 'id', '-un') }
         $out = Invoke-VBoxGuest 'run' $who
+        # 13: the Guest Additions are not ready or do not answer. Same texts as in vbox-guest.sh.
+        if ($script:rc -ne 0 -and ($out -join ' ') -match 'execution service is not (ready|available)|Guest Additions are not installed or not ready|did not respond within time') {
+            Write-Host ("Auth ({0}) : UNREACHABLE - {1}" -f $Profile, (($out -join ' ').Trim())); exit 13
+        }
         if ($script:rc -ne 0) { Write-Host ("Auth ({0}) : FAILED - {1}" -f $Profile, (($out -join ' ').Trim())); exit 11 }
         Write-Host ("Auth ({0}) : OK ({1})" -f $Profile, (($out -join ' ').Trim()))
         exit 0
@@ -113,7 +127,7 @@ switch ($Command) {
         if ($Rest.Count -ne 2) { throw 'usage: push <hostPath> <guestPath>' }
         $hostPath = (Resolve-Path -LiteralPath $Rest[0]).Path
         $dir = Split-Dest $hostPath $Rest[1]
-        Invoke-VBoxGuest 'mkdir' @('--parents', $dir) | Out-Null
+        New-GuestDir $dir
         $out = Invoke-VBoxGuest 'copyto' @('--target-directory', $dir, $hostPath)
         if ($script:rc -ne 0) { Fail "push $hostPath -> $dir" $out }
         Write-Host "pushed $hostPath -> $dir"
@@ -162,11 +176,15 @@ switch ($Command) {
         $hostLauncher = Join-Path $jobDir ($base + (Get-VabLauncherExtension $cfg))
         $hostLog = Join-Path $jobDir "$base.log"
 
-        Invoke-VBoxGuest 'mkdir' @('--parents', $cfg.guestWorkDir) | Out-Null
+        New-GuestDir $cfg.guestWorkDir
         Write-VabTextFile $hostLauncher (New-VabLauncherText $cfg $guestScript $guestLog) -Unix:($cfg.guestOS -ne 'windows')
-        $out = Invoke-VBoxGuest 'copyto' @('--target-directory', $cfg.guestWorkDir, $hostScript, $hostLauncher)
+        # The third file replaces the log of an earlier job with this name. Without it a launcher
+        # that never starts would hand back that old log as this run's result.
+        Write-VabTextFile $hostLog "vm-agent-bridge: job submitted, the launcher has not written this log yet`n"
+        $out = Invoke-VBoxGuest 'copyto' @('--target-directory', $cfg.guestWorkDir, $hostScript, $hostLauncher, $hostLog)
         if ($script:rc -ne 0) { Fail 'push job files' $out }
         $out = Invoke-VBoxGuest 'run' (@('--wait-stdout', '--wait-stderr') + (Get-RunArgs $guestLauncher))
+        if ($script:rc -ne 0) { Write-Warning "The launcher call returned $($script:rc): $(($out -join ' ').Trim())" }
         if (Test-Path -LiteralPath $hostLog) { Remove-Item -LiteralPath $hostLog -Force }
         $out = Invoke-VBoxGuest 'copyfrom' @('--target-directory', $jobDir, $guestLog)
         if ($script:rc -ne 0) { Fail "pull $guestLog" $out }

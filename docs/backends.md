@@ -165,7 +165,7 @@ and will probably need small fixes on first contact. Please send them.
 
 Copy the closest wrapper, keep the verbs and their exit codes (`10` = VM not running, `11` =
 auth failed, `12` = host prerequisite missing, `13` = guest agent not running or not answering
-(implemented by `status` in `vmrun-guest.ps1`, `vmrun-guest.sh` and `virsh-guest.sh`), otherwise the guest script's code), load the
+(implemented by `status` in every wrapper), otherwise the guest script's code), load the
 credential through `lib/common.*`, and never let the password reach stdout, stderr or a log.
 Add a row to the tables above with "Verified: no" until someone has run it for real.
 

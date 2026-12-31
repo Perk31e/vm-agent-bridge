@@ -93,8 +93,10 @@ vm-agent-bridge는 그 문제를 푸는 작고 단순한 패턴입니다.
 `13`은 자격 증명 문제가 아닙니다. 게스트가 복구 모드/블루스크린/커널 디버거 break 상태이거나,
 호스트가 메모리 부족으로 스래싱 중일 수 있습니다. 먼저 VM 콘솔을 보세요.
 제한 시간은 기본 45초이고 `VM_AGENT_BRIDGE_STATUS_TIMEOUT`(초)로 조정합니다.
-현재 이 제한은 `backends/vmware/vmrun-guest.ps1`의 `status`에만 적용됩니다(`.sh` 백엔드와
-`job`/`push`/`pull`/`run`/`reboot`는 여전히 무제한).
+이 제한은 `vmrun-guest.ps1`, `vmrun-guest.sh`, `vbox-guest.sh`의 `status`에만 적용됩니다(`.sh` 두 개는
+호스트에 `timeout`이나 `gtimeout`이 있어야 합니다. macOS에는 둘 다 없습니다). VirtualBox와 Hyper-V의
+PowerShell 래퍼에는 제한이 없고, `job`/`push`/`pull`/`run`/`reboot`도 여전히 무제한입니다.
+`virsh-guest.sh status`는 virsh 자체의 30초 제한이 지나면 `13`을 반환합니다.
 
 ## 파일 위치
 
@@ -117,7 +119,10 @@ vm-agent-bridge는 그 문제를 푸는 작고 단순한 패턴입니다.
   (일상 작업은 비관리자 프로필, 관리자 프로필은 필요할 때만).
 - 끝까지 실제로 실행해 본 것은 Windows 호스트의 VMware와 Hyper-V 래퍼(Windows 11 게스트), 그리고
   Linux 호스트의 libvirt 래퍼(Linux 게스트)입니다. `vmrun-guest.sh`와 VirtualBox 래퍼 두 개는 공식 CLI
-  문서를 기준으로 작성했고 그렇게 표시했습니다. 검증하셨다면 이슈나 PR을 열어 주세요.
+  문서를 기준으로 작성했고 그렇게 표시했습니다. 검증하셨다면 이슈나 PR을 열어 주세요. 이 중 셸 래퍼
+  두 개는 가짜 `vmrun`과 가짜 `VBoxManage`로 시험합니다(`tests/test-vmrun-stub.sh`,
+  `tests/test-vbox-stub.sh`). 래퍼가 어떤 경로를 타는지 보여 줄 뿐, 실제 도구의 응답을 보여 주지는
+  않습니다.
 
 ## TODO와 미결정 사항
 
@@ -139,10 +144,15 @@ vm-agent-bridge는 그 문제를 푸는 작고 단순한 패턴입니다.
       `WSL_E_DISTRO_NOT_FOUND`)로 실패하는 이유도 모릅니다.
 - [ ] **`status`가 console 세션 유무를 보고해야 하는가.** 검토에서 나온 제안입니다. 코드 변경과
       실제 게스트 확인이 필요합니다. 그때까지는 `examples/check-interactive-session.ps1`을 씁니다.
-- [ ] **종료 코드 13은 `vmrun-guest.ps1`과 `virsh-guest.sh`에만 있습니다.** `vmrun-guest.sh`는
-      응답 없는 게스트에서 여전히 멈추고, VirtualBox와 Hyper-V 래퍼는 응답 없는 게스트를 `11`로
-      보고합니다.
-
+- [ ] **실제 VirtualBox와 Hyper-V 게스트에서 종료 코드 13 확인.** 이제 모든 래퍼에 있지만, 이 둘은
+      가짜로만 시험했습니다. VirtualBox는 7.1 소스에 있는 오류 문구로, Hyper-V는 로그인이 실패했을
+      때 VM의 heartbeat가 없는지로 판단합니다.
+- [ ] **`vmrun-guest.sh run`: 게스트 프로그램이 실패하면 Linux나 macOS의 `vmrun`은 어떤 종료 코드를
+      돌려주는가.** `run`은 `vmrun`의 코드를 그대로 전달합니다. 그 값이 항상 255라면 실제 코드는
+      `vmrun`의 메시지에만 있습니다. `job`은 로그에서 코드를 읽으므로 영향이 없습니다.
+- [ ] **`vmrun-guest.sh`의 실제 게스트 검증.** 베어메탈 Linux 호스트(또는 Fusion이 있는 Mac)가
+      필요합니다. Hyper-V 안에 중첩해서 시도했을 때는 호스트 VM이 리셋됐습니다.
+      `docs/known-issues.md` 9번을 보세요.
 - [ ] **암호화된 VM 이미지는 `vmrun-guest.ps1`에서만 동작합니다.** `vmrun-guest.sh`는 `-vp`를
       넘기지 않고, 이미지 비밀번호를 저장하는 Unix용 setup 스크립트도 없습니다.
 
