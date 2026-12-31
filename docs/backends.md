@@ -8,7 +8,7 @@ shaped the wrapper.
 |---|---|---|
 | VMware Workstation / Fusion / Player | `backends/vmware/vmrun-guest.ps1`, `vmrun-guest.sh` | **ps1: yes** (Win11 host, WS 26, Win11 guest); sh: no |
 | VirtualBox | `backends/virtualbox/vbox-guest.ps1`, `vbox-guest.sh` | no |
-| Hyper-V | `backends/hyperv/hyperv-guest.ps1` | no |
+| Hyper-V | `backends/hyperv/hyperv-guest.ps1` | **yes** (Win11 Pro host, Win11 26H2 guest, admin guest account) |
 | libvirt / QEMU | `backends/libvirt/virsh-guest.sh` | no |
 
 "Verified" means exercised end to end against a real VM. The others follow the documented CLI
@@ -83,7 +83,17 @@ and will probably need small fixes on first contact. Please send them.
     tied to the PowerShell Direct session that started it. A background job in that session
     would end when the wrapper closes the session.
   - `reboot` runs `shutdown.exe /r /t 5` in the guest and exits `1` if that is refused. `Heartbeat`
-    can stay `OkApplicationsUnknown` on a healthy guest; poll `status` for `Auth ... OK` instead.
+    can stay `OkApplicationsUnknown` on a healthy guest, so do not wait for
+    `OkApplicationsHealthy`. Seen live: 13 s after `reboot`, `status` still reported `Auth OK`
+    because the guest had not gone down yet. Wait until the `Uptime` line of `status` has
+    dropped and `Auth` is OK.
+  - `raw` takes PowerShell text. A trailing option such as `-ErrorAction SilentlyContinue` is
+    bound by the wrapper itself (it is a common parameter of the wrapper script) and never
+    reaches the guest. Pass the whole command as one quoted string:
+    `raw "Remove-Item C:\x.txt -ErrorAction SilentlyContinue"`.
+  - `status` reports every failed connection as `11`. A wrong credential and a guest that is
+    not answering are not told apart yet.
+  - Only an administrator guest account has been tried.
   - `Copy-Item -ToSession/-FromSession` handles file transfer.
   - Linux guests would need PowerShell installed in the guest; not covered.
 

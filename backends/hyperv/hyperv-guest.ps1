@@ -15,7 +15,8 @@
     is copied back. The wrapper exits with the guest script's exit code.
 
 .NOTES
-    Status: reference implementation; not yet verified end to end.
+    Verified on: Windows 11 Pro host (Hyper-V), Windows 11 26H2 guest, administrator guest account.
+    Not verified: a non-administrator guest account.
 #>
 [CmdletBinding()]
 param(
@@ -52,6 +53,9 @@ switch ($Command) {
         Write-Host ("VM        : {0}" -f $vmName)
         Write-Host ("Power     : {0}" -f $vm.State)
         Write-Host ("Heartbeat : {0}" -f $vm.Heartbeat)
+        # After "reboot" the guest keeps answering for several seconds before it goes down, so
+        # "Auth OK" alone does not prove the restart is over. A small uptime does.
+        Write-Host ("Uptime    : {0}" -f $vm.Uptime)
         if ($vm.State -ne 'Running') { exit 10 }
         try {
             $cred = Get-VabCredential $cfg $Profile
@@ -137,7 +141,7 @@ switch ($Command) {
         # A few seconds of delay, so this call returns before the guest drops the connection.
         $shutdownRc = Invoke-Command -VMName $vmName -Credential $cred -ScriptBlock { shutdown.exe /r /t 5 | Out-Null; $LASTEXITCODE } -ErrorAction Stop
         if ($shutdownRc -ne 0) { Write-Host "shutdown.exe in the guest returned $shutdownRc; the reboot was not scheduled."; exit 1 }
-        Write-Host 'reboot requested. Poll "status" until it reports Auth OK again (Heartbeat may stay OkApplicationsUnknown).'
+        Write-Host 'reboot requested. The guest still answers for a few seconds. Poll "status" until Uptime has dropped AND Auth is OK (Heartbeat may stay OkApplicationsUnknown).'
         exit 0
     }
 

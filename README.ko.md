@@ -29,7 +29,7 @@ vm-agent-bridge는 그 문제를 푸는 작고 단순한 패턴입니다.
 |---|---|---|---|
 | VMware Workstation / Fusion (`vmrun`) | Windows, macOS, Linux | 래퍼 → `vmrun -gu/-gp` | **검증됨** (Windows 호스트, Windows 11 게스트) |
 | VirtualBox (`VBoxManage guestcontrol`) | Windows, macOS, Linux | 래퍼 → `--passwordfile` (잠긴 cred 디렉토리의 임시 파일) | 참조 구현, 미검증 |
-| Hyper-V (PowerShell Direct) | Windows | `Invoke-Command -VMName -Credential` (평문 노출 없음) | 참조 구현, 미검증 |
+| Hyper-V (PowerShell Direct) | Windows | `Invoke-Command -VMName -Credential` (평문 노출 없음) | **검증됨** (Windows 11 Pro 호스트, Windows 11 게스트; 래퍼는 관리자 권한으로 실행) |
 | libvirt / QEMU (`virsh` + qemu-guest-agent) | Linux | 불필요 (게스트 에이전트가 root로 실행) | 참조 구현, 미검증 |
 
 백엔드별 세부 사항과 주의점: [docs/backends.md](docs/backends.md).
@@ -115,8 +115,8 @@ vm-agent-bridge는 그 문제를 푸는 작고 단순한 패턴입니다.
   보호하는 것이고, 침해된 호스트로부터 보호하는 것이 아닙니다. Hyper-V PowerShell Direct에는 이런 노출이 없습니다.
 - 에이전트는 래퍼를 통해 게스트를 완전히 제어합니다. 게스트 계정 권한을 그에 맞게 설계하세요
   (일상 작업은 비관리자 프로필, 관리자 프로필은 필요할 때만).
-- VMware/Windows 경로만 끝까지 실제로 실행해 봤습니다. 나머지는 공식 CLI 문서를 기준으로 작성했고
-  그렇게 표시했습니다. 검증하셨다면 이슈나 PR을 열어 주세요.
+- Windows 호스트의 VMware와 Hyper-V 래퍼만 끝까지 실제로 실행해 봤습니다(둘 다 Windows 11 게스트).
+  나머지는 공식 CLI 문서를 기준으로 작성했고 그렇게 표시했습니다. 검증하셨다면 이슈나 PR을 열어 주세요.
 
 ## TODO와 미결정 사항
 
