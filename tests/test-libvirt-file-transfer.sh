@@ -15,7 +15,7 @@ cat > "$work/bin/virsh" <<'STUB'
 set -euo pipefail
 state="$VAB_STUB_STATE"
 case "$1" in
-  domstate) if [ -n "${VAB_STUB_POWERED_OFF:-}" ]; then echo 'shut off'; else echo running; fi; exit 0 ;;
+  domstate) if [ -n "${VAB_STUB_POWERED_OFF:-}" ]; then echo 'shut off'; elif [ "${LC_ALL:-}" != C ]; then echo '실행 중'; else echo running; fi; exit 0 ;;   # like a Korean host
   reboot) exit 0 ;;
   qemu-agent-command) [ -z "${VAB_STUB_AGENT_DOWN:-}" ] || { echo 'error: Guest agent is not responding' >&2; exit 1; } ;;
   *) echo "stub virsh: unsupported $1" >&2; exit 1 ;;
@@ -52,6 +52,7 @@ case "$cmd" in
     argv=(); while IFS= read -r one; do argv+=("$one"); done < <(jq -r '.arguments.arg[]' <<<"$json")
     n="$(( $(cat "$state/next" 2>/dev/null || echo 1000) + 1 ))"; echo "$n" > "$state/next"
     rc=0; "$path" "${argv[@]}" > "$state/p$n.out" 2> "$state/p$n.err" || rc=$?
+    [ -z "${VAB_STUB_RC:-}" ] || rc="$VAB_STUB_RC"
     echo "$rc" > "$state/p$n.rc"
     echo "{\"return\":{\"pid\":$n}}" ;;
   guest-exec-status)
@@ -167,3 +168,26 @@ for c in "printf no-newline:0" "printf no-newline; exit 5:5" "printf 'a\\000'; e
   [ "$rc" = "${c##*:}" ] || fail "job '${c%:*}' exits $rc, expected ${c##*:}: $out"
 done
 echo 'PASS: job finds the exit code when the output does not end with a newline.'
+
+# Things that must be refused before the guest is touched.
+echo precious > "$work/guest/keep.txt"
+rc=0; "$wrapper" push "$work/no-such-file" "$work/guest/keep.txt" >/dev/null 2>&1 || rc=$?
+[ "$rc" = 1 ] && [ "$(cat "$work/guest/keep.txt")" = precious ] || fail "push of a missing host file exits $rc or emptied the guest file"
+printf 'exit 3\n' | tee "$work/x.log" > "$work/it's.sh"
+for f in x.log "it's.sh" no-such.sh; do
+  rc=0; out="$("$wrapper" job "$work/$f" 2>&1)" || rc=$?
+  [ "$rc" = 1 ] && [ ! -e "$work/guest/$f" ] || fail "job '$f' exits $rc, expected 1 and nothing copied: $out"
+done
+rc=0; out="$("$wrapper" status --profile 2>&1)" || rc=$?
+[ "$rc" = 1 ] && [ -n "$out" ] || fail "--profile without a value: exit $rc, output '$out'"
+echo 'PASS: a missing host file and unusable script names are refused before anything is copied.'
+
+# "exit" keeps 8 bits: a failure must not turn into 0.
+for c in 256:1 -1073741824:1 -1073741819:5 259:3 7:7 0:0; do
+  printf 'x\nRC=0\nRC=%s\n' "${c%:*}" > "$work/log.txt"
+  rc=0; (. "$here/../lib/common.sh"; vab_job_result "$work/log.txt" 0) >/dev/null 2>&1 || rc=$?
+  [ "$rc" = "${c#*:}" ] || fail "RC=${c%:*} in the log gives $rc, expected ${c#*:}"
+  rc=0; VAB_STUB_RC="${c%:*}" "$wrapper" run "$work/guest/plain.sh" >/dev/null 2>&1 || rc=$?
+  [ "$rc" = "${c#*:}" ] || fail "run with guest exit code ${c%:*} gives $rc, expected ${c#*:}"
+done
+echo 'PASS: a guest exit code above 255 or below 0 is never reported as success.'

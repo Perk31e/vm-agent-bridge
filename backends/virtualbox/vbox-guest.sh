@@ -14,7 +14,7 @@ profile="user" no_wait=0 args=()
 cmd="${1:-}"; shift || true
 while [ $# -gt 0 ]; do
   case "$1" in
-    --profile) profile="$2"; shift 2 ;;
+    --profile) [ $# -ge 2 ] || vab_die "--profile needs a value"; profile="$2"; shift 2 ;;
     --no-wait) no_wait=1; shift ;;
     *) args+=("$1"); shift ;;
   esac
@@ -106,6 +106,7 @@ case "$cmd" in
     echo 'reboot requested. Poll "status" until Additions run level is back.' ;;
   job)
     [ ${#args[@]} -eq 1 ] || vab_die "usage: job <hostScript> [--profile p]"
+    vab_check_job_script "${args[0]}"
     host_script="$(cd "$(dirname "${args[0]}")" && pwd)/$(basename "${args[0]}")"
     leaf="$(basename "$host_script")"; base="${leaf%.*}"
     job_dir="$(vab_job_dir)"
