@@ -14,6 +14,18 @@ shaped the wrapper.
 "Verified" means exercised end to end against a real VM. The others follow the documented CLI
 and will probably need small fixes on first contact. Please send them.
 
+## Shells
+
+- **Host:** the `.sh` wrappers start with `#!/usr/bin/env bash`, so it does not matter whether
+  you call them from bash, zsh or fish. They avoid bash 4 features (`mapfile`, associative
+  arrays), because macOS ships bash 3.2. That was done by reading the code; no run on bash 3.2
+  or on macOS has been made.
+- **Linux guest:** the launcher runs a `job` script with the interpreter named on its first
+  line and falls back to `/bin/sh` when there is none. The interpreter is called explicitly, so
+  the script needs no execute bit and a `noexec` work folder does not matter. Earlier versions
+  always used `/bin/sh`, so a `#!/bin/bash` script failed on dash.
+- **Windows guest:** the file extension decides (`.ps1`, `.cmd`, `.bat`).
+
 ## VMware (`vmrun`)
 
 - **Needs:** VMware Tools running in the guest. `vmrun` ships with Workstation/Fusion/Player.

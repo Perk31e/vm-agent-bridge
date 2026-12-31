@@ -103,7 +103,9 @@ function New-VabLauncherText($cfg, [string]$GuestScript, [string]$GuestLog) {
         # Note the space before >>: "RC=0>>" would be parsed by cmd as a handle redirect.
         return "@echo off`r`n$inner > `"$GuestLog`" 2>&1`r`necho RC=%ERRORLEVEL% >> `"$GuestLog`"`r`n"
     }
-    return "#!/bin/sh`n/bin/sh '$GuestScript' > '$GuestLog' 2>&1`necho RC=`$? >> '$GuestLog'`n"
+    # Linux guest: run the script with the interpreter named on its first line, or /bin/sh when
+    # it has no #! line. Same text as vab_launcher_text in common.sh; keep the two in step.
+    return "#!/bin/sh`ni=`$(sed -n '1s/^#![[:space:]]*//p' '$GuestScript' | tr -d '\r')`n`${i:-/bin/sh} '$GuestScript' > '$GuestLog' 2>&1`necho RC=`$? >> '$GuestLog'`n"
 }
 
 function Write-VabTextFile([string]$Path, [string]$Content, [switch]$Unix) {

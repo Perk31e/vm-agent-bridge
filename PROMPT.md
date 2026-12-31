@@ -76,6 +76,9 @@ under the guest work folder**. Then `pull` the extra files if any.
 
 ## Practical gotchas (learned the hard way)
 
+- Linux guest: a `job` script runs with the interpreter on its first line (`#!/bin/bash`,
+  `#!/usr/bin/env python3`, ...). Without a `#!` line it runs with `/bin/sh`, which is dash on
+  Debian and Ubuntu and rejects bash syntax such as arrays and `[[ ]]`. Write the `#!` line.
 - Keep host-side paths short. Very long paths (deep temp folders) make
   file copies fail with misleading "file not found" errors.
 - A non-admin guest profile cannot write to the drive root or to other users'

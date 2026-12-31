@@ -39,11 +39,13 @@ vmrun_auth() {
   pw="$(vab_secret "$profile")"
   "$vmrun" -T "$host_type" -gu "$user" -gp "$pw" "$@"
 }
+# Sets the array "ia". Not printed and read back with mapfile: that needs bash 4, and macOS
+# ships bash 3.2.
 interp_args() {
   if [ "$VAB_GUEST_OS" = "windows" ]; then
     case "$1" in *" "*) vab_die "guest script path must not contain spaces";; esac
-    printf '%s\n%s\n' 'C:\Windows\System32\cmd.exe' "/c $1"
-  else printf '%s\n%s\n' '/bin/sh' "$1"; fi
+    ia=('C:\Windows\System32\cmd.exe' "/c $1")
+  else ia=('/bin/sh' "$1"); fi
 }
 ensure_workdir() {
   if vmrun_auth directoryExistsInGuest "$VAB_VM" "$VAB_GUEST_WORK_DIR" 2>/dev/null | grep -q 'exists'; then return; fi
@@ -64,7 +66,7 @@ case "$cmd" in
   pull)  [ ${#args[@]} -eq 2 ] || vab_die "usage: pull <guestPath> <hostPath>"
          vmrun_auth copyFileFromGuestToHost "$VAB_VM" "${args[0]}" "${args[1]}" && echo "pulled ${args[0]} -> ${args[1]}" ;;
   run)   [ ${#args[@]} -eq 1 ] || vab_die "usage: run <guestScript> [--no-wait]"
-         mapfile -t ia < <(interp_args "${args[0]}")
+         interp_args "${args[0]}"
          if [ "$no_wait" = 1 ]; then vmrun_auth runProgramInGuest "$VAB_VM" -noWait "${ia[@]}"; else vmrun_auth runProgramInGuest "$VAB_VM" "${ia[@]}"; fi ;;
   reboot) vmrun_plain reset "$VAB_VM" soft && echo 'reboot requested (graceful). Poll "status" until Tools is running again.' ;;
   job)
@@ -82,7 +84,7 @@ case "$cmd" in
     vab_launcher_text "$guest_script" "$guest_log" > "$host_launcher"
     vmrun_auth copyFileFromHostToGuest "$VAB_VM" "$host_script" "$guest_script"
     vmrun_auth copyFileFromHostToGuest "$VAB_VM" "$host_launcher" "$guest_launcher"
-    mapfile -t ia < <(interp_args "$guest_launcher")
+    interp_args "$guest_launcher"
     vmrun_auth runProgramInGuest "$VAB_VM" "${ia[@]}" || true
     rm -f "$host_log"
     vmrun_auth copyFileFromGuestToHost "$VAB_VM" "$guest_log" "$host_log"
