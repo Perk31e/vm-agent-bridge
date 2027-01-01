@@ -8,6 +8,14 @@ Set-StrictMode -Version 2.0
 # try: a container without culture data has no 'en-US', but speaks English already.
 try { [Threading.Thread]::CurrentThread.CurrentUICulture = [Globalization.CultureInfo]'en-US' } catch { }
 
+function Resolve-VabHostPath([string]$Path) {
+    # Full path of a file that need not exist. Relative to the current location of PowerShell, which
+    # [IO.Path]::GetFullPath does not know: Set-Location does not change the process's directory.
+    $full = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
+    if ($Path -match '[\\/]$' -and $full -notmatch '[\\/]$') { $full += [IO.Path]::DirectorySeparatorChar }
+    return $full
+}
+
 function Join-VabCopyDest([string]$Source, [string]$Dest, [string]$Sep, [bool]$IsDir) {
     # A destination that is a folder ($IsDir) or ends with a separator gets the name of the source.
     if (-not $IsDir -and $Dest -notmatch '[\\/]$') { return $Dest }

@@ -154,6 +154,12 @@ a parameter that does not exist, because Windows reports those before the script
     `OkApplicationsHealthy`. Seen live: 13 s after `reboot`, `status` still reported `Auth OK`
     because the guest had not gone down yet. Wait until the `Uptime` line of `status` has
     dropped and `Auth` is OK.
+  - Every verb gives `11` for a refused login and `13` when the guest goes away during the call.
+    PowerShell Direct reports a correct password as invalid while the guest shuts down, so after a
+    refusal the wrapper watches the VM for 10 s, without a second login, before it says `11`.
+  - `push` and `pull` create missing folders and accept a folder as the destination. PowerShell
+    cannot pull a file with `[` or `]` in its name; the wrapper copies it to a plain name in the
+    guest's temp folder first.
   - `raw` exits with the exit code of the last program it ran, or `1` when a PowerShell command
     reported an error. Text that a program writes to stderr does not count as a failure.
   - `raw` takes PowerShell text. A trailing option such as `-ErrorAction SilentlyContinue` is

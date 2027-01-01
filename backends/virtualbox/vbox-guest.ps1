@@ -217,7 +217,7 @@ switch ($Command) {
 
     'pull' {
         if ($Rest.Count -ne 2) { throw 'usage: pull <guestPath> <hostPath>' }
-        $hostDest = [IO.Path]::GetFullPath($Rest[1])
+        $hostDest = Resolve-VabHostPath $Rest[1]
         $dest = Resolve-CopyDest $Rest[0] $hostDest ([string][IO.Path]::DirectorySeparatorChar) (Test-Path -LiteralPath $hostDest -PathType Container)
         $dir = Split-Path -Parent $dest
         if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }

@@ -31,8 +31,9 @@ param(
 
 $ErrorActionPreference = 'Stop'
 # One English line for an error that nothing else handles, and exit code 1. PowerShell's own report
-# of it is translated by Windows.
-trap { Write-Error "$($_.Exception.Message)" -ErrorAction Continue; exit 1 }
+# of it is translated by Windows. A refused login gives 11 and a lost connection 13, see
+# Get-FailureCode.
+trap { $failure = $_.Exception; Write-Error "$($failure.Message)" -ErrorAction Continue; exit (Get-FailureCode $failure) }
 . (Join-Path $PSScriptRoot '..\..\lib\common.ps1')
 Assert-VabChoice 'command' $Command @('status', 'push', 'pull', 'run', 'reboot', 'job', 'raw')
 if ($null -eq $Rest) { $Rest = @() }
@@ -48,6 +49,44 @@ $vmName = $cfg.vm
 function Assert-VmRunning {
     $s = "$((Get-VM -Name $vmName -ErrorAction Stop).State)"
     if ($s -ne 'Running') { Exit-VabNotRunning $vmName $s }
+}
+
+function Get-FailureCode([Exception]$Failure, $Uptime = $null) {
+    # Only a PSDirectException can be a refused login; its message is translated by Windows. The
+    # other types mean that the guest did not answer: booting, in recovery, hung, or gone during
+    # the call. Everything else is an ordinary error.
+    $type = $Failure.GetType().Name
+    if ($type -in 'PSRemotingTransportException', 'PSRemotingDataStructureException') { return 13 }
+    if ($type -ne 'PSDirectException') { return 1 }
+    # A guest that is shutting down refuses a correct password too, with the same error and a
+    # good heartbeat. Watch the VM for 10 s, without another login: if it goes down or
+    # restarts, the credential was not the problem.
+    if ($null -eq $Uptime) { $Uptime = (Get-VM -Name $vmName).Uptime }
+    for ($i = 0; $i -lt 20; $i++) {
+        $now = Get-VM -Name $vmName
+        if ($now.State -ne 'Running' -or $now.Uptime -lt $Uptime -or "$($now.Heartbeat)" -notlike 'Ok*') { return 13 }
+        Start-Sleep -Milliseconds 500
+    }
+    return 11
+}
+
+function Copy-FromGuest($Session, [string]$GuestFile, [string]$HostFile) {
+    # Copy-Item -FromSession reads [ and ] as a pattern, also with -LiteralPath. Such a file is
+    # copied inside the guest to a plain name first.
+    $from = $GuestFile
+    $isTemp = $GuestFile -match '[\[\]]'
+    if ($isTemp) {
+        $from = Invoke-Command -Session $Session -ErrorAction Stop -ArgumentList $GuestFile -ScriptBlock {
+            param($p)
+            $t = Join-Path $env:TEMP ('vab-' + [Guid]::NewGuid().ToString('N') + '.tmp')
+            Copy-Item -LiteralPath $p -Destination $t -Force -ErrorAction Stop
+            $t
+        }
+    }
+    try { Copy-Item -LiteralPath $from -Destination $HostFile -FromSession $Session -Force }
+    finally {
+        if ($isTemp) { Invoke-Command -Session $Session -ArgumentList $from -ScriptBlock { param($t) Remove-Item -LiteralPath $t -Force } -ErrorAction SilentlyContinue }
+    }
 }
 
 function New-GuestSession {
@@ -75,20 +114,10 @@ switch ($Command) {
             Write-Host ("Auth ({0}) : OK ({1})" -f $Profile, $who)
         } catch {
             $reason = $_.Exception.Message
-            # Only a PSDirectException can be a refused login; its message is translated by Windows.
-            # Any other error means that the guest did not answer: booting, in recovery or hung. The
+            # Here any error other than a refused login means that the guest did not answer. The
             # heartbeat does not show that, because the call can take 30 s to fail and the guest may
             # be up by then.
-            $down = $_.Exception.GetType().Name -ne 'PSDirectException'
-            # A guest that is shutting down refuses a correct password too, with the same error and a
-            # good heartbeat. Watch the VM for 10 s, without another login: if it goes down or
-            # restarts, the credential was not the problem.
-            for ($i = 0; -not $down -and $i -lt 20; $i++) {
-                $now = Get-VM -Name $vmName
-                $down = $now.State -ne 'Running' -or $now.Uptime -lt $uptime -or "$($now.Heartbeat)" -notlike 'Ok*'
-                if (-not $down) { Start-Sleep -Milliseconds 500 }
-            }
-            if ($down) {
+            if ((Get-FailureCode $_.Exception $uptime) -ne 11) {
                 Write-Host ("Auth ({0}) : UNREACHABLE - heartbeat {1} - {2}" -f $Profile, (Get-VM -Name $vmName).Heartbeat, $reason)
                 exit 13
             }
@@ -112,22 +141,31 @@ switch ($Command) {
 
     'push' {
         if ($Rest.Count -ne 2) { throw 'usage: push <hostPath> <guestPath>' }
+        $hostPath = (Resolve-Path -LiteralPath $Rest[0]).Path
         $s = New-GuestSession
         try {
-            $dir = Split-Path -Parent $Rest[1]
-            Invoke-Command -Session $s -ScriptBlock { param($d) if (-not (Test-Path $d)) { New-Item -ItemType Directory -Path $d -Force | Out-Null } } -ArgumentList $dir
-            Copy-Item -LiteralPath $Rest[0] -Destination $Rest[1] -ToSession $s -Force
-            Write-Host "pushed $($Rest[0]) -> $($Rest[1])"
+            $dest = Invoke-Command -Session $s -ErrorAction Stop -ArgumentList $Rest[1], ([IO.Path]::GetFileName($hostPath)) -ScriptBlock {
+                param($d, $leaf)
+                if ($d -match '[\\/]$' -or (Test-Path -LiteralPath $d -PathType Container)) { $d = $d.TrimEnd('\', '/') + '\' + $leaf }
+                $dir = [IO.Path]::GetDirectoryName($d)
+                if ($dir) { [void][IO.Directory]::CreateDirectory($dir) }
+                $d
+            }
+            Copy-Item -LiteralPath $hostPath -Destination $dest -ToSession $s -Force
+            Write-Host "pushed $hostPath -> $dest"
         } finally { Remove-PSSession $s }
         exit 0
     }
 
     'pull' {
         if ($Rest.Count -ne 2) { throw 'usage: pull <guestPath> <hostPath>' }
+        $dest = Resolve-VabHostPath $Rest[1]
+        $dest = Join-VabCopyDest $Rest[0] $dest '\' (Test-Path -LiteralPath $dest -PathType Container)
         $s = New-GuestSession
         try {
-            Copy-Item -Path $Rest[0] -Destination $Rest[1] -FromSession $s -Force
-            Write-Host "pulled $($Rest[0]) -> $($Rest[1])"
+            [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dest))
+            Copy-FromGuest $s $Rest[0] $dest
+            Write-Host "pulled $($Rest[0]) -> $dest"
         } finally { Remove-PSSession $s }
         exit 0
     }
@@ -218,7 +256,7 @@ switch ($Command) {
             Copy-Item -LiteralPath $hostLog -Destination $guestLog -ToSession $s -Force
             Invoke-Command -Session $s -ScriptBlock { param($l) & cmd.exe /c $l | Out-Null } -ArgumentList $guestLauncher
             if (Test-Path -LiteralPath $hostLog) { Remove-Item -LiteralPath $hostLog -Force }
-            Copy-Item -Path $guestLog -Destination $hostLog -FromSession $s -Force
+            Copy-FromGuest $s $guestLog $hostLog
         } finally { Remove-PSSession $s }
 
         Complete-VabJob $leaf $guestLog $hostLog

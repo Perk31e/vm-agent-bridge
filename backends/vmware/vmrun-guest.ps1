@@ -233,7 +233,7 @@ switch ($Command) {
 
     'pull' {
         if ($Rest.Count -ne 2) { throw 'usage: pull <guestPath> <hostPath>' }
-        $hostPath = [IO.Path]::GetFullPath($Rest[1])
+        $hostPath = Resolve-VabHostPath $Rest[1]
         $hostPath = Join-VabCopyDest $Rest[0] $hostPath ([string][IO.Path]::DirectorySeparatorChar) (Test-Path -LiteralPath $hostPath -PathType Container)
         Assert-VmRunning
         $out = Invoke-VmrunAuth @('copyFileFromGuestToHost', $vmx, $Rest[0], $hostPath)
