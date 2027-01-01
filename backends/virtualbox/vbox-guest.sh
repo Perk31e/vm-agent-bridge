@@ -74,7 +74,14 @@ run_args() {
 
 case "$cmd" in
   status)
-    info="$("$vbox" showvminfo "$VAB_VM" --machinereadable)" || vab_die "showvminfo failed"
+    rc=0; info="$("$vbox" showvminfo "$VAB_VM" --machinereadable 2>&1)" || rc=$?
+    if [ "$rc" != 0 ]; then
+      # While startvm prepares the VM, showvminfo itself is refused with this text (seen on 7.2.24).
+      if grep -q 'only the process started by LaunchVMProcess' <<<"$info"; then
+        echo "VM        : $VAB_VM"; echo "Auth ($profile) : UNREACHABLE - the VM is starting"; exit 13
+      fi
+      echo "$info" >&2; vab_die "showvminfo failed"
+    fi
     state="$(echo "$info" | sed -n 's/^VMState="\(.*\)"$/\1/p')"
     ga="$(echo "$info" | sed -n 's/^GuestAdditionsRunLevel=\(.*\)$/\1/p')"
     echo "VM        : $VAB_VM"; echo "Power     : $state"; echo "Additions : run level $ga"

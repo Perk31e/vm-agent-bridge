@@ -12,6 +12,8 @@ mkdir -p "$T/bin" "$T/cfg" "$T/creds"
 cat > "$T/bin/VBoxManage" <<'S'
 #!/usr/bin/env bash
 if [ "$1" = showvminfo ]; then
+  [ "$STUB_MODE" = locked ] && { echo "VBoxManage: error: An unexpected process (PID=0x1) has tried to lock the machine, while only the process started by LaunchVMProcess (PID=0x2) is allowed" >&2; exit 1; }
+  [ "$STUB_MODE" = missing ] && { echo "VBoxManage: error: Could not find a registered machine" >&2; exit 1; }
   if [ "$STUB_MODE" = off ]; then echo 'VMState="poweroff"'; elif [ "$STUB_MODE" = starting ]; then echo 'VMState="starting"'; else echo 'VMState="running"'; fi
   echo 'GuestAdditionsRunLevel=2'; exit 0
 fi
@@ -93,6 +95,8 @@ unset STUB_TASKLIST; printf '%s\n' "$linux_cfg" > "$VM_AGENT_BRIDGE_CONFIG"
 
 STUB_MODE=off call "$w" status;     check "status: 10 when the VM is off" '[ $rc = 10 ] && no_login'
 STUB_MODE=starting call "$w" status; check "status: 13 while the VM is starting" '[ $rc = 13 ] && no_login'
+STUB_MODE=locked call "$w" status; check "status: 13 while showvminfo is refused during a start" '[ $rc = 13 ] && no_login'
+STUB_MODE=missing call "$w" status; check "status: 1 and the message for an unknown VM" '[ $rc = 1 ] && no_login && grep -q "registered machine" <<<"$out"'
 STUB_SECRET=wrong call "$w" status; check "status: 11 for a wrong password" '[ $rc = 11 ]'
 # Texts from the VirtualBox 7.1 source.
 for e in 'The guest execution service is not ready (yet)' 'The guest execution service is not available' \

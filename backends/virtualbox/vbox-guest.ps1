@@ -143,6 +143,11 @@ switch ($Command) {
 
     'status' {
         $info = Invoke-VBoxPlain @('showvminfo', $vm, '--machinereadable')
+        # While startvm prepares the VM, showvminfo itself is refused with this text (seen on 7.2.24).
+        if ($script:rc -ne 0 -and ($info -join ' ') -match 'only the process started by LaunchVMProcess') {
+            Write-Host ("VM        : {0}" -f $vm)
+            Write-Host ("Auth ({0}) : UNREACHABLE - the VM is starting" -f $Profile); exit 13
+        }
         if ($script:rc -ne 0) { Fail "showvminfo $vm" $info }
         $state = ($info | Where-Object { $_ -like 'VMState=*' }) -replace '^VMState=', '' -replace '"', ''
         # In quotes: VBoxManage leaves the line out for a VM that is off, and -f fails on an empty list.
