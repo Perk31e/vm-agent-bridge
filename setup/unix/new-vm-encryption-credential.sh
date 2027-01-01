@@ -99,7 +99,8 @@ wrapper="$repo_root/backends/vmware/vmrun-guest.sh"
 echo
 echo "Verifying with: $wrapper raw listSnapshots --profile $profile"
 if "$wrapper" raw listSnapshots --profile "$profile"; then
-  echo; echo "Done. The encrypted image and the guest credential are both usable."
+  echo; echo "Done. The wrapper opened the encrypted image with the stored password."
+  echo "The guest login of profile '$profile' was not checked: run the wrapper's status with the VM running."
   echo "NOTE: a snapshot of a RUNNING encrypted VM fails with an authentication error."
   echo "      Suspend the VM first; see docs/known-issues.md, section 1."
 else
