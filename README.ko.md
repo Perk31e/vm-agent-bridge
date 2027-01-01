@@ -53,7 +53,7 @@ Windows 호스트의 VirtualBox 7.2와 버려도 되는 Windows 11 게스트에�
 | 백엔드 | 호스트 | 자격 증명 전달 경로 | 상태 |
 |---|---|---|---|
 | VMware Workstation / Fusion (`vmrun`) | Windows, macOS, Linux | 래퍼 → `vmrun -gu/-gp` | **검증됨** (Windows 호스트와 Windows 11 게스트, Linux 호스트와 Linux 게스트) |
-| VirtualBox (`VBoxManage guestcontrol`) | Windows, macOS, Linux | 래퍼 → `--passwordfile` (`.sh`는 파이프, `.ps1`은 잠긴 cred 디렉토리의 임시 파일) | **검증됨** (Windows 호스트, Windows 11과 Ubuntu 26.04 게스트, VirtualBox 7.2); `.sh` 래퍼는 가짜 `VBoxManage`로만 시험 |
+| VirtualBox (`VBoxManage guestcontrol`) | Windows, macOS, Linux | 래퍼 → `--passwordfile` (`.sh`는 파이프, `.ps1`은 잠긴 cred 디렉토리의 임시 파일) | **검증됨** (Windows 호스트, Windows 11과 Ubuntu 26.04 게스트, VirtualBox 7.2); `.sh` 래퍼는 Git Bash에서 Ubuntu 게스트로 확인 |
 | Hyper-V (PowerShell Direct) | Windows | `Invoke-Command -VMName -Credential` (평문 노출 없음) | **검증됨** (Windows 11 Pro 호스트, Windows 11 게스트; 래퍼는 관리자 권한으로 실행) |
 | libvirt / QEMU (`virsh` + qemu-guest-agent) | Linux | 불필요 (게스트 에이전트가 root로 실행) | **검증됨** (KVM을 쓰는 Ubuntu 26.04 호스트, Ubuntu 24.04 게스트); Windows 게스트는 미확인 |
 
@@ -151,27 +151,28 @@ VM이 꺼져 있으면 `push`, `pull`, `run`, `reboot`, `job`도 `10`을 반환�
 - 에이전트는 래퍼를 통해 게스트를 완전히 제어합니다. 게스트 계정 권한을 그에 맞게 설계하세요
   (일상 작업은 비관리자 프로필, 관리자 프로필은 필요할 때만).
 - 끝까지 실제로 실행해 본 것은 Windows 호스트의 VMware, Hyper-V, VirtualBox 래퍼와 Linux 호스트의
-  `vmrun-guest.sh`, libvirt 래퍼입니다. `vbox-guest.sh`와 macOS는 실제 VM으로 실행해 보지 않았습니다.
-  `vbox-guest.sh`는 가짜 `VBoxManage`로 시험합니다(`tests/test-vbox-stub.sh`). 래퍼가 어떤 경로를
-  타는지 보여 줄 뿐, 실제 도구의 응답을 보여 주지는 않습니다. 검증하셨다면 이슈나 PR을 열어 주세요.
+  `vmrun-guest.sh`, libvirt 래퍼입니다. `vbox-guest.sh`는 실제 Ubuntu 게스트로
+  실행했지만, 호스트가 Linux나 macOS가 아니라 Windows의 Git Bash였습니다. macOS에서 실제 VM을
+  다뤄 본 적은 없습니다. 검증하셨다면 이슈나 PR을 열어 주세요.
 - 코드를 바꿀 때마다 GitHub의 Windows(PowerShell 5.1과 7), Linux, macOS 컴퓨터에서 자동 시험이 돌아갑니다.
   그 컴퓨터에는 VM이 없어서 하이퍼바이저 명령은 가짜 프로그램으로 대신합니다. 따라서 자동 시험 통과가
   실제 VM에서 동작한다는 뜻은 아닙니다.
 
-## TODO와 미결정 사항 (7/9 해결)
+## TODO와 미결정 사항 (8/9 해결)
 
 잠정적이거나 아직 검증되지 않은 항목입니다. 테스트를 계속하면서 다시 판단합니다.
 
 ### 남은 것
 
-- [ ] **실제 VM에서 `vbox-guest.sh` 확인.** Windows 11과 Ubuntu 26.04 게스트에서 확인한 `.ps1` 래퍼와 같은
-      호출을 하지만, 실제 `VBoxManage`로 실행해 본 적은 없습니다.
-- [ ] **`vmrun-guest.sh`에서 아직 확인하지 못한 것.** macOS(Fusion과 키체인 경로), `.sh` 래퍼로
-      다루는 Windows 게스트, 있는 게스트 계정에 틀린 비밀번호로 로그인하는 경우, 암호화 게스트의
-      재부팅 전체 과정.
+- [ ] **`vmrun-guest.sh`에서 아직 확인하지 못한 것.** Windows 게스트. 암호화 게스트의 재시작: 호스트
+      자체가 VM인 Linux에서 해 봤지만, 게스트가 요청을 받고도 24분 안에 재시작하지 않았습니다. 실제
+      Linux 컴퓨터가 필요합니다. macOS의 VMware Fusion: Mac이 없어 확인하지 못하니
+      [테스트 결과](https://github.com/Perk31e/vm-agent-bridge/issues/new?template=2-test-report.yml)를
+      알려 주시면 도움이 됩니다. (그사이 확인한 것: 틀린 비밀번호는 `11`이고, 호출마다 한 번만
+      시도합니다.)
 
 <details>
-<summary><b>해결한 것 (7)</b></summary>
+<summary><b>해결한 것 (8)</b></summary>
 
 - [x] **`examples/autologon-test-toggle.ps1`의 실제 게스트 검증.** Windows 11 게스트에서 끄기, 로그온 없는
       부팅, 값을 되돌리는 예약 작업, 그다음 부팅의 로그온까지 확인했습니다. `-Action Restore`는 임시
@@ -198,6 +199,10 @@ VM이 꺼져 있으면 `push`, `pull`, `run`, `reboot`, `job`도 `10`을 반환�
       `vmrun`으로 설정 스크립트를 실행한 뒤, 켜진 암호화 게스트에서 시작, `status`, `push`, `pull`,
       `run`, `run --no-wait`, `job`을 확인했습니다. `vmEncryption` 항목이 없으면 `status`는 11과
       `A password is required for this operation`으로 끝납니다.
+- [x] **실제 VM에서 `vbox-guest.sh` 확인.** Ubuntu 20.04 게스트(VirtualBox 7.2.24)로 확인했습니다. 모든
+      명령, 공백과 한글이 든 파일 이름, 틀린 비밀번호, 동시 호출 6개, 재시작입니다. 호스트는 Linux나
+      macOS가 아니라 Windows의 Git Bash였고, 경로와 `secret-tool`을 대신하는 보조 스크립트를 썼습니다. Windows
+      게스트에서는 11이나 13으로 끝나는 호출만 확인했습니다.
 
 해결한 것 중 앞의 세 항목의 배경: `docs/known-issues.md` 8번.
 

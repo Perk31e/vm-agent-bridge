@@ -59,7 +59,7 @@ with 7, and the wrapper passes that exit code on.
 | Backend | Host | Credential path | Status |
 |---|---|---|---|
 | VMware Workstation / Fusion (`vmrun`) | Windows, macOS, Linux | wrapper → `vmrun -gu/-gp` | **Verified** (Windows host with a Windows 11 guest; Linux host with a Linux guest) |
-| VirtualBox (`VBoxManage guestcontrol`) | Windows, macOS, Linux | wrapper → `--passwordfile` (a pipe in `.sh`, a temp file in your locked-down cred dir in `.ps1`) | **Verified** (Windows host; Windows 11 and Ubuntu 26.04 guests, VirtualBox 7.2); the `.sh` wrapper only against a fake `VBoxManage` |
+| VirtualBox (`VBoxManage guestcontrol`) | Windows, macOS, Linux | wrapper → `--passwordfile` (a pipe in `.sh`, a temp file in your locked-down cred dir in `.ps1`) | **Verified** (Windows host; Windows 11 and Ubuntu 26.04 guests, VirtualBox 7.2); the `.sh` wrapper with an Ubuntu guest, from Git Bash |
 | Hyper-V (PowerShell Direct) | Windows | `Invoke-Command -VMName -Credential` (no plaintext at all) | **Verified** (Windows 11 Pro host, Windows 11 guest; wrapper must run elevated) |
 | libvirt / QEMU (`virsh` + qemu-guest-agent) | Linux | none needed (guest agent runs as root) | **Verified** (Ubuntu 26.04 host with KVM, Ubuntu 24.04 guest); Windows guest not tried |
 
@@ -180,28 +180,27 @@ docs/                     credential model, backends, known issues, case study
   guest account accordingly (a non-admin profile for routine work, an admin
   profile only when needed).
 - Exercised end to end: the VMware, Hyper-V and VirtualBox wrappers on a Windows host, and
-  `vmrun-guest.sh` and the libvirt wrapper on a Linux host. Not run against a real VM:
-  `vbox-guest.sh`, and anything on macOS. `vbox-guest.sh` is tested against a fake `VBoxManage`
-  (`tests/test-vbox-stub.sh`), which shows the path the wrapper takes, not how the real tool
-  answers. Please open an issue or PR when you verify one.
+  `vmrun-guest.sh` and the libvirt wrapper on a Linux host. `vbox-guest.sh` was run against a real
+  Ubuntu guest, but from Git Bash on Windows, not from a Linux or macOS host. Nothing has driven a
+  real VM from macOS. Please open an issue or PR when you verify one.
 - Every change is tested automatically on GitHub's Windows (PowerShell 5.1 and 7), Linux and macOS
   machines. Those machines have no VM, so fake programs stand in for the hypervisor commands. A
   green test run therefore does not prove that a change works with a real VM.
 
-## TODO and open decisions (7 of 9 resolved)
+## TODO and open decisions (8 of 9 resolved)
 
 Things that are provisional or not verified yet. Revisit them as testing goes on.
 
 ### Still open
 
-- [ ] **`vbox-guest.sh` with a real VM.** It makes the same calls as the `.ps1` wrapper, which was
-      checked on Windows 11 and Ubuntu 26.04 guests, but it has never met a real `VBoxManage`.
-- [ ] **`vmrun-guest.sh`, what is still unchecked.** macOS (Fusion and the Keychain path), a
-      Windows guest through the `.sh` wrapper, a login with a wrong password for an existing
-      guest account, and a full reboot cycle of an encrypted guest.
+- [ ] **`vmrun-guest.sh`, what is still unchecked.** A Windows guest. A restart of an encrypted guest:
+      tried on a Linux host that is itself a VM, where the guest accepted the request and did not
+      restart within 24 minutes; it needs a real Linux machine. VMware Fusion on macOS: nobody here
+      has a Mac, so a [test report](https://github.com/Perk31e/vm-agent-bridge/issues/new?template=2-test-report.yml)
+      would help. (Checked since: a wrong password gives `11` and is tried once per call.)
 
 <details>
-<summary><b>Resolved (7)</b></summary>
+<summary><b>Resolved (8)</b></summary>
 
 - [x] **Verify `examples/autologon-test-toggle.ps1` on a real guest.** Done on a Windows 11 guest:
       switching off, a boot without a logon, the task that restores it, and the logon after it.
@@ -227,6 +226,10 @@ Things that are provisional or not verified yet. Revisit them as testing goes on
       script with the real `vmrun`, then start, `status`, `push`, `pull`, `run`, `run --no-wait`
       and `job` on the running encrypted guest. Without the `vmEncryption` entry, `status` ends
       with 11 and `A password is required for this operation`.
+- [x] **`vbox-guest.sh` with a real VM.** Done with an Ubuntu 20.04 guest (VirtualBox 7.2.24): every
+      verb, file names with a space and in Korean, a wrong password, six calls at once, a restart.
+      The host was Windows with Git Bash and helpers for the paths and for `secret-tool`, not a Linux or macOS machine.
+      With a Windows guest only the calls that end with 11 or 13 were seen.
 
 Background for the first three resolved items: `docs/known-issues.md`, section 8.
 

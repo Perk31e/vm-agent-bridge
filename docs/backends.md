@@ -7,7 +7,7 @@ shaped the wrapper.
 | Backend | Script | Verified |
 |---|---|---|
 | VMware Workstation / Fusion / Player | `backends/vmware/vmrun-guest.ps1`, `vmrun-guest.sh` | **ps1: yes** (Win11 host, WS 26, Win11 guest); **sh: yes**, Linux host and Linux guest (WS 26.5 on Ubuntu 26.04, Ubuntu 24.04 guest, plain and encrypted image); macOS and Windows guest: no |
-| VirtualBox | `backends/virtualbox/vbox-guest.ps1`, `vbox-guest.sh` | **ps1: yes** (Win11 host, VirtualBox 7.2.24, Windows 11 and Ubuntu 26.04 guests, admin and standard accounts); sh: fake `VBoxManage` only |
+| VirtualBox | `backends/virtualbox/vbox-guest.ps1`, `vbox-guest.sh` | **ps1: yes** (Win11 host, VirtualBox 7.2.24, Windows 11 and Ubuntu 26.04 guests, admin and standard accounts); **sh: Ubuntu 20.04 guest**, from Git Bash on a Windows host; Linux and macOS hosts: no |
 | Hyper-V | `backends/hyperv/hyperv-guest.ps1` | **yes** (Win11 Pro host, Win11 26H2 guest, admin and standard guest accounts) |
 | libvirt / QEMU | `backends/libvirt/virsh-guest.sh` | **yes**, Linux guest (Ubuntu 26.04 host with KVM, Ubuntu 24.04 guest); Windows guest: no |
 
@@ -58,7 +58,8 @@ a parameter that does not exist, because Windows reports those before the script
   The same was then run against a running encrypted guest (Ubuntu 24.04): start, `status`,
   `push`, `pull`, `run`, `run --no-wait` and `job` all worked; with the `vmEncryption` entry
   removed, `status` ended with 11 and the `A password is required` text. The macOS Keychain
-  path has not been run.
+  path for the image password has not been run; the one for the guest password is tested with the
+  real Keychain in CI.
 - **Quirks that matter:**
   - `runProgramInGuest` mangles program arguments: inline commands grow stray empty arguments
     and lose quotes. This is why `job` exists. The wrapper passes exactly one argument string
@@ -70,6 +71,18 @@ a parameter that does not exist, because Windows reports those before the script
     folder `C:\Users\Public\vm-agent-bridge` is writable by everyone.
   - `reset <vmx> soft` is a graceful restart through Tools and needs no credential. Sent while
     the guest is still booting it may be applied late or dropped; poll `status` first.
+  - Exit 0 from `reboot` means only that the request was accepted. `status` can still give `0` from
+    the old boot (seen 10 s after it), and on a guest that was still busy booting the restart never
+    came, although `status` kept giving `0` or `13`. To be sure, compare the boot id before and after
+    (`/proc/sys/kernel/random/boot_id` on Linux, `LastBootUpTime` of `Win32_OperatingSystem` on
+    Windows).
+  - `raw stop <vmx> soft` can end in a hard power-off and still exit 0. Seen three times on Linux,
+    each shortly after a reboot request or during boot; `vmware.log` then says
+    `Tried to soft halt. Success = 0` and `Trying hard powerOff`.
+  - When VMware Tools do not answer, `push`, `pull`, `run` and `job` give `13`. On a slow guest a
+    `push` ended that way although the file had arrived, so check before you repeat something that
+    must not run twice.
+  - A refused login gives `11` in every verb (seen live with `status`, `run` and `push` on Linux).
   - Exit code `-196608` from `runProgramInGuest` usually means the program path did not exist.
   - Guest console output is OEM code page (CP949, CP437, ...). Have guest scripts write with
     `Out-File -Encoding utf8`; the wrapper reads logs as UTF-8.
