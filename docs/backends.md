@@ -71,8 +71,14 @@ a parameter that does not exist, because Windows reports those before the script
     folder `C:\Users\Public\vm-agent-bridge` is writable by everyone.
   - `reset <vmx> soft` is a graceful restart through Tools and needs no credential. Sent while
     the guest is still booting it may be applied late or dropped; poll `status` first.
-  - `status` right after `reboot` can still give `0` from the old boot (seen 10 s after it). Wait for
-    a `13` first, or wait a while, before a `0` counts as "back".
+  - Exit 0 from `reboot` means only that the request was accepted. `status` can still give `0` from
+    the old boot (seen 10 s after it), and on a guest that was still busy booting the restart never
+    came, although `status` kept giving `0` or `13`. To be sure, compare the boot id before and after
+    (`/proc/sys/kernel/random/boot_id` on Linux, `LastBootUpTime` of `Win32_OperatingSystem` on
+    Windows).
+  - `raw stop <vmx> soft` can end in a hard power-off and still exit 0. Seen three times on Linux,
+    each shortly after a reboot request or during boot; `vmware.log` then says
+    `Tried to soft halt. Success = 0` and `Trying hard powerOff`.
   - When VMware Tools do not answer, `push`, `pull`, `run` and `job` give `13`. On a slow guest a
     `push` ended that way although the file had arrived, so check before you repeat something that
     must not run twice.
