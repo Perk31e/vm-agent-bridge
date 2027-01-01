@@ -17,14 +17,14 @@ agent itself. Encryption does not help if the plaintext was typed into chat firs
 | Step | Who | Where |
 |---|---|---|
 | Choose the credential directory | **User** | their own terminal |
-| Enter the guest user name and password | **User** | the OS credential dialog / prompt |
+| Enter the guest user name and password | **User** | the prompt of the setup script |
 | Store it | setup script, run by the user | OS credential store |
 | Optionally store a VMware encrypted-image password | user runs `New-VmEncryptionCredential.ps1` | DPAPI as `vmEncryption`, separate from the guest profiles |
 | Use it | backend wrapper | process memory of the wrapper, for the duration of one hypervisor call |
 | Call the wrapper | **Agent** | any tool that can run a command |
 
-The agent never runs the setup script. If it did, the credential dialog would appear on the
-user's screen under the agent's control, and the agent could read the resulting file. The
+The agent never runs the setup script. If it did, the password would be typed into a
+terminal under the agent's control, and the agent could read the resulting file. The
 [`PROMPT.md`](../PROMPT.md) rules forbid both.
 
 ## Storage per platform

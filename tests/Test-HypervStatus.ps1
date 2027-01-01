@@ -1,0 +1,67 @@
+# Exit codes of "hyperv-guest.ps1 status" with fake Hyper-V commands. No VM, no Hyper-V and no
+# elevation is needed: only the "status" branch is taken out of the script and run.
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+$file = Join-Path (Join-Path (Join-Path $root 'backends') 'hyperv') 'hyperv-guest.ps1'
+$ast = [System.Management.Automation.Language.Parser]::ParseFile($file, [ref]$null, [ref]$null)
+$switch = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.SwitchStatementAst] }, $false)
+$branch = ($switch.Clauses | Where-Object { $_.Item1.Extent.Text -eq "'status'" }).Item2.Extent.Text
+$ps = (Get-Process -Id $PID).Path
+$dir = Join-Path ([IO.Path]::GetTempPath()) ('vab-hyperv-' + [Guid]::NewGuid().ToString('N'))
+$script:failed = 0
+
+$fakes = @'
+param([string]$Case)
+$ErrorActionPreference = 'Stop'
+. '@COMMON@'
+Add-Type -TypeDefinition 'public class PSDirectException : System.Exception { public PSDirectException(string m) : base(m) {} }'
+$script:polls = 0; $script:logins = 0
+function Get-VM([string]$Name) {
+    $script:polls++
+    $vm = @{ State = 'Running'; Heartbeat = 'OkApplicationsUnknown'; Uptime = [TimeSpan]::FromSeconds(100 + $script:polls) }
+    if ($Case -eq 'off') { $vm.State = 'Off' }
+    if ($script:polls -gt 3) {
+        if ($Case -eq 'goes-down') { $vm.State = 'Off' }
+        if ($Case -eq 'restarts') { $vm.Uptime = [TimeSpan]::FromSeconds(1) }
+        if ($Case -eq 'no-heartbeat') { $vm.Heartbeat = 'LostCommunication' }
+    }
+    [pscustomobject]$vm
+}
+function Get-VabCredential { if ($Case -eq 'no-file') { throw 'credential file does not exist' } }
+function Invoke-Command {
+    $script:logins++
+    if ($script:logins -gt 1 -and $Case -ne 'ok') { Write-Host 'SECOND LOGIN' }
+    if ($Case -eq 'ok') { return 'guest\u' }
+    if ($Case -eq 'no-answer') { throw (New-Object System.InvalidOperationException 'the guest did not answer') }
+    throw (New-Object PSDirectException 'The credential is invalid.')
+}
+function Start-Sleep { }
+$Profile = 'admin'; $vmName = 'v'; $cfg = $null
+'@
+
+function Test-Case([string]$Case, [int]$Expected, [string]$Name) {
+    $ErrorActionPreference = 'Continue'
+    $out = & $ps -NoProfile -ExecutionPolicy Bypass -File $script:child -Case $Case 2>&1 | Out-String
+    $code = $LASTEXITCODE
+    if ($code -eq $Expected -and $out -notmatch 'SECOND LOGIN') { Write-Host "PASS: $Name" }
+    else { Write-Host "FAIL: $Name - exit $code (expected $Expected)`n$out"; $script:failed++ }
+}
+
+try {
+    New-Item -ItemType Directory -Path $dir | Out-Null
+    $script:child = Join-Path $dir 'status.ps1'
+    $common = Join-Path (Join-Path $root 'lib') 'common.ps1'
+    [IO.File]::WriteAllText($script:child, $fakes.Replace('@COMMON@', $common.Replace("'", "''")) + "`r`n. " + $branch)
+    Test-Case 'ok' 0 '0 when the login works'
+    Test-Case 'off' 10 '10 when the VM is off'
+    Test-Case 'refused' 11 '11 when the login is refused and the VM stays up'
+    Test-Case 'goes-down' 13 '13 when the VM goes down after the refusal'
+    Test-Case 'restarts' 13 '13 when the VM restarts after the refusal'
+    Test-Case 'no-heartbeat' 13 '13 when the heartbeat stops after the refusal'
+    Test-Case 'no-answer' 13 '13 when the guest does not answer, although the heartbeat is good'
+    Test-Case 'no-file' 1 '1, not 11, when there is no credential file'
+} finally {
+    if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
+}
+if ($script:failed) { Write-Host "$($script:failed) check(s) failed"; exit 1 }
+Write-Host 'All checks passed.'

@@ -17,9 +17,15 @@ printf 'bob\n pw with spaces \n pw with spaces \n' | setup --backend vmware || f
 [ "$(cat "$T/stored")" = ' pw with spaces ' ] || fail "the stored password lost its outer spaces"
 ! grep -q 'pw with' "$T/config.json" || fail "the password is in config.json"
 rm -f "$T/stored"
-printf 'bob\none\ntwo\n' | setup --backend vmware && fail "different passwords were accepted"
+printf 'one\ntwo\n' | setup --backend vmware && fail "different passwords were accepted"
 [ ! -e "$T/stored" ] || fail "a mistyped password was stored"
 echo "PASS: the password is stored exactly as typed, and not when the two entries differ."
+
+user() { jq -r .profiles.user.username "$T/config.json"; }
+printf 'pw\npw\n' | setup --backend vmware; [ "$(user)" = bob ] || fail "the stored user name was not used: $(user)"
+printf 'pw\npw\n' | setup --backend vmware --user-name eve; [ "$(user)" = eve ] || fail "--user-name was ignored: $(user)"
+printf 'amy\npw\npw\n' | setup --backend vmware --vm other; [ "$(user)" = amy ] || fail "no name was asked for another VM: $(user)"
+echo "PASS: a known user name is not asked again, and another VM needs its own."
 
 wd() { jq -r .guestWorkDir "$T/config.json"; }
 setup --backend libvirt --guest-work-dir /srv/w; setup --backend libvirt; [ "$(wd)" = /srv/w ] || fail "a configured work folder was lost: $(wd)"

@@ -7,14 +7,17 @@
        absolute, local (no UNC), not inside a Git repository, not inside a cloud-synced folder,
        not under TEMP, owned by you. Creates it if missing and strips inherited permissions so
        only you and SYSTEM can read it.
-    2. Pops the standard Windows credential dialog (Get-Credential) and stores the result with
-       Export-Clixml. The password is encrypted with DPAPI for your account on this machine only.
+    2. Asks for the guest password here in the terminal (shown as *) and stores it with
+       Export-Clixml. The user name is asked only when it is not known: -UserName wins, then
+       the name stored earlier for this VM and profile.
+       The password is encrypted with DPAPI for your account on this machine only.
     3. Writes/updates the non-secret config.json (backend, VM, cred dir, profile -> username/ref).
     4. Verifies the stored credential with one harmless guest call through the backend wrapper.
 
 .EXAMPLE
     .\New-GuestCredential.ps1 -Backend vmware -Vm "C:\VMs\Win11\Win11.vmx" -Profile user
     .\New-GuestCredential.ps1 -Backend vmware -Vm "C:\VMs\Win11\Win11.vmx" -Profile admin
+    .\New-GuestCredential.ps1 -Backend vmware -Vm "C:\VMs\Win11\Win11.vmx" -Profile user -UserName labuser
     .\New-GuestCredential.ps1 -Backend hyperv -Vm "Win11-Lab" -Profile admin -CredDir D:\secure\vab
 #>
 [CmdletBinding()]
@@ -22,6 +25,7 @@ param(
     [Parameter(Mandatory = $true)][ValidateSet('vmware', 'virtualbox', 'hyperv')][string]$Backend,
     [Parameter(Mandatory = $true)][string]$Vm,
     [ValidatePattern('^[A-Za-z0-9_-]{1,32}$')][string]$Profile = 'user',
+    [string]$UserName,
     [string]$CredDir,
     [ValidateSet('windows', 'linux')][string]$GuestOS = 'windows',
     [string]$GuestWorkDir,
@@ -67,7 +71,7 @@ function Get-CredDirProblems([string]$Dir) {
     foreach ($root in @($env:TEMP, $env:TMP, 'C:\Windows\Temp')) {
         if (Test-UnderPath $Dir $root) { $problems += 'is inside a TEMP folder' }
     }
-    if (Test-UnderPath $Dir (Get-Location).Path -and -not (Test-UnderPath $Dir $env:LOCALAPPDATA)) {
+    if ((Test-UnderPath $Dir (Get-Location).Path) -and -not (Test-UnderPath $Dir $env:LOCALAPPDATA)) {
         $problems += 'is inside the current working directory; pick a dedicated location outside your project'
     }
 
@@ -117,6 +121,17 @@ function Repair-ElevatedOwner([string]$Path) {
     & icacls.exe "`"$Path`"" /setowner "*$mySid" /q | Out-Null
 }
 
+function Get-KnownUserName([string]$Path, [string]$ForVm, [string]$ForProfile) {
+    # The name stored earlier for the same VM and profile, or '' when there is none.
+    if (-not (Test-Path -LiteralPath $Path)) { return '' }
+    $old = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json
+    foreach ($k in 'vm', 'profiles') { if (-not ($old.PSObject.Properties.Name -contains $k)) { return '' } }
+    if ($old.vm -ne $ForVm) { return '' }
+    $p = $old.profiles.PSObject.Properties[$ForProfile]
+    if (-not $p -or -not ($p.Value.PSObject.Properties.Name -contains 'username')) { return '' }
+    return [string]$p.Value.username
+}
+
 # ---- 1. credential directory ------------------------------------------------------------
 Write-Host ''
 Write-Host 'vm-agent-bridge credential setup' -ForegroundColor Cyan
@@ -157,12 +172,22 @@ Write-Host "Locked ACL on $CredDir (only $($me.Name) and SYSTEM)"
 
 # ---- 2. credential ------------------------------------------------------------------------
 $credFile = Join-Path $CredDir "guest-$Profile.cred"
+
+$UserName = "$UserName".Trim()
+if (-not $UserName) { $UserName = Get-KnownUserName (Get-VabConfigPath) $Vm $Profile }
+if ($UserName) {
+    Write-Host "GUEST user name: $UserName (to change it, press Ctrl+C and run this again with -UserName <name>)"
+} else {
+    $UserName = "$(Read-Host "GUEST user name for profile '$Profile'")".Trim()
+    if (-not $UserName) { Write-Host 'Empty user name; nothing stored.' -ForegroundColor Red; exit 1 }
+}
+# Not the Windows credential dialog: it lists accounts of this PC, which mean nothing to the guest,
+# and it cannot show a fixed user name.
+$secure = Read-Host "GUEST password for '$UserName'" -AsSecureString
+if ($secure.Length -eq 0) { Write-Host 'Empty password; nothing stored.' -ForegroundColor Red; exit 1 }
+$cred = New-Object System.Management.Automation.PSCredential($UserName, $secure)
+
 if (Test-Path -LiteralPath $credFile) { Write-Host "Replacing existing $credFile" -ForegroundColor Yellow }
-
-$cred = Get-Credential -Message "Guest account for '$Vm' (profile '$Profile'). Enter the GUEST user name and password."
-if (-not $cred) { Write-Host 'Cancelled.'; exit 1 }
-if ([string]::IsNullOrWhiteSpace($cred.UserName)) { Write-Host 'Empty user name; aborting.' -ForegroundColor Red; exit 1 }
-
 $cred | Export-Clixml -LiteralPath $credFile
 Lock-Acl $credFile $false
 Set-PathOwner $credFile
@@ -174,7 +199,7 @@ $cfgDir = Split-Path -Parent $cfgPath
 if (-not (Test-Path -LiteralPath $cfgDir)) { New-Item -ItemType Directory -Path $cfgDir -Force | Out-Null }
 
 if (Test-Path -LiteralPath $cfgPath) {
-    $cfg = Get-Content -LiteralPath $cfgPath -Raw | ConvertFrom-Json
+    $cfg = Get-Content -LiteralPath $cfgPath -Raw -Encoding UTF8 | ConvertFrom-Json
     if ($cfg.credDir -and $cfg.credDir -ne $CredDir) {
         Write-Host "Note: config previously pointed at '$($cfg.credDir)'; other profiles stored there will no longer resolve." -ForegroundColor Yellow
     }

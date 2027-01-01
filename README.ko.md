@@ -39,7 +39,7 @@ vm-agent-bridge는 그 문제를 푸는 작고 단순한 패턴입니다.
 ```powershell
 # 1. 셋업은 반드시 사용자가 직접 실행합니다 (에이전트에게 맡기지 마세요).
 #    자격 증명 보관 위치를 묻고, 디렉토리를 검증하고, ACL을 잠그고,
-#    Windows 표준 자격 증명 대화상자를 띄워 DPAPI로 저장하고,
+#    터미널에서 게스트 암호를 입력받아 DPAPI로 저장하고,
 #    비밀이 아닌 config.json을 쓰고, 무해한 게스트 호출 한 번으로 검증합니다.
 .\setup\windows\New-GuestCredential.ps1 -Backend vmware `
     -Vm "C:\Virtual Machines\Win11\Win11.vmx" -Profile user
