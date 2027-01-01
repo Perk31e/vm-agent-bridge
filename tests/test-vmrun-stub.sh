@@ -131,8 +131,8 @@ check "run --no-wait: returns 0 and the script finishes later" '[ $rc = 0 ] && [
 call "$w" raw listProcessesInGuest; check "raw" '[ $rc = 0 ] && grep -q "Process list: 2" <<<"$out"'
 call "$w" reboot; check "reboot: soft reset, no login" '[ $rc = 0 ] && grep -q "^reset pw=none vp=none args=soft$" "$STUB_LOG"'
 
-# ---- encrypted image. The fake's two error texts are the ones docs/known-issues.md quotes from
-# a Windows host; that vmrun on Linux or macOS words them the same way is an assumption.
+# ---- encrypted image. The fake's two error texts were seen from the real vmrun on Linux
+# (Workstation 26.5), after "Error: Cannot open VM: <path>, ", with exit code 255.
 plain_cfg="$(cat "$VM_AGENT_BRIDGE_CONFIG")"
 no_vmrun() { [ ! -s "$STUB_LOG" ]; }
 export STUB_VP='image pw'

@@ -175,9 +175,11 @@ Things that are provisional or not verified yet. Revisit them as testing goes on
 - [ ] **Verify `vmrun-guest.sh` on a live guest.** It needs a Linux host on bare metal (or a Mac
       with Fusion). An attempt under nested Hyper-V reset the host VM; see
       `docs/known-issues.md`, section 9.
-- [ ] **Verify an encrypted VM image from a Unix host.** `vmrun-guest.sh` passes `-vp` now and
-      `setup/unix/new-vm-encryption-credential.sh` stores the image password, but both were
-      tried only against a fake `vmrun`. The macOS Keychain path has not been run at all.
+- [ ] **Verify a running encrypted VM from a Unix host, and the macOS Keychain path.**
+      `vmrun-guest.sh` passes `-vp` and `setup/unix/new-vm-encryption-credential.sh` stores the
+      image password. Checked on Linux with the real `vmrun` and a powered-off encrypted VM
+      (setup, wrong password, `raw listSnapshots`). Not yet: `status`, `job`, `push`, `pull` on a
+      running encrypted guest, and anything on macOS.
 
 Background for the first three: `docs/known-issues.md`, section 8.
 
