@@ -33,7 +33,7 @@ dozens of commands *inside* the guest. See
 
 | Backend | Host | Credential path | Status |
 |---|---|---|---|
-| VMware Workstation / Fusion (`vmrun`) | Windows, macOS, Linux | wrapper → `vmrun -gu/-gp` | **Verified** (Windows host, Windows 11 guest) |
+| VMware Workstation / Fusion (`vmrun`) | Windows, macOS, Linux | wrapper → `vmrun -gu/-gp` | **Verified** (Windows host with a Windows 11 guest; Linux host with a Linux guest) |
 | VirtualBox (`VBoxManage guestcontrol`) | Windows, macOS, Linux | wrapper → `--passwordfile` (a pipe in `.sh`, a temp file in your locked-down cred dir in `.ps1`) | Reference implementation, not yet verified |
 | Hyper-V (PowerShell Direct) | Windows | `Invoke-Command -VMName -Credential` (no plaintext at all) | **Verified** (Windows 11 Pro host, Windows 11 guest; wrapper must run elevated) |
 | libvirt / QEMU (`virsh` + qemu-guest-agent) | Linux | none needed (guest agent runs as root) | **Verified** (Ubuntu 26.04 host with KVM, Ubuntu 24.04 guest); Windows guest not tried |
@@ -78,7 +78,7 @@ Every backend script exposes the same five verbs (plus `job` and `raw`):
 
 | Verb | What it does |
 |---|---|
-| `status [-Profile p]` | Is the VM up, is the guest agent running, does the credential authenticate? |
+| `status [-Profile p]` | Is the VM up, is the guest agent running, does the credential authenticate? For a Windows guest (VMware, VirtualBox, Hyper-V) a `Session` line also tells whether somebody is logged on to the desktop. |
 | `push <host> <guest>` | Copy a file into the guest |
 | `pull <guest> <host>` | Copy a file out of the guest |
 | `run <guest-script> [-NoWait]` | Run a script that is already inside the guest |
@@ -126,7 +126,7 @@ and SYSTEM can read it. Why each rule exists:
 PROMPT.md                 rules + patterns to paste into the agent
 config.example.json       shape of the non-secret config.json
 setup/windows/            New-GuestCredential.ps1, New-VmEncryptionCredential.ps1
-setup/unix/               new-guest-credential.sh
+setup/unix/               new-guest-credential.sh, new-vm-encryption-credential.sh
 backends/vmware/          vmrun-guest.ps1, vmrun-guest.sh
 backends/virtualbox/      vbox-guest.ps1, vbox-guest.sh
 backends/hyperv/          hyperv-guest.ps1
@@ -163,20 +163,32 @@ Things that are provisional or not verified yet. Revisit them as testing goes on
 - [ ] **S4U route on the first guest.** Registering the task was refused there (`0x80070005`),
       so it is unknown whether WSL works through S4U on that VM, and why the two guests fail
       differently from `job` (`E_ACCESSDENIED` versus `WSL_E_DISTRO_NOT_FOUND`).
-- [ ] **Should `status` report whether a console session exists?** Suggested in review; needs a
-      code change and a check on a live guest. Until then use
-      `examples/check-interactive-session.ps1`.
+- [ ] **See the `Session` line of `status` on a live VMware and VirtualBox guest.** `status`
+      now reports whether `explorer.exe` runs (VMware: from the process list it already fetches,
+      with the owner; VirtualBox: `tasklist`, with the session name; Hyper-V: a second PowerShell
+      Direct call, with the owner). Seen live on Hyper-V with an administrator account (Windows 11
+      guest: the owner when logged on, `none` after a restart before logon). VMware and VirtualBox
+      were tried only with fakes, and a standard account on Hyper-V not at all.
+      `virsh-guest.sh` has no such line. `examples/check-interactive-session.ps1` still gives
+      the fuller picture.
 - [ ] **See exit code 13 on a live VirtualBox and Hyper-V guest.** Every wrapper has it now, but
       in these two it was only tried with fakes. VirtualBox: by the error texts in the 7.1
       source. Hyper-V: a failed login counts as `13` when the VM has no heartbeat.
-- [ ] **`vmrun-guest.sh run`: which exit code does `vmrun` on Linux or macOS return for a failing
-      guest program?** `run` passes vmrun's code through. If that is always 255, the real code is
-      only in vmrun's message. `job` is not affected: it reads the code from the log.
-- [ ] **Verify `vmrun-guest.sh` on a live guest.** It needs a Linux host on bare metal (or a Mac
-      with Fusion). An attempt under nested Hyper-V reset the host VM; see
-      `docs/known-issues.md`, section 9.
-- [ ] **Encrypted VM images work only through `vmrun-guest.ps1`.** `vmrun-guest.sh` never
-      passes `-vp`, and there is no Unix setup script for the image password.
+- [x] **`vmrun-guest.sh run`: which exit code does `vmrun` on Linux return for a failing guest
+      program?** The guest program's own code: a script that ends with 7 gave
+      `Guest program exited with non-zero exit code: 7` and exit 7 (Workstation 26.5). macOS with
+      Fusion is not checked.
+- [x] **Verify `vmrun-guest.sh` on a live guest.** Done on a Linux host with a Linux guest
+      (Workstation 26.5 on Ubuntu 26.04, Ubuntu 24.04 guest): `status`, `push`, `pull`, `run`,
+      `run --no-wait`, `job`, `reboot`, `raw`. The host was itself a Hyper-V VM, so every guest
+      call took 30 to 80 s; see `docs/known-issues.md`, section 9.
+- [x] **Verify a running encrypted VM from a Unix host.** Done on the same Linux host: the setup
+      script with the real `vmrun`, then start, `status`, `push`, `pull`, `run`, `run --no-wait`
+      and `job` on the running encrypted guest. Without the `vmEncryption` entry, `status` ends
+      with 11 and `A password is required for this operation`.
+- [ ] **`vmrun-guest.sh`, what is still unchecked.** macOS (Fusion and the Keychain path), a
+      Windows guest through the `.sh` wrapper, a login with a wrong password for an existing
+      guest account, and a full reboot cycle of an encrypted guest.
 
 Background for the first three: `docs/known-issues.md`, section 8.
 

@@ -35,6 +35,12 @@ terminal under the agent's control, and the agent could read the resulting file.
 | macOS | Keychain | `security add-generic-password`, service `vm-agent-bridge`, account = profile ref | the login keychain owner; first use by a new binary prompts once |
 | Linux | Secret Service | `secret-tool store service vm-agent-bridge profile <ref>` (GNOME Keyring, KWallet via bridge) | the unlocked session keyring |
 
+The optional password of an encrypted VMware image is a separate item in the same store: the
+file `vmware-vm-encryption.cred` on Windows, the Keychain service
+`vm-agent-bridge-vm-encryption` on macOS, and the attribute `vm-encryption` instead of `profile`
+on Linux (`setup/unix/new-vm-encryption-credential.sh`). A guest profile cannot be read as an
+image password, whatever its name.
+
 On Windows the file still has to live somewhere, hence the directory rules below. On macOS/Linux
 no backend writes a secret there: the VirtualBox shell wrapper sends the password through a
 pipe. The directory is still locked down (mode 700).

@@ -6,7 +6,7 @@ shaped the wrapper.
 
 | Backend | Script | Verified |
 |---|---|---|
-| VMware Workstation / Fusion / Player | `backends/vmware/vmrun-guest.ps1`, `vmrun-guest.sh` | **ps1: yes** (Win11 host, WS 26, Win11 guest); sh: no (fake `vmrun` only) |
+| VMware Workstation / Fusion / Player | `backends/vmware/vmrun-guest.ps1`, `vmrun-guest.sh` | **ps1: yes** (Win11 host, WS 26, Win11 guest); **sh: yes**, Linux host and Linux guest (WS 26.5 on Ubuntu 26.04, Ubuntu 24.04 guest, plain and encrypted image); macOS and Windows guest: no |
 | VirtualBox | `backends/virtualbox/vbox-guest.ps1`, `vbox-guest.sh` | no (sh: fake `VBoxManage` only) |
 | Hyper-V | `backends/hyperv/hyperv-guest.ps1` | **yes** (Win11 Pro host, Win11 26H2 guest, admin and standard guest accounts) |
 | libvirt / QEMU | `backends/libvirt/virsh-guest.sh` | **yes**, Linux guest (Ubuntu 26.04 host with KVM, Ubuntu 24.04 guest); Windows guest: no |
@@ -18,8 +18,8 @@ and will probably need small fixes on first contact. Please send them.
 
 - **Host:** the `.sh` wrappers start with `#!/usr/bin/env bash`, so it does not matter whether
   you call them from bash, zsh or fish. They avoid bash 4 features (`mapfile`, associative
-  arrays), because macOS ships bash 3.2. That was done by reading the code; no run on bash 3.2
-  or on macOS has been made.
+  arrays), because macOS ships bash 3.2. The shell tests pass under bash 3.2.57 on Linux (with
+  the fake tools); no run on macOS has been made.
 - **Linux guest:** the launcher runs a `job` script with the interpreter named on its first
   line and falls back to `/bin/sh` when there is none. The interpreter is called explicitly, so
   the script needs no execute bit and a `noexec` work folder does not matter. Earlier versions
@@ -39,9 +39,18 @@ and will probably need small fixes on first contact. Please send them.
   the setup prompt never reveals either one to the agent. Like `-gp`, `-vp` is visible to a
   local administrator in the host process list during that call. Without this optional config,
   the original unencrypted-VM behavior is unchanged.
-  This is implemented in `vmrun-guest.ps1` only. `vmrun-guest.sh` never passes `-vp`, and there
-  is no setup script for the image password on macOS or Linux, so an encrypted image cannot be
-  used from a Unix host yet.
+  On macOS or Linux the script is `setup/unix/new-vm-encryption-credential.sh`. It checks the
+  password with `vmrun listSnapshots` before it stores anything, keeps it in the Keychain
+  (service `vm-agent-bridge-vm-encryption`) or the Secret Service (attribute `vm-encryption`),
+  under a name of its own for each VM path,
+  and `vmrun-guest.sh` then passes `-vp` in the same way. Checked with the real `vmrun` and
+  `secret-tool` on a Linux host (Workstation 26.5) against an encrypted VM that was powered off:
+  without `-vp` vmrun says `A password is required for this operation`, a wrong password gives
+  `Incorrect password` (both exit 255), and with the stored password the wrapper opens the image.
+  The same was then run against a running encrypted guest (Ubuntu 24.04): start, `status`,
+  `push`, `pull`, `run`, `run --no-wait` and `job` all worked; with the `vmEncryption` entry
+  removed, `status` ended with 11 and the `A password is required` text. The macOS Keychain
+  path has not been run.
 - **Quirks that matter:**
   - `runProgramInGuest` mangles program arguments: inline commands grow stray empty arguments
     and lose quotes. This is why `job` exists. The wrapper passes exactly one argument string
