@@ -122,7 +122,8 @@ out="$("$wrapper" job "$work/envbash.sh")" || true
 case "$out" in *"env-bash-crlf-ok"*) ;; *) fail "#!/usr/bin/env bash with a CRLF first line was not honoured: $out" ;; esac
 printf 'echo "no shebang: ${BASH_VERSION:-plain-sh}"\n' > "$work/plain.sh"
 out="$("$wrapper" job "$work/plain.sh")" || fail 'job without a #! line'
-if [ "$(readlink -f /bin/sh)" != "$(readlink -f "$(command -v bash)")" ]; then
+# On macOS /bin/sh is bash itself under another name, so nothing can be told apart there.
+if [ -z "$(/bin/sh -c 'echo "${BASH_VERSION:-}"')" ]; then
   case "$out" in *"no shebang: plain-sh"*) ;; *) fail "a script without #! should run with /bin/sh: $out" ;; esac
 fi
 echo 'PASS: job runs a script with the interpreter on its first line, and with /bin/sh without one.'
