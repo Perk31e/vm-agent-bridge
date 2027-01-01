@@ -57,7 +57,8 @@ Get-ChildItem -LiteralPath $cfg.credDir -Filter '.tmp-*.passwordfile' -File -For
 # the first one ends the script before the exit code is read. So both callers use 'Continue'.
 function Invoke-VBoxPlain([string[]]$Arguments) {
     $ErrorActionPreference = 'Continue'
-    $out = & $vbox @Arguments 2>&1
+    # catch/throw: a VBoxManage that cannot be started must still stop the script.
+    try { $out = & $vbox @Arguments 2>&1 } catch { throw }
     $script:rc = $LASTEXITCODE
     return @($out | ForEach-Object { "$_" })
 }
@@ -69,7 +70,7 @@ function Invoke-VBoxGuest([string]$Sub, [string[]]$Arguments) {
     try {
         [IO.File]::WriteAllText($tmp, $cred.GetNetworkCredential().Password, (New-Object System.Text.UTF8Encoding($false)))
         $ErrorActionPreference = 'Continue'   # only now: a failure above must still stop the script
-        $out = & $vbox 'guestcontrol' $vm $Sub '--username' $cred.UserName '--passwordfile' $tmp @Arguments 2>&1
+        try { $out = & $vbox 'guestcontrol' $vm $Sub '--username' $cred.UserName '--passwordfile' $tmp @Arguments 2>&1 } catch { throw }
         $script:rc = $LASTEXITCODE
     } finally {
         if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force }

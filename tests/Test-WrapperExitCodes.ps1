@@ -75,6 +75,17 @@ try {
     Invoke-Case "vmrun job: the script's code" 9 -1 $w @('job', $job)
     Invoke-Case 'vmrun job: 11 after one refused login' 11 1 $w @('job', $job) @{ FAKE_ERR = 'Error: Invalid user name or password for the guest OS'; FAKE_RC = '255' }
     Invoke-Case "vmrun push: vmrun's own code" 5 1 $w @('push', $job, 'C:\w\a.cmd') @{ FAKE_ERR = 'Error: disk full'; FAKE_RC = '5' }
+
+    if ($isWin) {
+        $bad = Join-Path $dir 'bad.exe'; [IO.File]::WriteAllText($bad, 'not a program')
+        $env:VMRUN = $bad
+        Invoke-Case 'vmrun status: 1 when vmrun cannot be started' 1 0 $w @('status')
+        Invoke-Case 'vmrun reboot: 1 when vmrun cannot be started' 1 0 $w @('reboot')
+        $env:VBOXMANAGE = $bad
+        Write-Config 'virtualbox' 'v'
+        $w = Join-Path $PSScriptRoot '../backends/virtualbox/vbox-guest.ps1'
+        Invoke-Case 'vbox status: 1 when VBoxManage cannot be started' 1 0 $w @('status')
+    }
 } finally {
     foreach ($v in $vars) { [Environment]::SetEnvironmentVariable($v, $old[$v]) }
     if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }

@@ -127,7 +127,9 @@ function Invoke-VmrunProcess([string[]]$Arguments, [string]$GuestUser, [string]$
             # Windows PowerShell 5.1 turns redirected stderr into error records, and with 'Stop' the
             # first one would end the script before the exit code is read.
             $ErrorActionPreference = 'Continue'
-            $out = & $vmrun @vmArgs 2>&1
+            # catch/throw: a vmrun that cannot be started must still stop the script. Without it
+            # "reboot" reported success and "status" a VM that is off.
+            try { $out = & $vmrun @vmArgs 2>&1 } catch { throw }
             $script:rc = $LASTEXITCODE
         }
     } finally {

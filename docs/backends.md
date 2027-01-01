@@ -187,7 +187,8 @@ Five rules for a wrapper, all learned from bugs:
   it: a second SIGTERM (`timeout` sends two) or a subshell gets in the way. Use a pipe.
 - In a PowerShell wrapper, call the hypervisor tool with `$ErrorActionPreference = 'Continue'`.
   Windows PowerShell 5.1 turns redirected stderr into error records, and with `Stop` the first one
-  ends the script with 1, before the exit code is read. PowerShell 7 does not show this, so run
+  ends the script with 1, before the exit code is read. Wrap the call in `try { } catch { throw }`,
+  or a tool that cannot be started goes unnoticed. PowerShell 7 does not show this, so run
   `tests/Test-WrapperExitCodes.ps1` with `powershell.exe`.
 - Stop at the first refused login. Every further call is another failed login and can lock the
   guest account.

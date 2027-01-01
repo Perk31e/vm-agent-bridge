@@ -31,7 +31,7 @@ if ($env:OS -eq 'Windows_NT') {
             $log = Join-Path $dir 'job.log'; $launcher = Join-Path $dir 'job.launcher.cmd'
             Write-VabTextFile (Join-Path $dir $c[0]) $c[1]
             Write-VabTextFile $launcher (New-VabLauncherText @{ guestOS = 'windows' } (Join-Path $dir $c[0]) $log)
-            & cmd.exe /d /s /c "`"$launcher`"" | Out-Null
+            & cmd.exe /d /c $launcher | Out-Null
             $code = Get-VabExitCodeFromLog ([IO.File]::ReadAllText($log))
             Check "cmd.exe launcher: $($c[0]) gives $($c[2]) (got $code)" ($code -eq $c[2])
         }
