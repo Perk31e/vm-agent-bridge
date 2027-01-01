@@ -90,6 +90,9 @@ function Invoke-VBoxGuest([string]$Sub, [string[]]$Arguments, [int]$TimeoutSec =
 
 # VirtualBox's texts for a login that the guest refused (GuestSessionImpl.cpp; the first one seen on 7.2.24).
 $loginRefused = 'not able to logon|used to logon|VERR_AUTHENTICATION|VERR_ACCOUNT|VERR_PASSWORD'
+# Its texts for a guest that does not answer yet. Same as in vbox-guest.sh. The last two were seen on
+# 7.2.24 while the guest shuts down or starts; -1073741502 is 0xC0000142.
+$notReady = 'execution service is not (ready|available)|Guest Additions are not installed or not ready|did not respond within time|Error starting guest session \(current status is|Waiting for guest process failed: (-1073741502|VERR_DUPLICATE)'
 
 function Fail([string]$What, [string[]]$Output) {
     $text = ($Output -join "`n").Trim()
@@ -97,7 +100,7 @@ function Fail([string]$What, [string[]]$Output) {
     Write-Error "$What failed (VBoxManage exit $script:rc)$(if ($text) { ": $text" })" -ErrorAction Continue
     $code = 1
     if ($script:rc) { $code = $script:rc }
-    if ($text -match $loginRefused) { $code = 11 }
+    if ($text -match $loginRefused) { $code = 11 } elseif ($text -match $notReady) { $code = 13 }
     exit $code
 }
 
@@ -146,6 +149,10 @@ function New-GuestDir([string]$Dir) {
     if ($script:rc -ne 0 -and ($out -join ' ') -match $loginRefused) {
         Write-Error "The guest refused the login of profile '$Profile'; stopped after one attempt: $(($out -join ' ').Trim())" -ErrorAction Continue
         exit 11
+    }
+    if ($script:rc -ne 0 -and ($out -join ' ') -match $notReady) {
+        Write-Error "The guest is not ready: $(($out -join ' ').Trim())" -ErrorAction Continue
+        exit 13
     }
 }
 
@@ -203,11 +210,12 @@ switch ($Command) {
         $who = if ($cfg.guestOS -eq 'windows') { @('--wait-stdout', '--', 'C:\Windows\System32\whoami.exe') } else { @('--wait-stdout', '--', '/usr/bin/id', '-un') }
         $limit = Get-VabStatusTimeout
         $out = Invoke-VBoxGuest 'run' $who $limit
-        # 13: the Guest Additions are not ready or do not answer. Same texts as in vbox-guest.sh. The
-        # last two were seen on 7.2.24 while the guest shuts down; -1073741502 is 0xC0000142.
-        if ($script:rc -ne 0 -and ($out -join ' ') -match '^no answer within|execution service is not (ready|available)|Guest Additions are not installed or not ready|did not respond within time|Error starting guest session \(current status is|Waiting for guest process failed: (-1073741502|VERR_DUPLICATE)') {
+        # 13: the Guest Additions are not ready or do not answer.
+        if ($script:rc -ne 0 -and ($out -join ' ') -match "^no answer within|$notReady") {
             Write-Host ("Auth ({0}) : UNREACHABLE - {1}" -f $Profile, (($out -join ' ').Trim())); exit 13
         }
+        # No text at all: seen once while Windows was starting.
+        if ($script:rc -eq 1 -and ($out -join '').Trim() -eq '') { Write-Host ("Auth ({0}) : UNREACHABLE - VBoxManage ended with 1 and gave no reason" -f $Profile); exit 13 }
         # 11 tells the caller not to try again, so only a refused login gives it.
         if ($script:rc -ne 0 -and ($out -join ' ') -match $loginRefused) { Write-Host ("Auth ({0}) : FAILED - {1}" -f $Profile, (($out -join ' ').Trim())); exit 11 }
         if ($script:rc -ne 0) { Write-Host ("Auth ({0}) : UNKNOWN - VBoxManage exit {1}: {2}" -f $Profile, $script:rc, (($out -join ' ').Trim())); exit 1 }
@@ -261,6 +269,7 @@ switch ($Command) {
         if ($out) { $out | ForEach-Object { Write-Host $_ } }
         # 1 is VBoxManage's own error: a guest code of 1 arrives as 33.
         if ($script:rc -eq 1 -and ($out -join ' ') -match $loginRefused) { exit 11 }
+        if ($script:rc -eq 1 -and ($out -join ' ') -match $notReady) { exit 13 }
         exit (ConvertFrom-VBoxRunCode $script:rc)
     }
 
@@ -303,11 +312,12 @@ switch ($Command) {
         Copy-ToGuest $hostLauncher $guestLauncher
         Copy-ToGuest $hostLog $guestLog
         $out = Invoke-VBoxGuest 'run' (@('--wait-stdout', '--wait-stderr') + (Get-RunArgs $guestLauncher))
+        $noResult = if ($script:rc -eq 1 -and ($out -join ' ') -match $notReady) { 13 } else { 1 }
         if ($script:rc -ne 0) { Write-Warning "The launcher call returned $($script:rc): $(($out -join ' ').Trim())" }
         if (Test-Path -LiteralPath $hostLog) { Remove-Item -LiteralPath $hostLog -Force }
         $out = Invoke-VBoxGuest 'copyfrom' @('--target-directory', $hostLog, $guestLog)
         if ($script:rc -ne 0) { Fail "pull $guestLog" $out }
-        Complete-VabJob $leaf $guestLog $hostLog
+        Complete-VabJob $leaf $guestLog $hostLog $noResult
     }
 
     'raw' {

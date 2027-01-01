@@ -47,6 +47,10 @@ vbox_guest() {  # vbox_guest <sub> [args...]
 # VirtualBox's texts for a login that the guest refused (GuestSessionImpl.cpp; the first one seen on
 # 7.2.24).
 login_refused='not able to logon|used to logon|VERR_AUTHENTICATION|VERR_ACCOUNT|VERR_PASSWORD'
+# Its texts for a guest that does not answer yet (GuestSessionImpl.cpp, GuestProcessImpl.cpp and
+# GuestCtrlImpl.cpp, 7.1). The last two were seen on 7.2.24 while the guest shuts down or starts;
+# -1073741502 is 0xC0000142.
+not_ready='execution service is not (ready|available)|Guest Additions are not installed or not ready|did not respond within time|Error starting guest session \(current status is|Waiting for guest process failed: (-1073741502|VERR_DUPLICATE)'
 # make_guest_dir <dir>: the first login of push and job. Its failure is ignored (the directory may
 # exist), except a refused login: every further call would be one more failed login and could lock
 # the guest account.
@@ -57,15 +61,18 @@ make_guest_dir() {
     printf '%s\n' "$out" >&2
     echo "vm-agent-bridge: the guest refused the login of profile '$profile'; stopped after one attempt" >&2; exit 11
   fi
+  if grep -Eqi "$not_ready" <<<"$out"; then printf '%s\n' "$out" >&2; echo 'vm-agent-bridge: the guest is not ready' >&2; exit 13; fi
 }
 # copy_file <copyto|copyfrom> <source> <destination file>. VBoxManage 7.2 takes the destination as a
-# file name and refuses an existing folder, so a folder is never passed. 11 for a refused login.
+# file name and refuses an existing folder, so a folder is never passed. 11 for a refused
+# login, 13 for a guest that is not ready.
 copy_out=""
 copy_file() {
   local rc=0
   copy_out="$(vbox_guest "$1" --target-directory "$3" "$2" 2>&1)" || rc=$?
   [ "$rc" = 0 ] && return 0
   if grep -Eqi "$login_refused" <<<"$copy_out"; then return 11; fi
+  if grep -Eqi "$not_ready" <<<"$copy_out"; then return 13; fi
   return "$rc"
 }
 copy_or_die() { local rc=0; copy_file "$@" || rc=$?; [ "$rc" = 0 ] || { echo "$copy_out" >&2; echo "vm-agent-bridge: $1 $2 -> $3 failed" >&2; exit "$rc"; }; }
@@ -121,6 +128,13 @@ run_code() {
   [ "$1" != 126 ] || echo 'vm-agent-bridge: the guest exit code is above 93; VBoxManage does not tell which one. "job" does.' >&2
   if [ "$1" -gt 32 ] && [ "$1" -lt 126 ]; then echo "$(($1 - 32))"; else echo "$1"; fi
 }
+# guest_stream <sub> [args...]: stdout goes straight through (fd 3). stderr does too (fd 4), and is
+# kept in "err" to look for a refused login or a guest that is not ready.
+guest_stream() {
+  local rc=0
+  { err="$( { vbox_guest "$@" 2>&1 1>&3 3>&- 4>&- | while IFS= read -r l || [ -n "$l" ]; do printf '%s\n' "$l" >&4; printf '%s\n' "$l"; done; exit "${PIPESTATUS[0]}"; } )" || rc=$?; } 3>&1 4>&2
+  return "$rc"
+}
 # Sets the array "ra" (no mapfile: macOS ships bash 3.2).
 run_args() {
   if [ "$VAB_GUEST_OS" = "windows" ]; then ra=(-- 'C:\Windows\System32\cmd.exe' /c "$1")
@@ -151,8 +165,6 @@ case "$cmd" in
     if [ "$VAB_GUEST_OS" = "windows" ]; then who=(--wait-stdout -- 'C:\Windows\System32\whoami.exe'); else who=(--wait-stdout -- /usr/bin/id -un); fi
     vab_status_limit
     rc=0; out="$(vbox_guest run "${who[@]}" 2>&1)" || rc=$?
-    # The texts are those of GuestSessionImpl.cpp, GuestProcessImpl.cpp and GuestCtrlImpl.cpp (7.1).
-    # The last two for 13 were seen on 7.2.24 while the guest shuts down; -1073741502 is 0xC0000142.
     if [ "$rc" = 0 ]; then
       echo "Auth ($profile) : OK ($out)"
       if [ "$VAB_GUEST_OS" = "windows" ]; then
@@ -164,8 +176,10 @@ case "$cmd" in
       fi
     elif vab_timed_out "$rc"; then
       echo "Auth ($profile) : UNREACHABLE - guest did not answer within $limit s (VM_AGENT_BRIDGE_STATUS_TIMEOUT)"; exit 13
-    elif grep -Eqi 'execution service is not (ready|available)|Guest Additions are not installed or not ready|did not respond within time|Error starting guest session \(current status is|Waiting for guest process failed: (-1073741502|VERR_DUPLICATE)' <<<"$out"; then
+    elif grep -Eqi "$not_ready" <<<"$out"; then
       echo "Auth ($profile) : UNREACHABLE - $out"; exit 13
+    # No text at all: seen once while Windows was starting.
+    elif [ "$rc" = 1 ] && [ -z "$out" ]; then echo "Auth ($profile) : UNREACHABLE - VBoxManage ended with 1 and gave no reason"; exit 13
     # 11 tells the caller not to try again, so only a refused login gives it.
     elif grep -Eqi "$login_refused" <<<"$out"; then echo "Auth ($profile) : FAILED - $out"; exit 11
     else echo "Auth ($profile) : UNKNOWN - VBoxManage exit $rc: $out"; exit 1; fi ;;
@@ -190,11 +204,10 @@ case "$cmd" in
          run_args "${args[0]}"
          # Only "start" returns at once; "run" waits for the end of the program even without --wait-*.
          if [ "$no_wait" = 1 ]; then ra=(start "${ra[@]}"); else ra=(run --wait-stdout --wait-stderr "${ra[@]}"); fi
-         # stdout goes straight through (fd 3). stderr does too (fd 4), and is kept to look for a
-         # refused login.
-         rc=0; { err="$( { vbox_guest "${ra[@]}" 2>&1 1>&3 3>&- 4>&- | while IFS= read -r l || [ -n "$l" ]; do printf '%s\n' "$l" >&4; printf '%s\n' "$l"; done; exit "${PIPESTATUS[0]}"; } )" || rc=$?; } 3>&1 4>&2
+         rc=0; guest_stream "${ra[@]}" || rc=$?
          # 1 is VBoxManage's own error: a guest code of 1 arrives as 33.
          if [ "$rc" = 1 ] && grep -Eqi "$login_refused" <<<"$err"; then exit 11; fi
+         if [ "$rc" = 1 ] && grep -Eqi "$not_ready" <<<"$err"; then exit 13; fi
          exit "$(run_code "$rc")" ;;
   reboot)
     require_running
@@ -208,6 +221,7 @@ case "$cmd" in
       if [ "$rc" != 0 ]; then
         printf '%s\n' "$plain" "$out" >&2; echo "vm-agent-bridge: reboot failed" >&2
         if grep -Eqi "$login_refused" <<<"$out"; then exit 11; fi
+        if grep -Eqi "$not_ready" <<<"$out"; then exit 13; fi
         exit 1
       fi
     fi
@@ -231,11 +245,12 @@ case "$cmd" in
     copy_or_die copyto "$host_log" "$guest_log"
     run_args "$guest_launcher"
     # The launcher ends with "echo RC=...", so it returns 0 whatever the script returned.
-    run_rc=0; vbox_guest run --wait-stdout --wait-stderr "${ra[@]}" || run_rc=$?
+    run_rc=0; guest_stream run --wait-stdout --wait-stderr "${ra[@]}" || run_rc=$?
+    no_result=1; if [ "$run_rc" = 1 ] && grep -Eqi "$not_ready" <<<"$err"; then no_result=13; fi
     rm -f "$host_log"
     copy_or_die copyfrom "$guest_log" "$host_log"
     echo "---- $leaf (guest log: $guest_log, host copy: $host_log) ----"
-    vab_job_result "$host_log" "$run_rc" ;;
+    vab_job_result "$host_log" "$run_rc" "$no_result" ;;
   raw)   [ ${#args[@]} -ge 1 ] || vab_die "usage: raw <guestcontrol-subcommand> [args...]"
          vab_load_auth "$profile"
          vbox_guest "${args[0]}" "${args[@]:1}" ;;
