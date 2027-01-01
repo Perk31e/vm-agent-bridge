@@ -12,6 +12,7 @@
 #
 # Usage:
 #   new-guest-credential.sh --backend vmware --vm "/path/to/vm.vmx" [--profile user]
+#   new-guest-credential.sh --backend vmware --vm "/path/to/vm.vmx" --user-name labuser
 #   new-guest-credential.sh --backend virtualbox --vm "Win11" --profile admin --cred-dir ~/secure/vab
 #   new-guest-credential.sh --backend libvirt --vm "win11" --guest-os windows     (no credential needed)
 set -euo pipefail
@@ -21,17 +22,18 @@ repo_root="$(cd "$here/../.." && pwd)"
 # shellcheck source=../../lib/common.sh
 . "$repo_root/lib/common.sh"
 
-backend="" vm="" profile="user" cred_dir="" guest_os="linux" guest_work_dir="" skip_verify=0
+backend="" vm="" profile="user" cred_dir="" guest_os="linux" guest_work_dir="" skip_verify=0 user_name=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --backend) backend="$2"; shift 2 ;;
     --vm) vm="$2"; shift 2 ;;
     --profile) profile="$2"; shift 2 ;;
+    --user-name) user_name="$2"; shift 2 ;;
     --cred-dir) cred_dir="$2"; shift 2 ;;
     --guest-os) guest_os="$2"; shift 2 ;;
     --guest-work-dir) guest_work_dir="$2"; shift 2 ;;
     --skip-verify) skip_verify=1; shift ;;
-    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
     *) vab_die "unknown option: $1" ;;
   esac
 done
@@ -95,7 +97,16 @@ if [ "$backend" = "libvirt" ]; then
   echo "libvirt backend uses the QEMU guest agent, which runs as root inside the guest; no credential is stored."
   store="none"
 else
-  read -r -p "GUEST user name for profile '$profile': " username
+  # Use the name given, or the one stored earlier for the same VM and profile.
+  if [ -z "$user_name" ] && [ -f "$(vab_config_path)" ]; then
+    user_name="$(jq -r --arg vm "$vm" --arg p "$profile" 'if .vm == $vm then .profiles[$p].username // empty else empty end' "$(vab_config_path)")"
+  fi
+  if [ -n "$user_name" ]; then
+    username="$user_name"
+    echo "GUEST user name: $username (to change it, run this again with --user-name <name>)"
+  else
+    read -r -p "GUEST user name for profile '$profile': " username
+  fi
   [ -n "$username" ] || vab_die "empty user name"
   if [ "$os" = "Darwin" ]; then
     command -v security >/dev/null 2>&1 || vab_die "'security' not found"

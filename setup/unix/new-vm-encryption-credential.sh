@@ -57,6 +57,8 @@ else
   store="secret-tool"
 fi
 ref="vmware-vm-encryption"
+# Before the prompt: without the file vmrun fails whatever is typed, and that is not a wrong password.
+[ -f "$VAB_VM" ] || vab_die "the VM file in $VAB_CONFIG does not exist: $VAB_VM. Nothing was asked, stored or changed"
 
 echo
 echo "vm-agent-bridge VM encryption credential setup"
@@ -72,7 +74,7 @@ rc=0; probe="$("$vmrun" -T "$host_type" -vp "$pw" listSnapshots "$VAB_VM" 2>&1)"
 if [ "$rc" != 0 ]; then
   unset pw
   printf '%s\n' "$probe" | grep -v -e '^\[AppLoader\]' -e '^An up-to-date "libaio"' >&2 || true
-  vab_die "VMware rejected the VM encryption password (vmrun returned $rc); nothing was stored or changed"
+  vab_die "vmrun could not open the VM with this password (vmrun returned $rc, its message is above: a wrong password, or another problem with the VM); nothing was stored or changed"
 fi
 
 if [ "$store" = "keychain" ]; then

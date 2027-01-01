@@ -14,7 +14,7 @@ function Get-VabConfig {
     if (-not (Test-Path -LiteralPath $path)) {
         throw "vm-agent-bridge config not found at '$path'. The user must run setup/windows/New-GuestCredential.ps1 first."
     }
-    $cfg = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
+    $cfg = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
     foreach ($k in 'backend', 'vm', 'credDir', 'profiles') {
         if (-not ($cfg.PSObject.Properties.Name -contains $k)) { throw "config '$path' is missing the '$k' field" }
     }

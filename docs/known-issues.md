@@ -135,6 +135,10 @@ Consequences for callers:
 - Exit `13` is "the guest agent did not answer this probe". It is not proof that the guest is down.
 - Not verified against a live guest: the `11` to `13` mapping was checked with a stub `vmrun`
   (six scenarios), because the VM was in use.
+- The opposite also happens (Workstation 26.5, 2027-01-01, seen once): after a resume from suspend
+  `checkToolsState` printed `installed` for about two minutes after `vmware.log` had reported the
+  agent as running, and the guest already ran commands. `status` therefore runs the login probe
+  for `installed` too. While a guest boots, `status` can take up to the time limit before `13`.
 - Open: the probe is heavier than it needs to be. A cheaper authenticated call would be less
   sensitive to load; it has not been tried.
 

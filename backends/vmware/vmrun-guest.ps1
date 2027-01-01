@@ -219,7 +219,9 @@ switch ($Command) {
             Write-Host ("Auth ({0}) : FAILED - cannot query the VM: {1}" -f $Profile, $toolsText)
             exit 11
         }
-        if ($toolsText -notmatch '^running') {
+        # "installed" does not prove that the agent is down: after a resume vmrun kept printing it
+        # while the guest already ran commands. The probe below has a time limit, so let it decide.
+        if ($toolsText -notmatch '^(running|installed)') {
             # Without a running guest agent the authentication probe below cannot succeed and
             # blocks for minutes. Say so at once: "running" power state does not mean a booted OS.
             Write-Host ("Auth ({0}) : SKIPPED - guest agent not running (guest still booting, in recovery/BSOD, or halted in a kernel debugger)" -f $Profile)

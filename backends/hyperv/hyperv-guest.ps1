@@ -55,19 +55,31 @@ switch ($Command) {
         Write-Host ("Heartbeat : {0}" -f $vm.Heartbeat)
         # After "reboot" the guest keeps answering for several seconds before it goes down, so
         # "Auth OK" alone does not prove the restart is over. A small uptime does.
-        Write-Host ("Uptime    : {0}" -f $vm.Uptime)
+        $uptime = $vm.Uptime   # a copy: the property of $vm keeps counting
+        Write-Host ("Uptime    : {0}" -f $uptime)
         if ($vm.State -ne 'Running') { exit 10 }
+        # Before the try: a missing credential file is not a failed login (11).
+        $cred = Get-VabCredential $cfg $Profile
         try {
-            $cred = Get-VabCredential $cfg $Profile
             $who = Invoke-Command -VMName $vmName -Credential $cred -ScriptBlock { whoami } -ErrorAction Stop
             Write-Host ("Auth ({0}) : OK ({1})" -f $Profile, $who)
         } catch {
             $reason = $_.Exception.Message
-            # The message is translated by Windows, so the heartbeat decides: without one the guest
-            # OS is not up (booting, recovery, hung) and the credential was not the problem.
-            $beat = "$((Get-VM -Name $vmName).Heartbeat)"
-            if ($beat -in 'NoContact', 'LostCommunication') {
-                Write-Host ("Auth ({0}) : UNREACHABLE - heartbeat {1} - {2}" -f $Profile, $beat, $reason)
+            # Only a PSDirectException can be a refused login; its message is translated by Windows.
+            # Any other error means that the guest did not answer: booting, in recovery or hung. The
+            # heartbeat does not show that, because the call can take 30 s to fail and the guest may
+            # be up by then.
+            $down = $_.Exception.GetType().Name -ne 'PSDirectException'
+            # A guest that is shutting down refuses a correct password too, with the same error and a
+            # good heartbeat. Watch the VM for 10 s, without another login: if it goes down or
+            # restarts, the credential was not the problem.
+            for ($i = 0; -not $down -and $i -lt 20; $i++) {
+                $now = Get-VM -Name $vmName
+                $down = $now.State -ne 'Running' -or $now.Uptime -lt $uptime -or "$($now.Heartbeat)" -notlike 'Ok*'
+                if (-not $down) { Start-Sleep -Milliseconds 500 }
+            }
+            if ($down) {
+                Write-Host ("Auth ({0}) : UNREACHABLE - heartbeat {1} - {2}" -f $Profile, (Get-VM -Name $vmName).Heartbeat, $reason)
                 exit 13
             }
             Write-Host ("Auth ({0}) : FAILED - {1}" -f $Profile, $reason)

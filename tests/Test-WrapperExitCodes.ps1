@@ -5,13 +5,13 @@ $ErrorActionPreference = 'Stop'
 $isWin = $env:OS -eq 'Windows_NT'
 $dir = Join-Path ([IO.Path]::GetTempPath()) ('vab-exit-' + [Guid]::NewGuid().ToString('N'))
 $ps = (Get-Process -Id $PID).Path
-$vars = 'VM_AGENT_BRIDGE_CONFIG', 'VBOXMANAGE', 'VMRUN', 'FAKE_LOG', 'FAKE_STATE', 'FAKE_SUB', 'FAKE_ERR', 'FAKE_RC', 'FAKE_JOBLOG', 'FAKE_DEST'
+$vars = 'VM_AGENT_BRIDGE_CONFIG', 'VBOXMANAGE', 'VMRUN', 'FAKE_LOG', 'FAKE_STATE', 'FAKE_SUB', 'FAKE_ERR', 'FAKE_RC', 'FAKE_JOBLOG', 'FAKE_DEST', 'FAKE_TOOLS'
 $old = @{}; foreach ($v in $vars) { $old[$v] = [Environment]::GetEnvironmentVariable($v) }
 $script:failed = 0
 
 function Invoke-Case([string]$Name, [int]$Expected, [int]$Calls, [string]$Wrapper, [string[]]$Arguments, [hashtable]$Fake = @{}) {
     # Calls: expected number of calls that log in; -1 = do not check.
-    foreach ($v in 'FAKE_STATE', 'FAKE_SUB', 'FAKE_ERR', 'FAKE_RC') { [Environment]::SetEnvironmentVariable($v, $Fake[$v]) }
+    foreach ($v in 'FAKE_STATE', 'FAKE_SUB', 'FAKE_ERR', 'FAKE_RC', 'FAKE_TOOLS') { [Environment]::SetEnvironmentVariable($v, $Fake[$v]) }
     [IO.File]::WriteAllText($env:FAKE_LOG, '')
     $ErrorActionPreference = 'Continue'
     $out = & $ps -NoProfile -ExecutionPolicy Bypass -File $Wrapper @Arguments 2>&1 | Out-String
@@ -46,13 +46,13 @@ try {
         $fail = "if not defined FAKE_ERR goto ok`r`nif not defined FAKE_SUB goto bad`r`nif not `"%FAKE_SUB%`"==`"%SUB%`" goto ok`r`n:bad`r`n>&2 echo %FAKE_ERR%`r`nexit /b %FAKE_RC%`r`n:ok`r`n"
         $copy = 'copy /y "%FAKE_JOBLOG%" "%FAKE_DEST%" >nul'
         [IO.File]::WriteAllText($vbox, "@echo off`r`nif not `"%1`"==`"showvminfo`" goto guest`r`necho VMState=`"%FAKE_STATE%`"`r`nif `"%FAKE_STATE%`"==`"running`" echo GuestAdditionsRunLevel=2`r`nexit /b 0`r`n:guest`r`nset `"SUB=%3`"`r`n>>`"%FAKE_LOG%`" echo %SUB%`r`n${fail}if `"%SUB%`"==`"copyfrom`" $copy`r`nexit /b 0`r`n")
-        # -T ws -gu u -gp pw <command> ...
-        [IO.File]::WriteAllText($vmrun, "@echo off`r`nset `"SUB=%7`"`r`n>>`"%FAKE_LOG%`" echo %SUB%`r`n${fail}if `"%SUB%`"==`"directoryExistsInGuest`" echo The directory exists.`r`nif `"%SUB%`"==`"copyFileFromGuestToHost`" $copy`r`nexit /b 0`r`n")
+        # -T ws <command> ... without a login, -T ws -gu u -gp pw <command> ... with one
+        [IO.File]::WriteAllText($vmrun, "@echo off`r`nif `"%3`"==`"list`" (echo C:\fake\x.vmx& exit /b 0)`r`nif `"%3`"==`"checkToolsState`" (echo %FAKE_TOOLS%& exit /b 0)`r`nset `"SUB=%7`"`r`n>>`"%FAKE_LOG%`" echo %SUB%`r`n${fail}if `"%SUB%`"==`"directoryExistsInGuest`" echo The directory exists.`r`nif `"%SUB%`"==`"copyFileFromGuestToHost`" $copy`r`nexit /b 0`r`n")
     } else {
         $fail = "if [ -n `"`$FAKE_ERR`" ] && { [ -z `"`$FAKE_SUB`" ] || [ `"`$FAKE_SUB`" = `"`$SUB`" ]; }; then echo `"`$FAKE_ERR`" >&2; exit `$FAKE_RC; fi`n"
         $copy = 'cp "$FAKE_JOBLOG" "$FAKE_DEST"'
         [IO.File]::WriteAllText($vbox, "#!/bin/sh`nif [ `"`$1`" = showvminfo ]; then echo `"VMState=\`"`$FAKE_STATE\`"`"; [ `"`$FAKE_STATE`" != running ] || echo GuestAdditionsRunLevel=2; exit 0; fi`nSUB=`$3; echo `$SUB >> `"`$FAKE_LOG`"`n${fail}[ `$SUB != copyfrom ] || $copy`n")
-        [IO.File]::WriteAllText($vmrun, "#!/bin/sh`nSUB=`$7; echo `$SUB >> `"`$FAKE_LOG`"`n${fail}[ `$SUB != directoryExistsInGuest ] || echo 'The directory exists.'`n[ `$SUB != copyFileFromGuestToHost ] || $copy`n")
+        [IO.File]::WriteAllText($vmrun, "#!/bin/sh`ncase `$3 in list) printf '%s\n' 'C:\fake\x.vmx'; exit 0;; checkToolsState) echo `"`$FAKE_TOOLS`"; exit 0;; esac`nSUB=`$7; echo `$SUB >> `"`$FAKE_LOG`"`n${fail}[ `$SUB != directoryExistsInGuest ] || echo 'The directory exists.'`n[ `$SUB != copyFileFromGuestToHost ] || $copy`n")
         & chmod +x $vbox $vmrun
     }
 
@@ -72,6 +72,11 @@ try {
     $env:VMRUN = $vmrun
     $w = Join-Path $PSScriptRoot '../backends/vmware/vmrun-guest.ps1'
     Write-Config 'vmware' 'C:\fake\x.vmx'
+    Invoke-Case 'vmrun status: 0 when Tools is running' 0 1 $w @('status') @{ FAKE_TOOLS = 'running' }
+    Invoke-Case 'vmrun status: 0 when Tools says "installed" but the guest answers' 0 1 $w @('status') @{ FAKE_TOOLS = 'installed' }
+    Invoke-Case 'vmrun status: 13 when Tools says "installed" and the guest does not answer' 13 1 $w @('status') @{ FAKE_TOOLS = 'installed'; FAKE_ERR = 'Error: The VMware Tools are not running in the virtual machine'; FAKE_RC = '255' }
+    Invoke-Case 'vmrun status: 11 for a refused login' 11 1 $w @('status') @{ FAKE_TOOLS = 'installed'; FAKE_ERR = 'Error: Invalid user name or password for the guest OS'; FAKE_RC = '255' }
+    Invoke-Case 'vmrun status: 13 without a login when the Tools state is unknown' 13 0 $w @('status') @{ FAKE_TOOLS = 'unknown' }
     Invoke-Case "vmrun job: the script's code" 9 -1 $w @('job', $job)
     Invoke-Case 'vmrun job: 11 after one refused login' 11 1 $w @('job', $job) @{ FAKE_ERR = 'Error: Invalid user name or password for the guest OS'; FAKE_RC = '255' }
     Invoke-Case "vmrun push: vmrun's own code" 5 1 $w @('push', $job, 'C:\w\a.cmd') @{ FAKE_ERR = 'Error: disk full'; FAKE_RC = '5' }
