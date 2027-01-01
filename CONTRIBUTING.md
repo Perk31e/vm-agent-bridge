@@ -33,11 +33,13 @@ A workflow reads the title of a pull request and sets the labels; for a pull req
 it does so after the tests have run. You do not have to set them, and a title in another form does
 not block anything: a maintainer corrects it.
 
-**Issues** have a form for each kind: bug report, test report, idea.
+**Issues** have a form for each kind: bug report, test report, idea. [This example](https://github.com/Perk31e/vm-agent-bridge/issues/32) shows a good one.
+The form starts the title with the kind; you only add what happens, and when.
 
 ## Never post a password
 
-- Remove passwords, and names you want to keep private, from every log and screenshot.
+- Remove passwords, and names you want to keep private, from every log and screenshot. The output of
+  `status` contains the VM path, the PC name and the account.
 - Do not attach credential files, not even encrypted ones.
 - A process list or an event log from the host can contain the guest password: `vmrun` takes it on
   its command line.
@@ -49,6 +51,7 @@ Please include:
 - host OS and, on Windows, the PowerShell version (`$PSVersionTable.PSVersion`)
 - hypervisor and version, guest OS
 - the wrapper command you ran, its full output and its exit code (`$LASTEXITCODE` or `$?`)
+- the state of the VM at that moment: off, starting, just rebooted, somebody logged on or not
 - what you expected instead
 - the commit you used (`git rev-parse --short HEAD`)
 
