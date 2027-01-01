@@ -77,10 +77,10 @@ function Invoke-VBoxGuest([string]$Sub, [string[]]$Arguments, [int]$TimeoutSec =
         if ($TimeoutSec -gt 0) {
             $r = Invoke-VabTimed $vbox $vbArgs $TimeoutSec
             $script:rc = $r.Code; $out = $r.Lines
-            # An ended VBoxManage leaves its guest session open, and a VM takes only 32 of them: after
-            # some status calls during a slow start every guest call failed (seen on 7.2.24). Each
-            # session name starts with the process id. No login; whatever this returns does not matter.
-            if ($r.TimedOut) { [void](Invoke-VabTimed $vbox @('guestcontrol', $vm, 'closesession', '--session-name', "[$($r.Id)] VBoxManage*") 10) }
+            # An ended VBoxManage leaves its guest session open, and a VM takes only 31 of them (seen on
+            # 7.2.24). Do not close it with "closesession": now and then that takes the
+            # control of the VM away (docs/known-issues.md, section 11).
+            if ($r.TimedOut) { $out += '(each try that ends this way can leave one of the 31 guest sessions of the VM in use, so leave time between tries)' }
         } else {
             $ErrorActionPreference = 'Continue'   # only now: a failure above must still stop the script
             try { $out = & $vbox @vbArgs 2>&1 } catch { throw }

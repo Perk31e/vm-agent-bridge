@@ -103,8 +103,7 @@ try {
     Invoke-Case 'vbox run: 13 while the guest process service restarts' 13 1 $w @('run', 'C:\w\a.cmd') @{ FAKE_STATE = 'running'; FAKE_ERR = 'VBoxManage: error: Waiting for guest process failed: VERR_DUPLICATE'; FAKE_RC = '1' }
     Invoke-Case "vbox job: the script's code counts, although the launcher call reported an error" 9 6 $w @('job', $job) @{ FAKE_STATE = 'running'; FAKE_SUB = 'run'; FAKE_ERR = 'VBoxManage: error: Error starting guest session (current status is: starting)'; FAKE_RC = '1' }
     $env:VM_AGENT_BRIDGE_STATUS_TIMEOUT = '2'
-    Invoke-Case 'vbox status: 13 when the guest does not answer within the limit' 13 2 $w @('status') @{ FAKE_STATE = 'running'; FAKE_HANG = '1' }
-    Test-Logged 'vbox status: the guest session of the ended VBoxManage is closed, without a login' '(?m)^closesession guestcontrol \S+ closesession --session-name "?\[\d+\] VBoxManage\*"?\s*$'
+    Invoke-Case 'vbox status: 13 when the guest does not answer within the limit' 13 1 $w @('status') @{ FAKE_STATE = 'running'; FAKE_HANG = '1' }
     $env:VM_AGENT_BRIDGE_STATUS_TIMEOUT = $null
     $full = @{ FAKE_STATE = 'running'; FAKE_ERR = 'VBoxManage: error: Maximum number of concurrent guest sessions (32) reached'; FAKE_RC = '1' }
     Invoke-Case 'vbox status: 1, not 13, when all guest sessions are in use' 1 1 $w @('status') $full

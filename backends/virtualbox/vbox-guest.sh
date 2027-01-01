@@ -42,25 +42,12 @@ bound=()
 vbox_guest() {  # vbox_guest <sub> [args...]
   local sub="$1"; shift
   vab_require_auth || return 1
-  if [ ${#bound[@]} = 0 ]; then
-    "$vbox" guestcontrol "$VAB_VM" "$sub" --username "$VAB_AUTH_USER" --passwordfile stdin "$@" < <(printf '%s' "$VAB_AUTH_PW")
-    return
-  fi
-  # An ended VBoxManage can leave its guest session open, and a VM takes only 32 of them: after some
-  # status calls during a slow start every guest call failed (seen on 7.2.24). Each session name
-  # starts with the process id, which "sh" writes down before it becomes VBoxManage. Closing needs no
-  # login; whatever it returns does not matter.
-  local rc=0 pidfile pid
-  pidfile="$(mktemp)"
-  # shellcheck disable=SC2016
-  "${bound[@]}" sh -c 'echo $$ > "$0"; exec "$@"' "$pidfile" \
-    "$vbox" guestcontrol "$VAB_VM" "$sub" --username "$VAB_AUTH_USER" --passwordfile stdin "$@" < <(printf '%s' "$VAB_AUTH_PW") || rc=$?
-  pid="$(cat "$pidfile")"; rm -f "$pidfile"
-  if vab_timed_out "$rc" && [ -n "$pid" ]; then
-    "${bound[@]:0:4}" 10 "$vbox" guestcontrol "$VAB_VM" closesession --session-name "[$pid] VBoxManage*" </dev/null >/dev/null 2>&1 || true
-  fi
-  return "$rc"
+  ${bound[@]+"${bound[@]}"} "$vbox" guestcontrol "$VAB_VM" "$sub" --username "$VAB_AUTH_USER" --passwordfile stdin "$@" < <(printf '%s' "$VAB_AUTH_PW")
 }
+# An ended VBoxManage leaves its guest session open, and a VM takes only 31 of them (seen on 7.2.24).
+# Do not close it with "closesession": now and then that takes the control of
+# the VM away (docs/known-issues.md, section 11).
+session_note='Each try that ends this way can leave one of the 31 guest sessions of the VM in use, so leave time between tries'
 # VirtualBox's texts for a login that the guest refused (GuestSessionImpl.cpp; the first one seen on
 # 7.2.24).
 login_refused='not able to logon|used to logon|VERR_AUTHENTICATION|VERR_ACCOUNT|VERR_PASSWORD'
@@ -207,7 +194,8 @@ case "$cmd" in
         else echo "Session   : unknown (tasklist in the guest failed: $(printf '%s' "$out" | tr '\n' ' '))"; fi
       fi
     elif vab_timed_out "$rc"; then
-      echo "Auth ($profile) : UNREACHABLE - guest did not answer within $limit s (VM_AGENT_BRIDGE_STATUS_TIMEOUT)"; exit 13
+      echo "Auth ($profile) : UNREACHABLE - guest did not answer within $limit s (VM_AGENT_BRIDGE_STATUS_TIMEOUT)"
+      echo "$session_note"; exit 13
     elif grep -Eqi "$not_ready" <<<"$out"; then
       echo "Auth ($profile) : UNREACHABLE - $out"; exit 13
     # No text at all: seen once while Windows was starting.

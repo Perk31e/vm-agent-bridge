@@ -415,16 +415,16 @@ text says 32, but the numbers used are 1 to 31), and they survive a restart of t
 guest used up all of them, one per call. From then on `status`, `push`, `run` and `job` ended with
 `1` within a second.
 
-The wrappers now close the session of a call that they ended at the time limit. Sessions of a call
-that something else killed (a task manager, the time limit of an agent's shell tool) still stay.
+So leave time between tries of `status` while a guest starts (30 s or more), or raise
+`VM_AGENT_BRIDGE_STATUS_TIMEOUT`. The wrappers say so when they end a try. Other
+killed calls (a task manager, the time limit of an agent's shell tool) leave a session too.
 
 To free them, shut the guest down and start the VM again. A restart of the guest is not enough. To
 look at them: `VBoxManage guestcontrol <vm> list sessions`. The number in a name is the process id
 of the `VBoxManage` that made the session.
 
-`closesession --all` and `closesession --session-name "[<pid>] VBoxManage*"` also free them, and end
-the programs that still run in them, but save your work in the guest first. Twice on 7.2.24 such a
-call left the VM without control: `showvminfo`, `list sessions` and `poweroff` did not answer any
-more (for more than 20 minutes in one case) while the guest itself went on, and only ending the
-process of the VM helped. Most of the time it works. Closing a session from before a restart of the
-guest can take 45 s and report `VERR_TIMEOUT`, and it is gone all the same; `--all` stops there.
+`VBoxManage guestcontrol <vm> closesession` frees them too, and the wrappers do not use it on purpose.
+Most of the time it works. But twice on 7.2.24 such a call left the VM without control: `showvminfo`,
+`list sessions` and `poweroff` did not answer any more (for more than 20 minutes in one case) while
+the guest itself went on, and only ending the process of the VM helped. Use it only on a guest
+without unsaved work.

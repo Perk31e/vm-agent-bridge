@@ -67,7 +67,7 @@ function ConvertTo-VabNativeArgument([string]$Arg) {
 function Invoke-VabTimed([string]$Exe, [string[]]$Arguments, [int]$TimeoutSec) {
     # Runs a program for at most $TimeoutSec seconds (0 = no limit). Hypervisor calls into a guest can block for
     # minutes when the guest cannot answer (WinRE, BSOD, guest halted in a kernel debugger).
-    # Returns Code (124 when it was ended), TimedOut, Lines and Id (the process id).
+    # Returns Code (124 when it was ended), TimedOut and Lines.
     # Also the way to pass an argument that may hold a double quote, such as a password: Windows
     # PowerShell 5.1 does not escape it in "& program", and PowerShell 7.3 handles quotes differently.
     $psi = New-Object System.Diagnostics.ProcessStartInfo
@@ -104,12 +104,12 @@ function Invoke-VabTimed([string]$Exe, [string[]]$Arguments, [int]$TimeoutSec) {
                 if ($null -eq $ended) { $ended = $clock.ElapsedMilliseconds }
                 elseif ($clock.ElapsedMilliseconds - $ended -gt 2000) { break }
             } elseif ($TimeoutSec -gt 0 -and $clock.ElapsedMilliseconds -gt $TimeoutSec * 1000) {
-                try { $p.Kill(); [void]$p.WaitForExit(2000) } catch { }
-                return [pscustomobject]@{ Code = 124; TimedOut = $true; Lines = @("no answer within ${TimeoutSec}s"); Id = $p.Id }
+                try { $p.Kill() } catch { }
+                return [pscustomobject]@{ Code = 124; TimedOut = $true; Lines = @("no answer within ${TimeoutSec}s") }
             }
         }
         $lines = @(($streams[0].Text.ToString() + $streams[1].Text.ToString()) -split "`r?`n" | Where-Object { $_ -ne '' })
-        return [pscustomobject]@{ Code = $p.ExitCode; TimedOut = $false; Lines = $lines; Id = $p.Id }
+        return [pscustomobject]@{ Code = $p.ExitCode; TimedOut = $false; Lines = $lines }
     } finally {
         $p.Dispose()
     }
