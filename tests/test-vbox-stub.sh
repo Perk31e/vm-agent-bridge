@@ -140,7 +140,7 @@ e='Maximum number of concurrent guest sessions (32) reached'
 printf 'exit 0\n' > "$T/m.sh"
 for v in status "push $T/m.sh $T/m2.sh" "run $T/m.sh"; do
   # shellcheck disable=SC2086
-  STUB_ERR="$e" call "$w" $v; check "${v%% *}: 1 and a hint when all guest sessions are in use" '[ $rc = 1 ] && grep -q "closesession --all" <<<"$out"'
+  STUB_ERR="$e" call "$w" $v; check "${v%% *}: 1 and a hint when all guest sessions are in use" '[ $rc = 1 ] && grep -q "shut the guest down and start the VM again" <<<"$out"'
 done
 for l in abc 0 -5 1.5; do
   VM_AGENT_BRIDGE_STATUS_TIMEOUT="$l" call "$w" status

@@ -72,7 +72,7 @@ not_ready='execution service is not (ready|available)|Guest Additions are not in
 # so this is not 13. Not closed here: one of them may still run a program.
 full_hint() {
   if grep -q 'Maximum number of concurrent guest sessions' <<<"$1"; then
-    echo "vm-agent-bridge: all guest sessions of this VM are in use. To close them, which ends the programs they still run: VBoxManage guestcontrol \"$VAB_VM\" closesession --all (again while it reports an error)" >&2
+    echo "vm-agent-bridge: all guest sessions of this VM are in use. To free them, shut the guest down and start the VM again (a restart is not enough); see docs/known-issues.md, section 11" >&2
   fi
 }
 # make_guest_dir <dir>: the first login of push and job. Its failure is ignored (the directory may

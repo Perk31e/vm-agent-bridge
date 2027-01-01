@@ -409,21 +409,22 @@ restart of the host; restart the host before the first VM is started.
 Looks like a guest that hangs after a restart: `status` never gives `0` again, although the desktop
 is up. Seen on 7.2.24 with a Windows 11 guest that started slowly.
 
-VirtualBox keeps a guest session for each `VBoxManage guestcontrol` call. A VM takes 32 of them (the
-error comes with 31 in the list: it uses the numbers 1 to 31), and they survive a restart of the guest. When `VBoxManage` is killed, its session stays.
-`status` kills it at the time limit, so polling a slow guest used up all of them, one per call. From
-then on `status`, `push`, `run` and `job` ended with `1` within a second.
+VirtualBox keeps a guest session for each `VBoxManage guestcontrol` call. A VM takes 31 of them (the
+text says 32, but the numbers used are 1 to 31), and they survive a restart of the guest. When
+`VBoxManage` is killed, its session stays. `status` kills it at the time limit, so polling a slow
+guest used up all of them, one per call. From then on `status`, `push`, `run` and `job` ended with
+`1` within a second.
 
 The wrappers now close the session of a call that they ended at the time limit. Sessions of a call
-that something else killed (a task manager, the time limit of an agent's shell tool) still stay. To
-look at them and close them:
+that something else killed (a task manager, the time limit of an agent's shell tool) still stay.
 
-```
-VBoxManage guestcontrol <vm> list sessions
-VBoxManage guestcontrol <vm> closesession --session-name "[<pid>] VBoxManage*"
-VBoxManage guestcontrol <vm> closesession --all
-```
+To free them, shut the guest down and start the VM again. A restart of the guest is not enough. To
+look at them: `VBoxManage guestcontrol <vm> list sessions`. The number in a name is the process id
+of the `VBoxManage` that made the session.
 
-The number in the name is the process id of the `VBoxManage` that made the session. Closing one from
-before a restart of the guest can take 45 s and report `VERR_TIMEOUT`, and it is gone all the same.
-`--all` stops at the first such error: repeat it. It also ends programs that still run in a session.
+`closesession --all` and `closesession --session-name "[<pid>] VBoxManage*"` also free them, and end
+the programs that still run in them, but save your work in the guest first. Twice on 7.2.24 such a
+call left the VM without control: `showvminfo`, `list sessions` and `poweroff` did not answer any
+more (for more than 20 minutes in one case) while the guest itself went on, and only ending the
+process of the VM helped. Most of the time it works. Closing a session from before a restart of the
+guest can take 45 s and report `VERR_TIMEOUT`, and it is gone all the same; `--all` stops there.

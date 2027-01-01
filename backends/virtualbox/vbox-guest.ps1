@@ -92,7 +92,7 @@ function Invoke-VBoxGuest([string]$Sub, [string[]]$Arguments, [int]$TimeoutSec =
     $out = @($out | ConvertTo-VabLine)
     if ($script:rc -ne 0 -and ($out -join ' ') -match 'Maximum number of concurrent guest sessions') {
         # Waiting does not help, so this is not 13. Not closed here: one of them may still run a program.
-        $out += "All guest sessions of this VM are in use. To close them, which ends the programs they still run: VBoxManage guestcontrol `"$vm`" closesession --all (again while it reports an error)"
+        $out += "All guest sessions of this VM are in use. To free them, shut the guest down and start the VM again (a restart is not enough); see docs/known-issues.md, section 11"
     }
     return $out
 }
