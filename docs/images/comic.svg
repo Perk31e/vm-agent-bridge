@@ -1,12 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 500" role="img" aria-labelledby="t d" font-family="'Segoe UI',system-ui,-apple-system,'Helvetica Neue',Arial,sans-serif" font-weight="700" font-size="20" fill="#211c3b" stroke-linecap="round" stroke-linejoin="round">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 560" role="img" aria-labelledby="t d" font-family="'Segoe UI',system-ui,-apple-system,'Helvetica Neue',Arial,sans-serif" font-weight="700" font-size="22" fill="#211c3b" stroke-linecap="round" stroke-linejoin="round">
 <title id="t">vm-agent-bridge: a comic in three panels</title>
-<desc id="d">1: An AI agent asks the user for the VM password; the user worries that it would stay in the chat log. 2: The user types the password once into the setup script, and the OS credential store keeps it encrypted, while the agent covers its eyes. 3: The vm-agent-bridge wrapper holds the key and logs in to the VM; the agent sends commands and gets output and exit codes. The user asks: what was the password again? The agent answers: no idea, but all tests pass.</desc>
+<desc id="d">1: An AI agent asks the user for the VM password; the user worries that it would stay in the chat log. 2: The user types the password once into setup, and it goes encrypted into the OS credential store. 3: The agent happily plays a claw machine called vm-agent-bridge, with the user's VM behind the glass. Its buttons are run, push, pull and status; a ticket returns output and an exit code. Inside the machine, the wrapper holds the key and logs in. The user asks: what was the password again? The agent answers: no idea.</desc>
 <defs>
   <pattern id="dots" width="14" height="14" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><circle cx="7" cy="7" r="2.6" fill="#fff" opacity=".45"/></pattern>
-  <clipPath id="c1"><rect x="20" y="20" width="312" height="460" rx="14"/></clipPath>
-  <clipPath id="c2"><rect x="348" y="20" width="330" height="460" rx="14"/></clipPath>
-  <clipPath id="c3"><rect x="694" y="20" width="486" height="460" rx="14"/></clipPath>
-
+  <clipPath id="c1"><rect x="20" y="20" width="400" height="252" rx="14"/></clipPath>
+  <clipPath id="c2"><rect x="20" y="288" width="400" height="252" rx="14"/></clipPath>
+  <clipPath id="c3"><rect x="436" y="20" width="744" height="520" rx="14"/></clipPath>
+  <clipPath id="cw"><rect x="666" y="412" width="88" height="88" rx="10"/></clipPath>
   <!-- user: origin = middle of the face -->
   <g id="legs" stroke="#211c3b" stroke-width="4" fill="#3d4f8f">
     <path d="M-30 112h27v40h-27zM3 112h27v40H3z"/>
@@ -33,137 +33,122 @@
     <rect x="-35" y="-22" width="70" height="44" rx="19" fill="#211c3b"/>
   </g>
 
-  <!-- VM: a window with a face, origin = middle -->
-  <g id="vm" stroke="#211c3b" stroke-width="4">
-    <path d="M-14 36h28l6 18h-40z" fill="#c9cde6"/><path d="M-30 54h60"/>
-    <rect x="-47" y="-38" width="94" height="76" rx="10" fill="#fff"/>
-    <path d="M-47-14v-14q0-10 10-10h74q10 0 10 10v14z" fill="#8a78ff"/>
-  </g>
   <g id="key" stroke="#211c3b" stroke-width="3.5" fill="#ffd23f">
     <path d="M9-4h34v17h-8v-8h-6v6h-8v-6H9z"/><circle r="13"/><circle r="4.5" fill="#fff"/>
   </g>
 </defs>
-
-<rect width="1200" height="500" rx="20" fill="#211c3b"/>
+<rect width="1200" height="560" rx="20" fill="#211c3b"/>
 
 <!-- PANEL 1 -->
 <g clip-path="url(#c1)">
-  <rect x="20" y="20" width="312" height="460" fill="#ffc95c"/>
-  <rect x="20" y="20" width="312" height="300" fill="url(#dots)"/>
-  <path d="M20 428h312v60H20z" fill="#f09a3e" stroke="#211c3b" stroke-width="4"/>
+  <rect x="20" y="20" width="400" height="252" fill="#ffc95c"/><rect x="20" y="20" width="400" height="252" fill="url(#dots)"/>
+  <use href="#user" x="104" y="196"/>
+  <circle cx="94" cy="205" r="4.5"/><circle cx="124" cy="205" r="4.5"/>
+  <path d="M78 183l16-5M116 178l16 5M94 227q5-6 10 0t10 0" fill="none" stroke="#211c3b" stroke-width="4"/>
+  <path d="M160 172q9 13 0 18-9-5 0-18z" fill="#6fd0ff" stroke="#211c3b" stroke-width="3"/>
+  <use href="#robot" x="330" y="194"/>
+  <g fill="none" stroke="#7dffdc" stroke-width="5"><path d="M307 193q7-10 14 0M338 193q7-10 14 0M322 203q7 7 14 0"/></g>
+  <g fill="none"><path d="M302 250q-36 6-54-20" stroke="#211c3b" stroke-width="18"/><path d="M302 250q-36 6-54-20" stroke="#4db5ff" stroke-width="10"/></g><g fill="none"><path d="M234 227q12 9 26-4" stroke="#211c3b" stroke-width="13"/><path d="M234 227q12 9 26-4" stroke="#fff" stroke-width="6"/></g>
 
-  <use href="#vm" x="176" y="404"/>
-  <text x="176" y="385" font-size="19" text-anchor="middle" fill="#fff">VM</text>
-  <g fill="none" stroke="#211c3b" stroke-width="4"><path d="M154 401l9 9m0-9l-9 9M189 401l9 9m0-9l-9 9M166 428q10-9 20 0"/></g>
-
-  <use href="#legs" x="84" y="294"/><use href="#user" x="84" y="294"/>
-  <circle cx="74" cy="303" r="4.5"/><circle cx="104" cy="303" r="4.5"/>
-  <path d="M58 281l16-5M96 276l16 5" stroke="#211c3b" stroke-width="4"/>
-  <path d="M74 325q5-6 10 0t10 0" fill="none" stroke="#211c3b" stroke-width="4"/>
-  <path d="M138 268q9 13 0 18-9-5 0-18z" fill="#6fd0ff" stroke="#211c3b" stroke-width="3"/>
-  <!-- note hugged to the chest -->
-  <g transform="rotate(-7 84 372)"><rect x="52" y="350" width="64" height="44" rx="3" fill="#fff3a0" stroke="#211c3b" stroke-width="4"/><g><circle cx="66" cy="366" r="4"/><circle cx="78" cy="366" r="4"/><circle cx="90" cy="366" r="4"/><circle cx="102" cy="366" r="4"/></g></g>
-  <g fill="none"><path d="M50 362q-16 30 18 28M118 362q16 30-18 28" stroke="#211c3b" stroke-width="20"/><path d="M50 362q-16 30 18 28M118 362q16 30-18 28" stroke="#ff6b4a" stroke-width="12"/></g>
-  <circle cx="70" cy="390" r="9" fill="#ffd2b0" stroke="#211c3b" stroke-width="3.5"/><circle cx="98" cy="390" r="9" fill="#ffd2b0" stroke="#211c3b" stroke-width="3.5"/>
-
-  <use href="#robot" x="268" y="326"/>
-  <g fill="none" stroke="#7dffdc" stroke-width="5"><path d="M245 325q7-10 14 0M276 325q7-10 14 0M260 335q7 7 14 0"/></g>
-  <g fill="none"><path d="M241 380q-26 4-34-28" stroke="#211c3b" stroke-width="18"/><path d="M241 380q-26 4-34-28" stroke="#4db5ff" stroke-width="10"/><path d="M296 380q16 12 12 30" stroke="#211c3b" stroke-width="18"/><path d="M296 380q16 12 12 30" stroke="#4db5ff" stroke-width="10"/></g>
-  <path d="M194 346q12 10 26-3" fill="none" stroke="#211c3b" stroke-width="13"/><path d="M194 346q12 10 26-3" fill="none" stroke="#fff" stroke-width="6"/>
-
-  <path d="M118 36h188a14 14 0 0 1 14 14v46a14 14 0 0 1-14 14h-22l-10 146-16-146H118a14 14 0 0 1-14-14V50a14 14 0 0 1 14-14z" fill="#fff" stroke="#211c3b" stroke-width="4"/>
-  <text x="212" y="67" text-anchor="middle">I can fix your VM!<tspan x="212" dy="28">Password, please?</tspan></text>
-
-  <path transform="translate(-10 -17) scale(1.13 1.1)" d="M52 200c-26-4-24-38 2-38 2-26 38-32 50-16 14-16 46-14 52 2 24-8 50 8 42 28 20 12 6 38-16 34-12 16-40 14-50 4-16 12-38 10-46-2-16 6-34 2-34-12z" fill="#fff" stroke="#211c3b" stroke-width="4"/>
-  <circle cx="62" cy="232" r="7" fill="#fff" stroke="#211c3b" stroke-width="3.5"/>
-  <text x="127" y="174" text-anchor="middle" font-size="19">It would stay in<tspan x="127" dy="24">the chat log…</tspan></text>
+  <path d="M270 34h124a14 14 0 0 1 14 14v52a14 14 0 0 1-14 14h-40l-16 22-8-22h-60a14 14 0 0 1-14-14V48a14 14 0 0 1 14-14z" fill="#fff" stroke="#211c3b" stroke-width="4"/>
+  <text x="332" y="67" text-anchor="middle">Your VM<tspan x="332" dy="28">password?</tspan></text>
+  <path transform="translate(-17 -132) scale(1.27 1.15)" d="M52 200c-26-4-24-38 2-38 2-26 38-32 50-16 14-16 46-14 52 2 24-8 50 8 42 28 20 12 6 38-16 34-12 16-40 14-50 4-16 12-38 10-46-2-16 6-34 2-34-12z" fill="#fff" stroke="#211c3b" stroke-width="3.4"/>
+  <circle cx="54" cy="130" r="7" fill="#fff" stroke="#211c3b" stroke-width="3.5"/><circle cx="62" cy="146" r="4.5" fill="#fff" stroke="#211c3b" stroke-width="3"/>
+  <text x="137" y="70" text-anchor="middle">It would stay in<tspan x="137" dy="27">the chat log…</tspan></text>
 </g>
 
 <!-- PANEL 2 -->
 <g clip-path="url(#c2)">
-  <rect x="348" y="20" width="330" height="460" fill="#b9adff"/>
-  <rect x="348" y="20" width="330" height="330" fill="url(#dots)"/>
-  <path d="M348 428h330v60H348z" fill="#7c6be0" stroke="#211c3b" stroke-width="4"/>
-
-  <!-- robot behind the safe, hands on its eyes -->
-  <use href="#robot" x="592" y="284"/>
-  <g fill="none"><path d="M552 344q-22-20 18-54M632 344q22-20-18-54" stroke="#211c3b" stroke-width="18"/><path d="M552 344q-22-20 18-54M632 344q22-20-18-54" stroke="#4db5ff" stroke-width="10"/></g>
-  <g fill="#fff" stroke="#211c3b" stroke-width="3.5"><rect x="558" y="268" width="32" height="28" rx="13"/><rect x="594" y="268" width="32" height="28" rx="13"/><path d="M569 269v9M579 269v9M605 269v9M615 269v9"/></g>
-
-  <!-- safe -->
-  <g stroke="#211c3b" stroke-width="4"><path d="M528 440h24v12h-24zM632 440h24v12h-24z" fill="#211c3b"/><rect x="512" y="338" width="158" height="104" rx="12" fill="#35c79a"/><rect x="518" y="344" width="146" height="92" rx="7" fill="#dcfff2" stroke-width="3"/></g>
-  <text x="590" y="371" text-anchor="middle" font-size="19">OS credential<tspan x="590" dy="23">store</tspan></text>
-  <text x="590" y="421" text-anchor="middle" font-size="19" fill="#0b7355">encrypted</text>
-
-  <!-- user at the laptop -->
-  <use href="#user" x="424" y="304"/>
-  <circle cx="411" cy="314" r="4.5"/><circle cx="441" cy="314" r="4.5"/>
-  <path d="M400 289h14M434 289h14M414 333q10 9 20 0" fill="none" stroke="#211c3b" stroke-width="4"/>
-  <g stroke="#211c3b" stroke-width="4"><path d="M378 378h92l6 58H372z" fill="#eef0ff"/><path d="M362 436h124v9q0 6-8 6H370q-8 0-8-6z" fill="#c9cde6"/></g>
-  <circle cx="424" cy="407" r="7"/>
-  <path d="M480 406h20m-9-10l10 10-10 10" fill="none" stroke="#fff3a0" stroke-width="6"/>
-
-  <!-- what the laptop shows -->
-  <path d="M376 92h234a12 12 0 0 1 12 12v88a12 12 0 0 1-12 12H452l-16 34-10-34h-50a12 12 0 0 1-12-12v-88a12 12 0 0 1 12-12z" fill="#211c3b" stroke="#fff" stroke-width="4"/>
-  <circle cx="384" cy="110" r="5" fill="#ff6b4a"/><circle cx="400" cy="110" r="5" fill="#ffd23f"/><circle cx="416" cy="110" r="5" fill="#35c79a"/>
-  <g font-family="ui-monospace,Consolas,Menlo,'DejaVu Sans Mono',monospace" font-size="19" fill="#fff"><text x="382" y="145" fill="#7dffdc">&gt; setup</text><text x="382" y="177">password:</text></g>
-  <g fill="#ffd23f"><circle cx="504" cy="171" r="5"/><circle cx="519" cy="171" r="5"/><circle cx="534" cy="171" r="5"/><circle cx="549" cy="171" r="5"/><circle cx="564" cy="171" r="5"/><circle cx="579" cy="171" r="5"/></g>
-
-  <rect x="362" y="34" width="302" height="42" rx="6" fill="#fff3a0" stroke="#211c3b" stroke-width="4"/>
-  <text x="513" y="62" text-anchor="middle">You type it once, into setup.</text>
+  <rect x="20" y="288" width="400" height="252" fill="#b9adff"/><rect x="20" y="288" width="400" height="252" fill="url(#dots)"/>
+  <path d="M20 508h400v40H20z" fill="#7c6be0" stroke="#211c3b" stroke-width="4"/>
+  <use href="#user" x="94" y="408"/>
+  <circle cx="82" cy="418" r="4.5"/><circle cx="112" cy="418" r="4.5"/>
+  <path d="M70 393h14M104 393h14M84 436q10 9 20 0" fill="none" stroke="#211c3b" stroke-width="4"/>
+  <g stroke="#211c3b" stroke-width="4"><path d="M50 466h88l6 54H44z" fill="#eef0ff"/><path d="M34 520h120v6q0 6-8 6H42q-8 0-8-6z" fill="#c9cde6"/></g><circle cx="94" cy="493" r="7"/>
+  <path d="M164 478h42m-11-11l11 11-11 11" fill="none" stroke="#211c3b" stroke-width="14"/><path d="M164 478h42m-11-11l11 11-11 11" fill="none" stroke="#fff3a0" stroke-width="6"/>
+  <g stroke="#211c3b" stroke-width="4"><path d="M242 522h24v10h-24zM372 522h24v10h-24z" fill="#211c3b"/><rect x="222" y="418" width="186" height="106" rx="12" fill="#35c79a"/><rect x="228" y="424" width="174" height="94" rx="7" fill="#dcfff2" stroke-width="3"/></g>
+  <text x="315" y="450" text-anchor="middle">OS credential<tspan x="315" dy="26">store</tspan></text>
+  <text x="315" y="506" text-anchor="middle" fill="#0b7355">encrypted</text>
+  <path d="M168 352h228a12 12 0 0 1 12 12v28a12 12 0 0 1-12 12H168l-20 8 8-20v-28a12 12 0 0 1 12-12z" fill="#211c3b" stroke="#fff" stroke-width="4"/>
+  <text x="170" y="385" fill="#fff">password:</text>
+  <g fill="#ffd23f"><circle cx="304" cy="379" r="5.5"/><circle cx="320" cy="379" r="5.5"/><circle cx="336" cy="379" r="5.5"/><circle cx="352" cy="379" r="5.5"/><circle cx="368" cy="379" r="5.5"/><circle cx="384" cy="379" r="5.5"/></g>
+  <rect x="34" y="300" width="372" height="40" rx="6" fill="#fff3a0" stroke="#211c3b" stroke-width="4"/>
+  <text x="220" y="328" text-anchor="middle">You type it once, into setup.</text>
 </g>
 
 <!-- PANEL 3 -->
 <g clip-path="url(#c3)">
-  <rect x="694" y="20" width="486" height="460" fill="#7be0bd"/>
-  <path fill="#a9f0d6" d="M937 290L694 180v-70zM937 290L740 20h80zM937 290L900 20h80zM937 290L1060 20h90zM937 290L1180 110v80zM937 290L1180 270v70zM937 290L694 270v70z"/>
-  <path d="M694 398h486v90H694z" fill="#fff" stroke="#211c3b" stroke-width="4"/>
+  <rect x="436" y="20" width="744" height="520" fill="#7be0bd"/>
+  <path fill="#a9f0d6" d="M797 260L436 90V20h20zM797 260L540 20h100zM797 260L740 20h114zM797 260L954 20h100zM797 260L1140 20h40v70zM797 260L1180 190v110zM797 260L1180 410v130h-40zM797 260L436 190v110zM797 260L436 410v130h40z"/>
+  <path d="M436 486h744v60H436z" fill="#fff" stroke="#211c3b" stroke-width="4"/>
 
-  <use href="#legs" x="748" y="240"/><use href="#user" x="748" y="240"/>
-  <circle cx="767" cy="247" r="4.5"/><circle cx="737" cy="247" r="4.5"/>
-  <path d="M722 224q8-6 16-2M756 218q9-5 17 2M740 267q10 9 20-2" fill="none" stroke="#211c3b" stroke-width="4"/>
-  <!-- coffee -->
-  <g stroke="#211c3b" stroke-width="3.5"><path d="M768 318h24v16q0 8-8 8h-8q-8 0-8-8z" fill="#fff"/><path d="M775 310q-4-6 0-12M785 310q-4-6 0-12" fill="none"/></g>
-  <g fill="none"><path d="M722 312q0 34 40 22" stroke="#211c3b" stroke-width="20"/><path d="M722 312q0 34 40 22" stroke="#ff6b4a" stroke-width="12"/></g><circle cx="766" cy="333" r="9" fill="#ffd2b0" stroke="#211c3b" stroke-width="3.5"/>
-
-  <use href="#robot" x="858" y="272"/>
-  <g fill="none" stroke="#7dffdc" stroke-width="5"><path d="M837 272q7-10 14 0M866 272q7-10 14 0M850 281q8 9 16 0"/></g>
-  <!-- shrug -->
-  <g fill="none"><path d="M832 328q-22 6-20-16M884 328q22 6 20-16" stroke="#211c3b" stroke-width="18"/><path d="M832 328q-22 6-20-16M884 328q22 6 20-16" stroke="#4db5ff" stroke-width="10"/><path d="M801 311q10 8 21-2M894 309q11 10 21 2" stroke="#211c3b" stroke-width="13"/><path d="M801 311q10 8 21-2M894 309q11 10 21 2" stroke="#fff" stroke-width="6"/></g>
-
-  <!-- the doorman = wrapper, standing on the safe -->
+  <!-- machine -->
   <g stroke="#211c3b" stroke-width="4">
-    <rect x="952" y="246" width="68" height="106" rx="22" fill="#8a4fe0"/>
-    <rect x="960" y="256" width="52" height="42" rx="14" fill="#ffe9cf"/>
-    <path d="M948 250q-4-36 38-36t38 36z" fill="#5a2bb0"/><path d="M944 250h84q0 10-12 10h-60q-12 0-12-10z" fill="#ffd23f"/><circle cx="986" cy="232" r="6" fill="#ffd23f"/>
-    <path d="M968 290q9-9 18-2 9-7 18 2-9 7-18 1-9 6-18-1z" fill="#211c3b" stroke-width="2"/>
+    <path d="M664 508h34v16h-34zM898 508h34v16h-34z" fill="#211c3b"/>
+    <rect x="650" y="80" width="296" height="432" rx="12" fill="#ff5d7d"/>
+    <rect x="664" y="104" width="268" height="218" rx="10" fill="#1f6f9c"/>
   </g>
-  <circle cx="975" cy="274" r="4.5"/><circle cx="997" cy="274" r="4.5"/>
-  <g fill="#ffd23f"><circle cx="986" cy="314" r="4"/><circle cx="986" cy="330" r="4"/></g>
-  <use href="#key" transform="translate(1034 300) rotate(-28)"/>
-  <path d="M1012 322q14 6 20-12" fill="none" stroke="#211c3b" stroke-width="17"/><path d="M1012 322q14 6 20-12" fill="none" stroke="#8a4fe0" stroke-width="9"/>
-  <g stroke="#211c3b" stroke-width="4"><rect x="892" y="352" width="186" height="46" rx="9" fill="#35c79a"/><rect x="898" y="358" width="174" height="34" rx="5" fill="#dcfff2" stroke-width="3"/></g>
-  <text x="985" y="382" text-anchor="middle" font-size="19">vm-agent-bridge</text>
+  <path d="M700 320L836 140h40L740 320zM760 320L896 140h14L774 320z" fill="#fff" opacity=".13"/>
+  <path d="M666 156h264" stroke="#c9cde6" stroke-width="7"/>
+  <g stroke="#211c3b" stroke-width="4"><g transform="translate(718 250)"><circle r="25" fill="#6fd0ff"/><path d="M-9-7l7 7-7 7M2 8h9" fill="none"/><path d="M-17-9q3-7 9-9" fill="none" stroke="#fff"/></g><g transform="translate(771 250)"><circle r="25" fill="#fff3a0"/><path d="M-8-11h10l7 7v15H-8zM-3 3h7" fill="none"/><path d="M-17-9q3-7 9-9" fill="none" stroke="#fff"/></g><g transform="translate(692 295)"><circle r="25" fill="#ffb454"/><path d="M-11-9h22v18h-22zM-11-3h22" fill="none"/><path d="M-17-9q3-7 9-9" fill="none" stroke="#fff"/></g><g transform="translate(745 295)"><circle r="25" fill="#35c79a"/><path d="M-10 1l7 7L10-8" fill="none"/><path d="M-17-9q3-7 9-9" fill="none" stroke="#fff"/></g><g transform="translate(798 295)"><circle r="25" fill="#ff8fb0"/><path d="M0-10V9M-8 2l8 8 8-8" fill="none"/><path d="M-17-9q3-7 9-9" fill="none" stroke="#fff"/></g><g transform="translate(851 295)"><circle r="25" fill="#b9adff"/><path d="M-9 9V2M0 9v-18M9 9V-3" fill="none"/><path d="M-17-9q3-7 9-9" fill="none" stroke="#fff"/></g><g transform="translate(904 295)"><circle r="25" fill="#ffd23f"/><path d="M-9-7l7 7-7 7M2 8h9" fill="none"/><path d="M-17-9q3-7 9-9" fill="none" stroke="#fff"/></g></g>
+  <!-- claw with a bug -->
+  <g stroke="#211c3b" stroke-width="4">
+    <path d="M872 160v24" stroke-width="11"/><path d="M872 160v24" stroke="#fff" stroke-width="4"/>
+    <rect x="850" y="149" width="44" height="16" rx="5" fill="#fff"/>
+    <path d="M858 216l-12-6M856 226h-13M886 216l12-6M888 226h13M866 206l-4-8M878 206l4-8" stroke-width="3.5"/>
+    <ellipse cx="872" cy="226" rx="16" ry="19" fill="#ff6b4a"/><path d="M857 218h30M872 218v26" stroke-width="3"/>
+  </g>
+  <g fill="none"><path d="M868 188l-28 20 4 30 12 8M876 188l28 20-4 30-12 8" stroke="#211c3b" stroke-width="12"/><path d="M868 188l-28 20 4 30 12 8M876 188l28 20-4 30-12 8" stroke="#fff" stroke-width="5"/></g>
+  <circle cx="872" cy="187" r="11" fill="#ffd23f" stroke="#211c3b" stroke-width="4"/>
+  <!-- title bar: the glass is the VM window -->
+  <path d="M664 140v-26q0-10 10-10h248q10 0 10 10v26z" fill="#8a78ff" stroke="#211c3b" stroke-width="4"/>
+  <g stroke="#211c3b" stroke-width="2.5"><circle cx="681" cy="122" r="5.5" fill="#ff6b4a"/><circle cx="697" cy="122" r="5.5" fill="#ffd23f"/><circle cx="713" cy="122" r="5.5" fill="#35c79a"/></g>
+  <text x="798" y="131" text-anchor="middle" font-size="25" fill="#fff">your VM</text>
+  <!-- sign -->
+  <rect x="632" y="32" width="332" height="66" rx="14" fill="#211c3b" stroke="#211c3b" stroke-width="4"/><rect x="637" y="37" width="322" height="56" rx="10" fill="none" stroke="#ffd23f" stroke-width="4"/>
+  <path d="M653 44h292M653 87h292" stroke="#fff3a0" stroke-width="4.5" stroke-dasharray="0 14.6"/>
+  <text x="798" y="75" text-anchor="middle" font-size="31" font-weight="800" fill="#fff">vm-agent-bridge</text>
 
-  <g transform="translate(5)"><use href="#vm" x="1124" y="342"/>
-  <text x="1124" y="323" font-size="19" text-anchor="middle" fill="#fff">VM</text>
-  <path d="M1102 346q6-9 12 0M1134 346q6-9 12 0M1113 358q11 12 22 0" fill="none" stroke="#211c3b" stroke-width="4"/>
-  <path d="M1124 290v-14M1098 292l-8-11M1150 292l8-11" stroke="#211c3b" stroke-width="5"/></g>
+  <!-- wrapper booth -->
+  <rect x="664" y="410" width="268" height="92" rx="12" fill="#fff3a0" stroke="#211c3b" stroke-width="4"/>
+  <g clip-path="url(#cw)"><rect x="660" y="408" width="98" height="100" fill="#8a78ff"/><g transform="translate(-277 196)" stroke="#211c3b" stroke-width="4">
+    <rect x="952" y="246" width="68" height="106" rx="22" fill="#8a4fe0"/><rect x="960" y="256" width="52" height="42" rx="14" fill="#ffe9cf"/>
+    <path d="M948 250q-4-26 38-26t38 26z" fill="#5a2bb0"/><path d="M944 250h84q0 10-12 10h-60q-12 0-12-10z" fill="#ffd23f"/><circle cx="986" cy="238" r="5" fill="#ffd23f"/>
+    <path d="M968 290q9-9 18-2 9-7 18 2-9 7-18 1-9 6-18-1z" fill="#211c3b" stroke-width="2"/><circle cx="975" cy="274" r="3" /><circle cx="997" cy="274" r="3"/></g></g>
+  <path d="M756 410v92" stroke="#211c3b" stroke-width="4"/>
+  <use href="#key" transform="translate(756 485) rotate(-6) scale(.85)"/>
+  <text x="772" y="437">The wrapper<tspan x="772" dy="26">logs in.</tspan></text>
 
-  <!-- traffic -->
-  <g font-size="19"><text x="712" y="428">run, push, pull, status</text><text x="1162" y="463" text-anchor="end">output, exit code</text></g>
-  <g fill="none" stroke-width="6"><path d="M932 422h222m-11-10l12 10-12 10" stroke="#2b7fd0"/><path d="M984 457H720m11-10l-12 10 12 10" stroke="#16966f"/></g>
+  <!-- ticket -->
+  <g transform="translate(0 16)"><g stroke="#211c3b" stroke-width="4"><path d="M946 412h10v26h-10z" fill="#211c3b"/><path d="M952 418h92v74l-9-6-9 6-10-6-9 6-9-6-9 6-10-6-9 6-9-6-9 6z" fill="#fff"/><path d="M962 453h72" stroke-width="3" stroke-dasharray="1 8"/></g>
+  <text x="998" y="443" text-anchor="middle" fill="#0b7355">output<tspan x="998" dy="33">exit 0</tspan></text></g>
 
-  <path d="M718 86h156a14 14 0 0 1 14 14v40a14 14 0 0 1-14 14h-88l-20 26-4-26h-44a14 14 0 0 1-14-14v-40a14 14 0 0 1 14-14z" fill="#fff" stroke="#211c3b" stroke-width="4"/>
-  <text x="796" y="115" text-anchor="middle" font-size="19">What was the<tspan x="796" dy="25">password again?</tspan></text>
+  <!-- control deck -->
+  <path d="M640 334h376q8 0 10 8l8 42q0 12-10 12H640q-8 0-8-8v-46q0-8 8-8z" fill="#ffd23f" stroke="#211c3b" stroke-width="4"/>
+  <rect x="648" y="346" width="56" height="34" rx="17" fill="#211c3b"/><rect x="710" y="346" width="70" height="34" rx="17" fill="#211c3b"/><rect x="786" y="346" width="60" height="34" rx="17" fill="#211c3b"/><rect x="852" y="346" width="88" height="34" rx="17" fill="#211c3b"/><g text-anchor="middle" fill="#7dffdc"><text x="676" y="371">run</text><text x="745" y="371">push</text><text x="816" y="371">pull</text><text x="896" y="371">status</text></g>
+  <ellipse cx="984" cy="366" rx="24" ry="9" fill="#211c3b"/>
+  <path d="M984 364l6-44" stroke="#211c3b" stroke-width="15"/><path d="M984 364l6-44" stroke="#fff" stroke-width="7"/>
+  <circle cx="991" cy="308" r="17" fill="#ff6b4a" stroke="#211c3b" stroke-width="4"/>
 
-  <path d="M914 86h238a16 16 0 0 1 16 16v72a16 16 0 0 1-16 16H936l-46 30 14-44q-6-6-6-14v-60a16 16 0 0 1 16-16z" fill="#fff" stroke="#211c3b" stroke-width="5"/>
-  <text x="1033" y="134" text-anchor="middle" font-size="42" font-weight="900" fill="#e0391b">No idea.</text>
-  <text x="1033" y="171" text-anchor="middle" font-size="22">But all tests pass!</text>
+  <!-- robot -->
+  <g transform="translate(1100 345) scale(1.28)"><use href="#robot"/>
+    <g fill="none" stroke="#7dffdc" stroke-width="5"><path d="M-22-1q7-10 14 0M8-1q7-10 14 0M-8 8q8 9 16 0"/></g>
+    <g fill="none"><path d="M-27 58C-52 66-68 30-74-10" stroke="#211c3b" stroke-width="18"/><path d="M-27 58C-52 66-68 30-74-10" stroke="#4db5ff" stroke-width="10"/></g><g fill="none"><path d="M-90-15q12 5 20-8" stroke="#211c3b" stroke-width="13"/><path d="M-90-15q12 5 20-8" stroke="#fff" stroke-width="6"/></g>
+    <g fill="none"><path d="M27 54q20 12 12 34" stroke="#211c3b" stroke-width="18"/><path d="M27 54q20 12 12 34" stroke="#4db5ff" stroke-width="10"/></g><g fill="none"><path d="M33 91q5 5 11 1" stroke="#211c3b" stroke-width="13"/><path d="M33 91q5 5 11 1" stroke="#fff" stroke-width="6"/></g>
+  </g>
 
-  <rect x="708" y="34" width="458" height="38" rx="6" fill="#fff3a0" stroke="#211c3b" stroke-width="4"/>
-  <text x="937" y="60" text-anchor="middle">The wrapper logs in. The agent just works.</text>
+  <!-- user -->
+  <g transform="translate(540 302) scale(1.26)"><use href="#legs"/><use href="#user"/>
+    <circle cx="19" cy="7" r="4.5"/><circle cx="-11" cy="7" r="4.5"/>
+    <path d="M-26-16q8-6 16-2M8-22q9-5 17 2M-8 27q10 9 20-2" fill="none" stroke="#211c3b" stroke-width="4"/>
+    <g stroke="#211c3b" stroke-width="3.5"><path d="M20 78h24v16q0 8-8 8h-8q-8 0-8-8z" fill="#fff"/><path d="M27 70q-4-6 0-12M37 70q-4-6 0-12" fill="none"/></g>
+    <g fill="none"><path d="M-26 72q0 34 40 22" stroke="#211c3b" stroke-width="20"/><path d="M-26 72q0 34 40 22" stroke="#ff6b4a" stroke-width="12"/></g><circle cx="18" cy="93" r="9" fill="#ffd2b0" stroke="#211c3b" stroke-width="3.5"/>
+  </g>
+
+  <path d="M462 84h150a14 14 0 0 1 14 14v86a14 14 0 0 1-14 14h-44l-16 24-6-24h-84a14 14 0 0 1-14-14V98a14 14 0 0 1 14-14z" fill="#fff" stroke="#211c3b" stroke-width="4"/>
+  <text x="537" y="116" text-anchor="middle">What was<tspan x="537" dy="28">the password</tspan><tspan x="537" dy="28">again?</tspan></text>
+  <path d="M984 116h168a16 16 0 0 1 16 16v66a16 16 0 0 1-16 16h-48l-32 46-2-46h-86a16 16 0 0 1-16-16v-66a16 16 0 0 1 16-16z" fill="#fff" stroke="#211c3b" stroke-width="5"/>
+  <text x="1068" y="180" text-anchor="middle" font-size="40" font-weight="900" fill="#d93416">No idea.</text>
 </g>
-
-<g fill="none" stroke="#fff" stroke-width="3"><rect x="20" y="20" width="312" height="460" rx="14"/><rect x="348" y="20" width="330" height="460" rx="14"/><rect x="694" y="20" width="486" height="460" rx="14"/></g>
+<g fill="none" stroke="#fff" stroke-width="3"><rect x="20" y="20" width="400" height="252" rx="14"/><rect x="20" y="288" width="400" height="252" rx="14"/><rect x="436" y="20" width="744" height="520" rx="14"/></g>
 </svg>
