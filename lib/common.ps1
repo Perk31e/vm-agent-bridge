@@ -86,23 +86,23 @@ function Invoke-VabTimed([string]$Exe, [string[]]$Arguments, [int]$TimeoutSec) {
             @{ Reader = $_; Buffer = (New-Object char[] 4096); Text = (New-Object Text.StringBuilder); Task = $null; Open = $true }
         })
         $clock = [Diagnostics.Stopwatch]::StartNew()
-        $quiet = $null   # since $Exe has ended: time of the last output
+        $ended = $null
         while ($true) {
             $waiting = @($streams | Where-Object { $_.Open })
             foreach ($s in $waiting) { if ($null -eq $s.Task) { $s.Task = $s.Reader.ReadAsync($s.Buffer, 0, 4096) } }
-            $got = $false
             if ($waiting) { [void][Threading.Tasks.Task]::WaitAny([Threading.Tasks.Task[]]@($waiting | ForEach-Object { $_.Task }), 200) }
             else { [void]$p.WaitForExit(200) }
             foreach ($s in $waiting) {
                 if (-not $s.Task.IsCompleted) { continue }
                 $n = $s.Task.Result
-                $s.Task = $null; $got = $true
+                $s.Task = $null
                 if ($n -gt 0) { [void]$s.Text.Append($s.Buffer, 0, $n) } else { $s.Open = $false }
             }
             if ($p.HasExited) {
                 if (-not $waiting) { break }
-                if ($got -or $null -eq $quiet) { $quiet = $clock.ElapsedMilliseconds }
-                elseif ($clock.ElapsedMilliseconds - $quiet -gt 2000) { break }
+                # What $Exe wrote is in the pipe by now and read at once; the rest is not its output.
+                if ($null -eq $ended) { $ended = $clock.ElapsedMilliseconds }
+                elseif ($clock.ElapsedMilliseconds - $ended -gt 2000) { break }
             } elseif ($TimeoutSec -gt 0 -and $clock.ElapsedMilliseconds -gt $TimeoutSec * 1000) {
                 try { $p.Kill() } catch { }
                 return [pscustomobject]@{ Code = 124; TimedOut = $true; Lines = @("no answer within ${TimeoutSec}s") }
