@@ -410,7 +410,7 @@ Looks like a guest that hangs after a restart: `status` never gives `0` again, a
 is up. Seen on 7.2.24 with a Windows 11 guest that started slowly.
 
 VirtualBox keeps a guest session for each `VBoxManage guestcontrol` call. A VM takes 32 of them (the
-error came with 31 in the list), and they survive a restart of the guest. When `VBoxManage` is killed, its session stays.
+error comes with 31 in the list: it uses the numbers 1 to 31), and they survive a restart of the guest. When `VBoxManage` is killed, its session stays.
 `status` kills it at the time limit, so polling a slow guest used up all of them, one per call. From
 then on `status`, `push`, `run` and `job` ended with `1` within a second.
 
