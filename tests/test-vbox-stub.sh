@@ -44,6 +44,8 @@ case "$sub" in
     while [ $# -gt 0 ]; do case "$1" in --exe) exe="$2"; shift 2;; --wait-stdout|--wait-stderr) shift;; --) shift; break;; *) break;; esac; done
     # As 7.2.24 does: without --exe the first word is the program, with it every word is an argument.
     [ -n "$exe" ] || { exe="$1"; shift; }
+    [ "${STUB_RUN:-}" = silent ] && exit 1
+    [ "${STUB_RUN:-}" = starting ] && { echo 'VBoxManage: error: Error starting guest session (current status is: starting)' >&2; exit 1; }
     [ "${STUB_RUN:-}" = fail ] && { echo 'VBoxManage: error: stub refuses to start the program' >&2; exit 1; }
     case "$exe" in
       *whoami.exe) [ $# = 0 ] || { echo "ERROR: Invalid argument/option - '$1'." >&2; exit 33; }; echo 'pc\labuser'; exit 0 ;;
@@ -195,6 +197,12 @@ done
 STUB_SECRET=wrong call "$w" pull "$g/b" "$T/dl"; check "pull: 11 for a refused login" '[ $rc = 11 ]'
 STUB_ERR='Error starting guest session (current status is: error)' call "$w" status; check "status: 13 while the guest service comes up" '[ $rc = 13 ]'
 for e in -1073741502 VERR_DUPLICATE; do STUB_ERR="Waiting for guest process failed: $e" call "$w" status; check "status: 13 while the guest shuts down ($e)" '[ $rc = 13 ]'; done
+for v in "push $T/b $g" "pull $g/b $T/dl" "run $g/r.sh" "job $T/nl.sh"; do for e in 'Error starting guest session (current status is: starting)' 'Waiting for guest process failed: VERR_DUPLICATE'; do
+  # shellcheck disable=SC2086
+  STUB_ERR="$e" call "$w" $v; check "${v%% *}: 13 after one call, with the message ($e)" '[ $rc = 13 ] && grep -qF "$e" <<<"$out" && [ "$(wc -l < "$STUB_LOG")" -eq 1 ]'
+done; done
+STUB_RUN=starting call "$w" job "$T/nl.sh"; check "job: 13 when only the start of the script meets a guest that is not ready" '[ $rc = 13 ]'
+STUB_RUN=silent call "$w" status; check "status: 13 when VBoxManage fails without a word" '[ $rc = 13 ]'
 STUB_ERR='something else' call "$w" status; check "status: 1, not 11, for any other error" '[ $rc = 1 ]'
 STUB_MODE=off call "$w" push "$T/b" "$g"; check "push: 10 when the VM is off" '[ $rc = 10 ] && no_login'
 printf 'exit 4\n' > "$g/r.sh"; call "$w" run "$g/r.sh"; check "run: returns the exit code (4)" '[ $rc = 4 ]'

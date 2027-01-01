@@ -87,6 +87,12 @@ try {
     Invoke-Case 'vbox run: 126 for a guest code above 93' 126 1 $w @('run', 'C:\w\a.cmd') @{ FAKE_STATE = 'running'; FAKE_SUB = 'run'; FAKE_ERR = 'x'; FAKE_RC = '126' }
     Invoke-Case 'vbox status: 13 while the guest service comes up' 13 1 $w @('status') @{ FAKE_STATE = 'running'; FAKE_ERR = 'VBoxManage: error: Error starting guest session (current status is: error)'; FAKE_RC = '1' }
     Invoke-Case 'vbox status: 13 while the guest shuts down' 13 1 $w @('status') @{ FAKE_STATE = 'running'; FAKE_ERR = 'VBoxManage: error: Waiting for guest process failed: -1073741502'; FAKE_RC = '1' }
+    $starting = @{ FAKE_STATE = 'running'; FAKE_ERR = 'VBoxManage: error: Error starting guest session (current status is: starting)'; FAKE_RC = '1' }
+    foreach ($a in @('push', $job, 'C:\w'), @('pull', 'C:\w\a.cmd', $dir), @('run', 'C:\w\a.cmd'), @('job', $job)) {
+        Invoke-Case "vbox $($a[0]): 13 after one call when the guest is not ready" 13 1 $w $a $starting
+    }
+    Invoke-Case 'vbox run: 13 while the guest process service restarts' 13 1 $w @('run', 'C:\w\a.cmd') @{ FAKE_STATE = 'running'; FAKE_ERR = 'VBoxManage: error: Waiting for guest process failed: VERR_DUPLICATE'; FAKE_RC = '1' }
+    Invoke-Case "vbox job: the script's code counts, although the launcher call reported an error" 9 6 $w @('job', $job) @{ FAKE_STATE = 'running'; FAKE_SUB = 'run'; FAKE_ERR = 'VBoxManage: error: Error starting guest session (current status is: starting)'; FAKE_RC = '1' }
     Invoke-Case 'vbox status: 1, not 11, for any other error' 1 1 $w @('status') @{ FAKE_STATE = 'running'; FAKE_ERR = 'VBoxManage: error: something else'; FAKE_RC = '1' }
     Invoke-Case 'vbox pull: 11 for a refused login' 11 1 $w @('pull', 'C:\w\a.cmd', $dir) $refused
     Invoke-Case 'vbox push: a second try when the destination is a folder with a dot' 1 3 $w @('push', $job, 'C:\my.dir') @{ FAKE_STATE = 'running'; FAKE_SUB = 'copyto'; FAKE_ERR = 'VBoxManage: error: Destination already exists and is a directory'; FAKE_RC = '1' }

@@ -114,6 +114,13 @@ a parameter that does not exist, because Windows reports those before the script
   - `showvminfo` locks the VM for a moment, so calls at the same time make each other fail
     (`The object is not ready`, `already has a lock request pending`, and others). The wrapper tries
     up to six times, then gives `13`.
+  - `push`, `pull`, `run` and `job` give `13` too when the guest does not answer yet. Seen on 7.2.24:
+    `Error starting guest session (current status is: starting)` for 1 of 18 `run` calls made six at
+    a time, and `Waiting for guest process failed: VERR_DUPLICATE` while Windows was starting.
+    `status` gives `13` as well when VBoxManage ends with 1 and prints nothing, seen once in a start.
+  - A `job` runs without the registry hive of its account (seen with a standard account on Windows
+    11 that was not logged on): `HKU\<SID>` was missing, and writing to `HKCU` ended with
+    `Requested registry access is not allowed`.
   - While the VM is starting or its saved state is being restored, `status` gives `13`, not `10`.
     Early in a start 7.2.24 still says `VMState="poweroff"`, for up to 30 s, but with a
     `SessionName`; that gives `13` too. An open settings window of a VM that is off may look the

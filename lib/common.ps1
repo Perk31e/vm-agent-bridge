@@ -283,14 +283,15 @@ function Get-VabExitCodeFromLog([string]$LogText) {
     return [int]$code
 }
 
-function Complete-VabJob([string]$Leaf, [string]$GuestLog, [string]$HostLog) {
-    # Prints the log of a job and ends the script with the exit code found in it.
+function Complete-VabJob([string]$Leaf, [string]$GuestLog, [string]$HostLog, [int]$WithoutResult = 1) {
+    # Prints the log of a job and ends the script with the exit code found in it, or with
+    # $WithoutResult when there is none.
     $log = "$(Get-Content -LiteralPath $HostLog -Raw -Encoding UTF8)"   # in quotes: $null for an empty file
     Write-Host "---- $Leaf (guest log: $GuestLog, host copy: $HostLog) ----"
     Write-Host $log.TrimEnd()
     Write-Host '----'
     $code = Get-VabExitCodeFromLog $log
-    if ($null -eq $code) { Write-Warning 'No RC= line in log; the launcher did not finish normally.'; exit 1 }
+    if ($null -eq $code) { Write-Warning 'No RC= line in log; the launcher did not finish normally.'; exit $WithoutResult }
     exit $code
 }
 
