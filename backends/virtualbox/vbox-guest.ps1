@@ -108,8 +108,31 @@ function ConvertFrom-VBoxRunCode([int]$Code) {
     return $Code
 }
 
+function Get-VmInfo {
+    # showvminfo locks the VM for a moment, so calls at the same time make each other fail, with
+    # several texts and even after half of the output (seen on 7.2.24). That passes: try again,
+    # except for the two errors that do not. The pause is random, or the calls would meet again.
+    foreach ($try in 1..6) {
+        $info = Invoke-VBoxPlain @('showvminfo', $vm, '--machinereadable')
+        if ($script:rc -eq 0 -or ($info -join ' ') -match 'Could not find a registered machine|only the process started by LaunchVMProcess') { break }
+        if ($try -lt 6) { Start-Sleep -Milliseconds (Get-Random -Maximum 1900) }
+    }
+    return $info
+}
+
+function Get-VmBusyReason([string[]]$Info) {
+    # While startvm prepares the VM, showvminfo itself is refused with the first text (seen on 7.2.24).
+    if ($script:rc -eq 0) { return '' }
+    $text = $Info -join ' '
+    if ($text -match 'only the process started by LaunchVMProcess') { return 'the VM is starting' }
+    if ($text -match 'lock request pending|The object is not ready|The session is not locked|Failed to assign the machine') { return 'another VBoxManage call is using the VM' }
+    return ''
+}
+
 function Get-VmState {
-    $info = Invoke-VBoxPlain @('showvminfo', $vm, '--machinereadable')
+    $info = Get-VmInfo
+    $why = Get-VmBusyReason $info
+    if ($why) { Write-Error "VM '$vm' is not ready: $why" -ErrorAction Continue; exit 13 }
     if ($script:rc -ne 0) { Fail "showvminfo $vm" $info }
     return "$(($info | Where-Object { $_ -like 'VMState=*' }) -replace '^VMState=', '' -replace '"', '')"
 }
@@ -158,11 +181,11 @@ function Copy-ToGuest([string]$Source, [string]$GuestFile) {
 switch ($Command) {
 
     'status' {
-        $info = Invoke-VBoxPlain @('showvminfo', $vm, '--machinereadable')
-        # While startvm prepares the VM, showvminfo itself is refused with this text (seen on 7.2.24).
-        if ($script:rc -ne 0 -and ($info -join ' ') -match 'only the process started by LaunchVMProcess') {
+        $info = Get-VmInfo
+        $why = Get-VmBusyReason $info
+        if ($why) {
             Write-Host ("VM        : {0}" -f $vm)
-            Write-Host ("Auth ({0}) : UNREACHABLE - the VM is starting" -f $Profile); exit 13
+            Write-Host ("Auth ({0}) : UNREACHABLE - {1}" -f $Profile, $why); exit 13
         }
         if ($script:rc -ne 0) { Fail "showvminfo $vm" $info }
         $state = ($info | Where-Object { $_ -like 'VMState=*' }) -replace '^VMState=', '' -replace '"', ''
