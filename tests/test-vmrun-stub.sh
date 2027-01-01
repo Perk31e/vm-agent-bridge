@@ -127,7 +127,7 @@ for v in status "job $T/a.sh" "push $T/a.sh $T/gx" "pull $T/gx $T/x" "run $T/gx"
 done
 
 call "$w" job "$T/a.sh"; check "job: bash script with an array returns 7" '[ $rc = 7 ] && grep -q "^n=3$" <<<"$out"'
-printf 'readlink -f /proc/$$/exe; exit 3\n' > "$T/n.sh"
+printf 'echo plain; exit 3\n' > "$T/n.sh"
 call "$w" job "$T/n.sh"; check "job: script without a #! line returns 3" '[ $rc = 3 ]'
 STUB_MODE=off call "$w" job "$T/a.sh"; check "job: 10 when the VM is off" '[ $rc = 10 ] && no_login'
 # a.log of the run above is still in the guest folder.

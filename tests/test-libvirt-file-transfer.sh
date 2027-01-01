@@ -15,7 +15,7 @@ cat > "$work/bin/virsh" <<'STUB'
 set -euo pipefail
 state="$VAB_STUB_STATE"
 case "$1" in
-  domstate) if [ -n "${VAB_STUB_POWERED_OFF:-}" ]; then echo 'shut off'; elif [ "${LC_ALL:-}" != C ]; then echo '실행 중'; else echo running; fi; exit 0 ;;   # like a Korean host
+  domstate) if [ -n "${VAB_STUB_POWERED_OFF:-}" ]; then echo 'shut off'; elif [ "${LC_ALL:-}" != C ]; then echo 'in esecuzione'; else echo running; fi; exit 0 ;;   # a translated answer, as on a host that is not set to English
   reboot) exit 0 ;;
   qemu-agent-command) [ -z "${VAB_STUB_AGENT_DOWN:-}" ] || { echo 'error: Guest agent is not responding' >&2; exit 1; } ;;
   *) echo "stub virsh: unsupported $1" >&2; exit 1 ;;
@@ -58,14 +58,15 @@ case "$cmd" in
   guest-exec-status)
     pid="$(jq -r '.arguments.pid' <<<"$json")"
     # Only a launcher (not the mkdir before it) meets the reboot; its script writes "started".
+    drop_rc() { grep -v '^RC=' "$VAB_STUB_GUEST/reboot.log" > "$state/t" || true; cat "$state/t" > "$VAB_STUB_GUEST/reboot.log"; }
     if [ -n "${VAB_STUB_REBOOT:-}" ] && [ -e "$state/started" ]; then
       rm -f "$state/started"
       case "$VAB_STUB_REBOOT" in
         silent) : > "$state/down"; echo 'error: Guest agent is not responding' >&2; exit 1 ;;
         back)   rm -f "$VAB_STUB_GUEST"/*; echo "error: internal error: unable to execute QEMU agent command 'guest-exec-status': PID $pid does not exist" >&2; exit 1 ;;
-        killed) sed -i '/^RC=/d' "$VAB_STUB_GUEST"/reboot.log
+        killed) drop_rc
                 (sleep 2; : > "$state/down") >/dev/null 2>&1 & echo '{"return":{"exited":true,"signal":15}}'; exit 0 ;;
-        survives) sed -i '/^RC=/d' "$VAB_STUB_GUEST"/reboot.log; echo '{"return":{"exited":true,"signal":9}}'; exit 0 ;;
+        survives) drop_rc; echo '{"return":{"exited":true,"signal":9}}'; exit 0 ;;
       esac
     fi
     jq -nc --argjson rc "$(cat "$state/p$pid.rc")" --arg o "$(base64 < "$state/p$pid.out" | tr -d '\n')" \
@@ -121,7 +122,8 @@ out="$("$wrapper" job "$work/envbash.sh")" || true
 case "$out" in *"env-bash-crlf-ok"*) ;; *) fail "#!/usr/bin/env bash with a CRLF first line was not honoured: $out" ;; esac
 printf 'echo "no shebang: ${BASH_VERSION:-plain-sh}"\n' > "$work/plain.sh"
 out="$("$wrapper" job "$work/plain.sh")" || fail 'job without a #! line'
-if [ "$(readlink -f /bin/sh)" != "$(readlink -f "$(command -v bash)")" ]; then
+# On macOS /bin/sh is bash itself under another name, so nothing can be told apart there.
+if [ -z "$(/bin/sh -c 'echo "${BASH_VERSION:-}"')" ]; then
   case "$out" in *"no shebang: plain-sh"*) ;; *) fail "a script without #! should run with /bin/sh: $out" ;; esac
 fi
 echo 'PASS: job runs a script with the interpreter on its first line, and with /bin/sh without one.'
