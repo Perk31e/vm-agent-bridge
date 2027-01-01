@@ -137,8 +137,12 @@ guest_stream() {
 }
 # Sets the array "ra" (no mapfile: macOS ships bash 3.2).
 run_args() {
-  if [ "$VAB_GUEST_OS" = "windows" ]; then ra=(-- 'C:\Windows\System32\cmd.exe' /c "$1")
-  else ra=(-- /bin/sh "$1"); fi
+  if [ "$VAB_GUEST_OS" != "windows" ]; then ra=(-- /bin/sh "$1"); return; fi
+  # cmd.exe does not run a .ps1: it asks Windows to open it, and the call never ends.
+  case "$1" in
+    *.[Pp][Ss]1) ra=(-- 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe' -NoProfile -ExecutionPolicy Bypass -File "$1") ;;
+    *) ra=(-- 'C:\Windows\System32\cmd.exe' /c "$1") ;;
+  esac
 }
 
 case "$cmd" in

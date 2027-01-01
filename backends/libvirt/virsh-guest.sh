@@ -110,7 +110,14 @@ guest_read_file() {  # guest_read_file <guestPath> <hostPath>
 # agent_goes_away: 0 when the agent stops answering within about 5 s.
 agent_goes_away() { local n; for n in 1 2 3 4 5; do agent_answers || return 0; sleep 1; done; return 1; }
 # Sets the array "ia" (no mapfile, to stay within bash 3.2 like the other wrappers).
-interp() { if [ "$VAB_GUEST_OS" = "windows" ]; then ia=('C:\Windows\System32\cmd.exe' /c "$1"); else ia=(/bin/sh "$1"); fi; }
+# cmd.exe does not run a .ps1: it asks Windows to open it.
+interp() {
+  if [ "$VAB_GUEST_OS" != "windows" ]; then ia=(/bin/sh "$1"); return; fi
+  case "$1" in
+    *.[Pp][Ss]1) ia=('C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe' -NoProfile -ExecutionPolicy Bypass -File "$1") ;;
+    *) ia=('C:\Windows\System32\cmd.exe' /c "$1") ;;
+  esac
+}
 
 case "$cmd" in
   status)

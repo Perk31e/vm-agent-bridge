@@ -99,7 +99,7 @@ Windows 호스트의 VirtualBox 7.2와 버려도 되는 Windows 11 게스트에�
 | `status [-Profile p]` | VM이 켜져 있는지, 게스트 에이전트가 동작하는지, 자격 증명이 인증되는지. Windows 게스트(VMware, VirtualBox, Hyper-V)에서는 `Session` 줄로 데스크톱에 로그인한 사람이 있는지도 알려 줍니다. |
 | `push <host> <guest>` | 파일을 게스트로 복사 |
 | `pull <guest> <host>` | 파일을 게스트에서 가져오기 |
-| `run <guest-script> [-NoWait]` | 이미 게스트 안에 있는 스크립트 실행 |
+| `run <guest-script> [-NoWait]` | 이미 게스트 안에 있는 스크립트 실행 (Windows에서는 `.cmd`, `.bat`, `.ps1`) |
 | `reboot` | 게스트 정상 재시작 |
 | `job <host-script>` | push + 런처 생성 + run + 로그 pull을 한 번에 |
 | `raw <args...>` | 자격 증명을 주입해 하이퍼바이저 CLI로 그대로 전달 |
