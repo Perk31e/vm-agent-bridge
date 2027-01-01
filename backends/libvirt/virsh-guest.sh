@@ -27,7 +27,9 @@ command -v virsh >/dev/null 2>&1 || vab_die "virsh not found"
 # virsh translates its output: on a host set to Korean "domstate" does not print "running", and
 # a running guest was taken for one that is off (10).
 virsh() { LC_ALL=C command virsh "$@"; }
-qga() { virsh qemu-agent-command "$VAB_VM" "$1" --timeout 30; }
+# jq -a writes every other character as \uXXXX: libvirt 12.0.0 refuses raw UTF-8 here ("failed to
+# parse JSON: invalid utf-8 string"), so a file name like with an umlaut or in Korean failed.
+qga() { local j; j="$(printf '%s' "$1" | jq -ac .)" || return 1; virsh qemu-agent-command "$VAB_VM" "$j" --timeout 30; }
 
 # Verbs that need the guest stop here with 10 when the domain is not running, like "status".
 require_running() {
@@ -37,7 +39,8 @@ require_running() {
 }
 
 # guest-exec with wait; prints stdout/stderr (base64-decoded) and returns the exit code.
-# Returns 13 when the agent cannot be reached, before or during the wait. Every agent call is
+# Returns 13 when the agent cannot be reached, before or during the wait, and 1 when it answers
+# but refuses to start the program. Every agent call is
 # checked: this function is also called as "guest_exec ... || true", where "set -e" is off, and
 # an unchecked failure there used to leave an empty pid and a wait loop that never ended.
 guest_exec() {  # guest_exec <path> [args...]
@@ -45,7 +48,7 @@ guest_exec() {  # guest_exec <path> [args...]
   local argjson reply pid st
   argjson="$(printf '%s\n' "$@" | jq -R . | jq -s .)"
   reply="$(qga "$(jq -nc --arg p "$path" --argjson a "$argjson" '{execute:"guest-exec",arguments:{path:$p,arg:$a,"capture-output":true}}')" 2>&1)" \
-    || { echo "vm-agent-bridge: guest agent did not accept guest-exec: $reply" >&2; return 13; }
+    || { echo "vm-agent-bridge: guest agent did not accept guest-exec: $reply" >&2; agent_answers || return 13; return 1; }
   pid="$(printf '%s' "$reply" | jq -r '.return.pid // empty' 2>/dev/null || true)"
   case "$pid" in ''|*[!0-9]*) echo "vm-agent-bridge: guest-exec returned no pid: $reply" >&2; return 13 ;; esac
   [ "$no_wait" = 1 ] && { echo "started pid $pid"; return 0; }
