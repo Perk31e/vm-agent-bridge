@@ -155,8 +155,8 @@ and will probably need small fixes on first contact. Please send them.
   - A `job` may run longer than the 30 s agent timeout (a 40 s script was tried): the timeout
     applies to each agent call, not to the script.
   - `run` keeps stdout and stderr apart. UTF-8 output comes back byte for byte.
-  - The wrapper calls `virsh` with `LC_ALL=C`. `virsh` translates its output, and on a Korean
-    host a running guest (`실행 중`) was taken for one that is off.
+  - The wrapper calls `virsh` with `LC_ALL=C`. `virsh` translates its output, and on a host
+    set to Korean a running guest was taken for one that is off.
   - A script file name with a space works with `job` here (the VMware wrapper refuses it).
   - Everything runs as root in the guest. There is no less-privileged profile on this backend.
 

@@ -1,0 +1,62 @@
+# Runs the self-tests with fake hypervisor tools. No VM and no real credential is used, so a green
+# run says nothing about how a real vmrun, VBoxManage or virsh answers.
+name: tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  shell:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      # "timeout" and "setsid" are used by the tests, not needed by the wrappers. Only these two are
+      # added: the rest of coreutils would hide differences between the macOS and the GNU tools.
+      # bash must be the 3.2 that macOS ships, not one from Homebrew.
+      - name: Prepare macOS
+        if: runner.os == 'macOS'
+        run: |
+          brew install coreutils util-linux
+          mkdir "$RUNNER_TEMP/bin"
+          ln -s "$(command -v gtimeout)" "$RUNNER_TEMP/bin/timeout"
+          ln -s "$(brew --prefix util-linux)/bin/setsid" "$RUNNER_TEMP/bin/setsid"
+          ln -s /bin/bash "$RUNNER_TEMP/bin/bash"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Run the shell tests
+        env:
+          VAB_TEST_KEYCHAIN: ${{ runner.os == 'macOS' && '1' || '' }}
+        run: |
+          bash --version | head -n 1; jq --version
+          failed=""
+          for t in tests/test-*.sh; do
+            echo "::group::$t"
+            bash "$t" || failed="$failed $t"
+            echo "::endgroup::"
+          done
+          [ -z "$failed" ] || { echo "failed:$failed"; exit 1; }
+
+  powershell:
+    strategy:
+      fail-fast: false
+      matrix:
+        # powershell is Windows PowerShell 5.1, pwsh is PowerShell 7.
+        shell: [powershell, pwsh]
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - name: Run the PowerShell tests
+        shell: cmd
+        run: ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File tests\Invoke-AllTests.ps1

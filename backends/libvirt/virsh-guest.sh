@@ -24,7 +24,7 @@ done
 vab_load_config
 command -v virsh >/dev/null 2>&1 || vab_die "virsh not found"
 
-# virsh translates its output: on a Korean host "domstate" prints "실행 중" and not "running", and
+# virsh translates its output: on a host set to Korean "domstate" does not print "running", and
 # a running guest was taken for one that is off (10).
 virsh() { LC_ALL=C command virsh "$@"; }
 qga() { virsh qemu-agent-command "$VAB_VM" "$1" --timeout 30; }
