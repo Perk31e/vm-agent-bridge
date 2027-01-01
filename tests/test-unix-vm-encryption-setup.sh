@@ -31,7 +31,8 @@ chmod +x "$T"/bin/*
 export PATH="$T/bin:$PATH" VMRUN="$T/bin/vmrun" STUB_LOG="$T/log" STUB_DIR="$T"
 export VM_AGENT_BRIDGE_CONFIG="$T/config.json"
 fail() { echo "FAIL: $*" >&2; [ -z "${out:-}" ] || printf '%s\n' "$out" | sed 's/^/      /' >&2; exit 1; }
-base() { jq -n --arg b "$1" '{backend:$b,vm:"/vms/enc.vmx",guestOS:"linux",guestWorkDir:"/srv/w",credDir:"/x",
+: > "$T/enc.vmx"
+base() { jq -n --arg b "$1" --arg vm "${2:-$T/enc.vmx}" '{backend:$b,vm:$vm,guestOS:"linux",guestWorkDir:"/srv/w",credDir:"/x",
   profiles:{user:{username:"labuser",store:"secret-tool",ref:"user"}}}' > "$VM_AGENT_BRIDGE_CONFIG"; }
 run() { : > "$STUB_LOG"; rc=0; out="$("$s" "$@" 2>&1)" || rc=$?; }
 
@@ -63,6 +64,9 @@ run <<<'wrong'
 [ "$rc" != 0 ] && [ "$(cat "$T/stored")" = ' image pw ' ] || fail "a rejected password replaced the stored one"
 echo "PASS: a rejected password does not replace a stored one."
 
+base vmware "$T/missing.vmx"; run <<<' image pw '
+[ "$rc" = 1 ] && [ ! -s "$STUB_LOG" ] && grep -q 'does not exist' <<<"$out" || fail "a missing VM file: exit $rc, or vmrun was called"
+echo "PASS: a missing VM file stops before the password is asked."
 base virtualbox; run <<<' image pw '
 [ "$rc" = 1 ] && [ ! -s "$STUB_LOG" ] || fail "a non-VMware config was accepted (exit $rc)"
 rm -f "$VM_AGENT_BRIDGE_CONFIG"; run <<<' image pw '
