@@ -21,6 +21,13 @@ printf 'bob\none\ntwo\n' | setup --backend vmware && fail "different passwords w
 [ ! -e "$T/stored" ] || fail "a mistyped password was stored"
 echo "PASS: the password is stored exactly as typed, and not when the two entries differ."
 
+user() { jq -r .profiles.user.username "$T/config.json"; }
+printf '\npw\npw\n' | setup --backend vmware; [ "$(user)" = bob ] || fail "the stored user name was not offered: $(user)"
+printf '\npw\npw\n' | setup --backend vmware --user-name eve; [ "$(user)" = eve ] || fail "--user-name was ignored: $(user)"
+printf 'amy\npw\npw\n' | setup --backend vmware --user-name eve; [ "$(user)" = amy ] || fail "a typed name did not win: $(user)"
+printf '\npw\npw\n' | setup --backend vmware --vm other && fail "the name of another VM was offered"
+echo "PASS: the user name is offered again for the same VM, and a typed name wins."
+
 wd() { jq -r .guestWorkDir "$T/config.json"; }
 setup --backend libvirt --guest-work-dir /srv/w; setup --backend libvirt; [ "$(wd)" = /srv/w ] || fail "a configured work folder was lost: $(wd)"
 setup --backend libvirt --guest-os windows; [ "$(wd)" = 'C:\Users\Public\vm-agent-bridge' ] || fail "a Windows guest got the work folder $(wd)"
