@@ -67,7 +67,7 @@ function Get-CredDirProblems([string]$Dir) {
     foreach ($root in @($env:TEMP, $env:TMP, 'C:\Windows\Temp')) {
         if (Test-UnderPath $Dir $root) { $problems += 'is inside a TEMP folder' }
     }
-    if (Test-UnderPath $Dir (Get-Location).Path -and -not (Test-UnderPath $Dir $env:LOCALAPPDATA)) {
+    if ((Test-UnderPath $Dir (Get-Location).Path) -and -not (Test-UnderPath $Dir $env:LOCALAPPDATA)) {
         $problems += 'is inside the current working directory; pick a dedicated location outside your project'
     }
 
