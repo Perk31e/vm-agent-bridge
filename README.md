@@ -21,6 +21,10 @@ vm-agent-bridge is a small, boring pattern that fixes that:
    patterns that actually work (spoiler: hypervisor CLIs mangle inline
    arguments, so you copy a script in and run *that*).
 
+![You type the guest password once into the setup script. The OS credential store keeps it. The AI agent calls the wrapper, and only the wrapper reads the password.](docs/images/how-it-works.svg)
+
+*The agent sends commands and gets output and an exit code back. libvirt is simpler still: it needs no guest password.*
+
 It came out of a real debugging session: an agent could not get a Windows
 kernel debugger (KDNET) to connect to a VMware guest, and fixing it needed
 dozens of commands *inside* the guest. See
