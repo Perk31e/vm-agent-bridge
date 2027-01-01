@@ -117,6 +117,9 @@ function Fail([string]$What, [string[]]$Output) {
     $code = 1
     if ($script:rc) { $code = $script:rc }
     if ($text -match $loginRefused) { $code = 11 }
+    # Same as "status" and "job": the guest agent does not answer, so wait and ask again. vmrun has
+    # two texts for it ("... in the virtual machine" and "... in the guest").
+    elseif ($text -match 'Tools are not running') { $code = 13 }
     exit $code
 }
 
