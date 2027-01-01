@@ -5,7 +5,7 @@ $ErrorActionPreference = 'Stop'
 $isWin = $env:OS -eq 'Windows_NT'
 $dir = Join-Path ([IO.Path]::GetTempPath()) ('vab-exit-' + [Guid]::NewGuid().ToString('N'))
 $ps = (Get-Process -Id $PID).Path
-$vars = 'VM_AGENT_BRIDGE_CONFIG', 'VBOXMANAGE', 'VMRUN', 'FAKE_LOG', 'FAKE_STATE', 'FAKE_SUB', 'FAKE_ERR', 'FAKE_RC', 'FAKE_JOBLOG', 'FAKE_DEST', 'FAKE_TOOLS'
+$vars = 'VM_AGENT_BRIDGE_CONFIG', 'VBOXMANAGE', 'VMRUN', 'FAKE_LOG', 'FAKE_STATE', 'FAKE_SUB', 'FAKE_ERR', 'FAKE_RC', 'FAKE_JOBLOG', 'FAKE_DEST', 'FAKE_TOOLS', 'FAKE_VMX'
 $old = @{}; foreach ($v in $vars) { $old[$v] = [Environment]::GetEnvironmentVariable($v) }
 $script:failed = 0
 
@@ -47,12 +47,12 @@ try {
         $copy = 'copy /y "%FAKE_JOBLOG%" "%FAKE_DEST%" >nul'
         [IO.File]::WriteAllText($vbox, "@echo off`r`nif not `"%1`"==`"showvminfo`" goto guest`r`necho VMState=`"%FAKE_STATE%`"`r`nif `"%FAKE_STATE%`"==`"running`" echo GuestAdditionsRunLevel=2`r`nexit /b 0`r`n:guest`r`nset `"SUB=%3`"`r`n>>`"%FAKE_LOG%`" echo %SUB%`r`n${fail}if `"%SUB%`"==`"copyfrom`" $copy`r`nexit /b 0`r`n")
         # -T ws <command> ... without a login, -T ws -gu u -gp pw <command> ... with one
-        [IO.File]::WriteAllText($vmrun, "@echo off`r`nif `"%3`"==`"list`" (if not `"%FAKE_STATE%`"==`"off`" echo C:\fake\x.vmx)& if `"%3`"==`"list`" exit /b 0`r`nif `"%3`"==`"checkToolsState`" (echo %FAKE_TOOLS%& exit /b 0)`r`nset `"SUB=%7`"`r`n>>`"%FAKE_LOG%`" echo %SUB%`r`n${fail}if `"%SUB%`"==`"directoryExistsInGuest`" echo The directory exists.`r`nif `"%SUB%`"==`"copyFileFromGuestToHost`" $copy`r`nexit /b 0`r`n")
+        [IO.File]::WriteAllText($vmrun, "@echo off`r`nif `"%3`"==`"list`" (if not `"%FAKE_STATE%`"==`"off`" echo %FAKE_VMX%)& if `"%3`"==`"list`" exit /b 0`r`nif `"%3`"==`"checkToolsState`" (echo %FAKE_TOOLS%& exit /b 0)`r`nset `"SUB=%7`"`r`n>>`"%FAKE_LOG%`" echo %SUB%`r`n${fail}if `"%SUB%`"==`"directoryExistsInGuest`" echo The directory exists.`r`nif `"%SUB%`"==`"copyFileFromGuestToHost`" $copy`r`nexit /b 0`r`n")
     } else {
         $fail = "if [ -n `"`$FAKE_ERR`" ] && { [ -z `"`$FAKE_SUB`" ] || [ `"`$FAKE_SUB`" = `"`$SUB`" ]; }; then echo `"`$FAKE_ERR`" >&2; exit `$FAKE_RC; fi`n"
         $copy = 'cp "$FAKE_JOBLOG" "$FAKE_DEST"'
         [IO.File]::WriteAllText($vbox, "#!/bin/sh`nif [ `"`$1`" = showvminfo ]; then echo `"VMState=\`"`$FAKE_STATE\`"`"; [ `"`$FAKE_STATE`" != running ] || echo GuestAdditionsRunLevel=2; exit 0; fi`nSUB=`$3; echo `$SUB >> `"`$FAKE_LOG`"`n${fail}[ `$SUB != copyfrom ] || $copy`n")
-        [IO.File]::WriteAllText($vmrun, "#!/bin/sh`ncase `$3 in list) [ `"`$FAKE_STATE`" = off ] || printf '%s\n' 'C:\fake\x.vmx'; exit 0;; checkToolsState) echo `"`$FAKE_TOOLS`"; exit 0;; esac`nSUB=`$7; echo `$SUB >> `"`$FAKE_LOG`"`n${fail}[ `$SUB != directoryExistsInGuest ] || echo 'The directory exists.'`n[ `$SUB != copyFileFromGuestToHost ] || $copy`n")
+        [IO.File]::WriteAllText($vmrun, "#!/bin/sh`ncase `$3 in list) [ `"`$FAKE_STATE`" = off ] || printf '%s\n' `"`$FAKE_VMX`"; exit 0;; checkToolsState) echo `"`$FAKE_TOOLS`"; exit 0;; esac`nSUB=`$7; echo `$SUB >> `"`$FAKE_LOG`"`n${fail}[ `$SUB != directoryExistsInGuest ] || echo 'The directory exists.'`n[ `$SUB != copyFileFromGuestToHost ] || $copy`n")
         & chmod +x $vbox $vmrun
     }
 
@@ -77,7 +77,8 @@ try {
 
     $env:VMRUN = $vmrun
     $w = Join-Path $PSScriptRoot '../backends/vmware/vmrun-guest.ps1'
-    Write-Config 'vmware' 'C:\fake\x.vmx'
+    $env:FAKE_VMX = Join-Path $dir 'x.vmx'; [IO.File]::WriteAllText($env:FAKE_VMX, '')
+    Write-Config 'vmware' $env:FAKE_VMX
     Invoke-Case 'vmrun status: 0 when Tools is running' 0 1 $w @('status') @{ FAKE_TOOLS = 'running' }
     Invoke-Case 'vmrun status: 0 when Tools says "installed" but the guest answers' 0 1 $w @('status') @{ FAKE_TOOLS = 'installed' }
     Invoke-Case 'vmrun status: 13 when Tools says "installed" and the guest does not answer' 13 1 $w @('status') @{ FAKE_TOOLS = 'installed'; FAKE_ERR = 'Error: The VMware Tools are not running in the virtual machine'; FAKE_RC = '255' }
@@ -90,11 +91,17 @@ try {
     foreach ($a in @('push', $job, 'C:\w\a.cmd'), @('pull', 'C:\w\a.cmd', (Join-Path $dir 'p')), @('run', 'C:\w\a.cmd'), @('reboot'), @('job', $job)) {
         Invoke-Case "vmrun $($a[0]): 10 without a login when the VM is off" 10 0 $w $a @{ FAKE_STATE = 'off' }
     }
+    Write-Config 'vmware' (Join-Path $dir 'typo.vmx')
+    Invoke-Case 'vmrun status: 1, not 10, when the .vmx does not exist' 1 0 $w @('status') @{ FAKE_STATE = 'off' }
+    Write-Config 'vmware' $env:FAKE_VMX
     # directoryExistsInGuest, script, launcher, marker in place of an old log, run, log
     Invoke-Case 'vmrun job: an old guest log is replaced before the launcher runs' 9 6 $w @('job', $job)
 
+    [IO.File]::WriteAllText($env:FAKE_JOBLOG, '')
+    Invoke-Case 'vmrun job: 1 for an empty log' 1 -1 $w @('job', $job)
+
     if ($isWin) {
-        Write-Config 'vmware' 'C:/fake/sub/../x.vmx'
+        Write-Config 'vmware' ($dir.Replace('\', '/') + '/sub/../x.vmx')
         Invoke-Case 'vmrun status: a running VM whose path is written differently' 0 1 $w @('status') @{ FAKE_TOOLS = 'running' }
         $bad = Join-Path $dir 'bad.exe'; [IO.File]::WriteAllText($bad, 'not a program')
         $env:VMRUN = $bad

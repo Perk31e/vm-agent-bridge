@@ -31,8 +31,8 @@ and will probably need small fixes on first contact. Please send them.
 Everything the scripts print is English. The PowerShell scripts also switch the messages of
 PowerShell and .NET to English for their own run, so a Windows set to another language gives the
 same text. Two things stay as they are: what a guest program or `vmrun`/`VBoxManage` prints, and the
-error for a parameter without its value (`-Profile` at the end of the line), because Windows reports
-that before the script starts.
+error for a parameter without its value (`-Profile` at the end of the line) or, in a setup script, for
+a parameter that does not exist, because Windows reports those before the script starts.
 
 ## VMware (`vmrun`)
 

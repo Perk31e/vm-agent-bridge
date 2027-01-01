@@ -64,7 +64,7 @@ S
 chmod +x "$T"/bin/*
 export PATH="$T/bin:$PATH" VMRUN="$T/bin/vmrun" STUB_LOG="$T/log" STUB_VM="$T/vm.vmx" STUB_MODE=on
 export VM_AGENT_BRIDGE_CONFIG="$T/cfg/config.json"
-g="$T/guest work"
+g="$T/guest work"; : > "$STUB_VM"
 jq -n --arg vm "$STUB_VM" --arg wd "$g" --arg cd "$T/cfg" \
   '{backend:"vmware",vm:$vm,guestOS:"linux",guestWorkDir:$wd,credDir:$cd,profiles:{user:{username:"labuser",store:"secret-tool",ref:"user"}}}' > "$VM_AGENT_BRIDGE_CONFIG"
 
@@ -80,6 +80,8 @@ check "status: 0, and the Auth line shows vmrun's answer, not the [AppLoader] no
   '[ $rc = 0 ] && grep -q "^Auth (user) : OK (Process list: 2)$" <<<"$out"'
 check "status: no -vp for a VM without vmEncryption in the config" '! grep -q "vp=set" "$STUB_LOG"'
 STUB_MODE=off call "$w" status;        check "status: 10 when the VM is off" '[ $rc = 10 ] && no_login'
+mv "$STUB_VM" "$STUB_VM.x"; STUB_MODE=off call "$w" status; mv "$STUB_VM.x" "$STUB_VM"
+check "status: 1, not 10, when the .vmx does not exist" '[ $rc = 1 ] && grep -q "does not exist" <<<"$out"'
 STUB_MODE=tools_down call "$w" status; check "status: 13 when VMware Tools are not running" '[ $rc = 13 ]'
 STUB_SECRET=wrong call "$w" status;    check "status: 11 for a wrong password" '[ $rc = 11 ]'
 VM_AGENT_BRIDGE_STATUS_TIMEOUT=2 STUB_MODE=hang call "$w" status

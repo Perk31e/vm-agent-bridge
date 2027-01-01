@@ -67,9 +67,9 @@ $hostType = if ((Get-Variable -Name IsMacOS -ErrorAction SilentlyContinue) -and 
 $candidate = New-Object System.Management.Automation.PSCredential('vmware-encrypted-image', $secure)
 $candidatePw = $candidate.GetNetworkCredential().Password
 try {
-    $probe = & $vmrun -T $hostType -vp $candidatePw listSnapshots $cfg.vm 2>&1
-    if ($LASTEXITCODE -ne 0) {
-        throw "VM encryption password was rejected by VMware; the existing credential was left unchanged. $($probe -join ' ')"
+    $probe = Invoke-VabTimed $vmrun @('-T', $hostType, '-vp', $candidatePw, 'listSnapshots', $cfg.vm)
+    if ($probe.Code -ne 0) {
+        throw "VM encryption password was rejected by VMware; the existing credential was left unchanged. $($probe.Lines -join ' ')"
     }
 } finally {
     $candidatePw = $null
@@ -85,10 +85,10 @@ $wrapped | Export-Clixml -LiteralPath $securePath
 # Match New-GuestCredential.ps1: no inherited permissions, only this user and SYSTEM.
 $inherit = ''
 # Not named $args: that is an automatic variable.
-$icaclsArgs = @("`"$securePath`"", '/inheritance:r', '/grant:r', "*$($me.User.Value):${inherit}F",
+$icaclsArgs = @($securePath, '/inheritance:r', '/grant:r', "*$($me.User.Value):${inherit}F",
                 '/grant:r', "*S-1-5-18:${inherit}F", '/q')
-$out = & icacls.exe @icaclsArgs 2>&1
-if ($LASTEXITCODE -ne 0) { throw "icacls failed on '$securePath': $out" }
+$r = Invoke-VabTimed 'icacls.exe' $icaclsArgs
+if ($r.Code -ne 0) { throw "icacls failed on '$securePath': $($r.Lines -join ' ')" }
 Write-Host "Stored VMware encrypted-image credential in $securePath"
 
 $cfg | Add-Member -NotePropertyName vmEncryption -NotePropertyValue ([pscustomobject]@{

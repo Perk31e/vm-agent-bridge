@@ -50,9 +50,13 @@ guest_exec() {  # guest_exec <path> [args...]
   case "$pid" in ''|*[!0-9]*) echo "vm-agent-bridge: guest-exec returned no pid: $reply" >&2; return 13 ;; esac
   [ "$no_wait" = 1 ] && { echo "started pid $pid"; return 0; }
   while :; do
-    st="$(qga "$(jq -nc --argjson pid "$pid" '{execute:"guest-exec-status",arguments:{pid:$pid}}')" 2>&1)" \
-      || { echo "vm-agent-bridge: guest agent stopped answering while waiting for pid $pid: $st" >&2; return 13; }
-    [ "$(printf '%s' "$st" | jq -r '.return.exited')" = "true" ] && break
+    st="$(qga "$(jq -nc --argjson pid "$pid" '{execute:"guest-exec-status",arguments:{pid:$pid}}')")" \
+      || { echo "vm-agent-bridge: guest agent stopped answering while waiting for pid $pid" >&2; return 13; }
+    case "$(printf '%s' "$st" | jq -r '.return.exited' 2>/dev/null)" in
+      true) break ;;
+      false) ;;
+      *) echo "vm-agent-bridge: unreadable answer while waiting for pid $pid" >&2; return 13 ;;
+    esac
     sleep 1
   done
   printf '%s' "$st" | jq -r '.return."out-data" // empty' | base64 -d || true
@@ -88,7 +92,7 @@ guest_write_file() {  # guest_write_file <hostPath> <guestPath>
 }
 guest_read_file() {  # guest_read_file <guestPath> <hostPath>
   local h r
-  h="$(qga "$(jq -nc --arg p "$1" '{execute:"guest-file-open",arguments:{path:$p,mode:"r"}}')" | jq -r '.return')" \
+  h="$(qga "$(jq -nc --arg p "$1" '{execute:"guest-file-open",arguments:{path:$p,mode:"rb"}}')" | jq -r '.return')" \
     || { file_failed "opening '$1'"; return; }
   : > "$2" || return 1
   while :; do

@@ -75,8 +75,10 @@ switch ($Action) {
                 $trigger = New-ScheduledTaskTrigger -AtStartup
                 $trigger.Delay = "PT${RestoreDelayMinutes}M"
                 $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+                # By default a task does not start on battery power, and a guest on a laptop can see one.
+                $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
                 Register-ScheduledTask -TaskName $taskName -Action $taskAction -Trigger $trigger `
-                    -Principal $principal -Force | Out-Null
+                    -Principal $principal -Settings $settings -Force | Out-Null
             } catch {
                 "restore_task=failed: $($_.Exception.Message)"
                 'result=unchanged, the restore task could not be registered (admin rights needed)'

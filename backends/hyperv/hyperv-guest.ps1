@@ -221,13 +221,7 @@ switch ($Command) {
             Copy-Item -Path $guestLog -Destination $hostLog -FromSession $s -Force
         } finally { Remove-PSSession $s }
 
-        $log = Get-Content -LiteralPath $hostLog -Raw -Encoding UTF8
-        Write-Host "---- $leaf (guest log: $guestLog, host copy: $hostLog) ----"
-        Write-Host $log.TrimEnd()
-        Write-Host '----'
-        $code = Get-VabExitCodeFromLog $log
-        if ($null -eq $code) { Write-Warning 'No RC= line in log; the launcher did not finish normally.'; exit 1 }
-        exit $code
+        Complete-VabJob $leaf $guestLog $hostLog
     }
 
     'raw' {

@@ -80,18 +80,8 @@ function Invoke-VmrunProcess([string[]]$Arguments, [string]$GuestUser, [string]$
         if ($encryptionPw) { $vmArgs += @('-vp', $encryptionPw) }
         if ($GuestUser) { $vmArgs += @('-gu', $GuestUser, '-gp', $GuestPassword) }
         $vmArgs += $Arguments
-        if ($TimeoutSec -gt 0) {
-            $r = Invoke-VabTimed $vmrun $vmArgs $TimeoutSec
-            $script:rc = $r.Code; $script:timedOut = $r.TimedOut; $out = $r.Lines
-        } else {
-            # Windows PowerShell 5.1 turns redirected stderr into error records, and with 'Stop' the
-            # first one would end the script before the exit code is read.
-            $ErrorActionPreference = 'Continue'
-            # catch/throw: a vmrun that cannot be started must still stop the script. Without it
-            # "reboot" reported success and "status" a VM that is off.
-            try { $out = & $vmrun @vmArgs 2>&1 } catch { throw }
-            $script:rc = $LASTEXITCODE
-        }
+        $r = Invoke-VabTimed $vmrun $vmArgs $TimeoutSec
+        $script:rc = $r.Code; $script:timedOut = $r.TimedOut; $out = $r.Lines
     } finally {
         $encryptionPw = $null
         $vmArgs = $null
@@ -129,7 +119,12 @@ function Test-VmRunning {
     return @(Invoke-VmrunPlain @('list') | Where-Object { $_ -ieq $vmx -or $_ -ieq $want }).Count -gt 0
 }
 
-function Assert-VmRunning { if (-not (Test-VmRunning)) { Exit-VabNotRunning $vmx 'not in "vmrun list"' } }
+function Assert-VmxExists {
+    # For a VM that is not running: a mistyped path must not look like a VM that is off.
+    if (-not (Test-Path -LiteralPath $vmx)) { throw "The VM file '$vmx' does not exist. Check 'vm' in $($cfg._path)" }
+}
+
+function Assert-VmRunning { if (-not (Test-VmRunning)) { Assert-VmxExists;  Exit-VabNotRunning $vmx 'not in "vmrun list"' } }
 
 function Ensure-GuestWorkDir {
     $out = Invoke-VmrunAuth @('directoryExistsInGuest', $vmx, $cfg.guestWorkDir)
@@ -161,7 +156,7 @@ switch ($Command) {
         $isRunning = Test-VmRunning
         Write-Host ("VM        : {0}" -f $vmx)
         Write-Host ("Power     : {0}" -f $(if ($isRunning) { 'running' } else { 'not running' }))
-        if (-not $isRunning) { exit 10 }
+        if (-not $isRunning) { Assert-VmxExists; exit 10 }
         $limit = Get-VabStatusTimeout
         $tools = Invoke-VmrunPlain @('checkToolsState', $vmx) $limit
         $toolsText = (($tools -join ' ').Trim())
@@ -292,13 +287,7 @@ switch ($Command) {
         $out = Invoke-VmrunAuth @('copyFileFromGuestToHost', $vmx, $guestLog, $hostLog)
         if ($script:rc -ne 0) { Fail "pull $guestLog" $out }
 
-        $log = Get-Content -LiteralPath $hostLog -Raw -Encoding UTF8
-        Write-Host "---- $leaf (guest log: $guestLog, host copy: $hostLog) ----"
-        Write-Host $log.TrimEnd()
-        Write-Host '----'
-        $code = Get-VabExitCodeFromLog $log
-        if ($null -eq $code) { Write-Warning 'No RC= line in log; the launcher did not finish normally.'; exit 1 }
-        exit $code
+        Complete-VabJob $leaf $guestLog $hostLog
     }
 
     'raw' {

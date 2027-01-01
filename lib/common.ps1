@@ -44,9 +44,11 @@ function ConvertTo-VabNativeArgument([string]$Arg) {
 }
 
 function Invoke-VabTimed([string]$Exe, [string[]]$Arguments, [int]$TimeoutSec) {
-    # Runs a program for at most $TimeoutSec seconds. Hypervisor calls into a guest can block for
+    # Runs a program for at most $TimeoutSec seconds (0 = no limit). Hypervisor calls into a guest can block for
     # minutes when the guest cannot answer (WinRE, BSOD, guest halted in a kernel debugger).
     # Returns Code (124 when it was ended), TimedOut and Lines.
+    # Also the way to pass an argument that may hold a double quote, such as a password: Windows
+    # PowerShell 5.1 does not escape it in "& program", and PowerShell 7.3 handles quotes differently.
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = $Exe
     $psi.Arguments = (($Arguments | ForEach-Object { ConvertTo-VabNativeArgument $_ }) -join ' ')
@@ -59,7 +61,7 @@ function Invoke-VabTimed([string]$Exe, [string[]]$Arguments, [int]$TimeoutSec) {
     try {
         $stdout = $p.StandardOutput.ReadToEndAsync()
         $stderr = $p.StandardError.ReadToEndAsync()
-        if (-not $p.WaitForExit($TimeoutSec * 1000)) {
+        if ($TimeoutSec -gt 0 -and -not $p.WaitForExit($TimeoutSec * 1000)) {
             try { $p.Kill() } catch { }
             return [pscustomobject]@{ Code = 124; TimedOut = $true; Lines = @("no answer within ${TimeoutSec}s") }
         }
@@ -209,6 +211,17 @@ function Get-VabExitCodeFromLog([string]$LogText) {
     $code = [long]$all[$all.Count - 1].Groups[1].Value
     if ($code -gt [int]::MaxValue) { $code -= 4294967296 }   # an NTSTATUS written as unsigned
     return [int]$code
+}
+
+function Complete-VabJob([string]$Leaf, [string]$GuestLog, [string]$HostLog) {
+    # Prints the log of a job and ends the script with the exit code found in it.
+    $log = "$(Get-Content -LiteralPath $HostLog -Raw -Encoding UTF8)"   # in quotes: $null for an empty file
+    Write-Host "---- $Leaf (guest log: $GuestLog, host copy: $HostLog) ----"
+    Write-Host $log.TrimEnd()
+    Write-Host '----'
+    $code = Get-VabExitCodeFromLog $log
+    if ($null -eq $code) { Write-Warning 'No RC= line in log; the launcher did not finish normally.'; exit 1 }
+    exit $code
 }
 
 function Get-VabLauncherExtension($cfg) {

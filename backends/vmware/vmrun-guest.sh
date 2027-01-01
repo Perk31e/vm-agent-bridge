@@ -55,7 +55,9 @@ vmrun_auth() {
 # The list is captured first: "vmrun list | grep -q" can end vmrun with SIGPIPE, and with
 # pipefail a running VM would then be reported as not running.
 is_running() { local l; l="$(vmrun_plain list 2>/dev/null || true)"; grep -Fxq "$VAB_VM" <<<"$l"; }
-require_running() { is_running || { echo "vm-agent-bridge: VM '$VAB_VM' is not running" >&2; exit 10; }; }
+# For a VM that is not running: a mistyped path must not look like a VM that is off.
+require_vmx() { [ -f "$VAB_VM" ] || vab_die "the VM file '$VAB_VM' does not exist. Check 'vm' in $VAB_CONFIG"; }
+require_running() { is_running || { require_vmx; echo "vm-agent-bridge: VM '$VAB_VM' is not running" >&2; exit 10; }; }
 # Sets the array "ia". Not printed and read back with mapfile: that needs bash 4, and macOS
 # ships bash 3.2.
 interp_args() {
@@ -85,7 +87,7 @@ ensure_workdir() {
 case "$cmd" in
   status)
     echo "VM        : $VAB_VM"
-    if is_running; then echo "Power     : running"; else echo "Power     : not running"; exit 10; fi
+    if is_running; then echo "Power     : running"; else echo "Power     : not running"; require_vmx; exit 10; fi
     # Before the first login. A secret that cannot be read ends the script here with 1; it is
     # not reported as a failed login (11).
     vab_load_auth "$profile"
