@@ -68,8 +68,8 @@ run_code() {
 }
 # Sets the array "ra" (no mapfile: macOS ships bash 3.2).
 run_args() {
-  if [ "$VAB_GUEST_OS" = "windows" ]; then ra=(--exe 'C:\Windows\System32\cmd.exe' -- cmd.exe /c "$1")
-  else ra=(--exe /bin/sh -- sh "$1"); fi
+  if [ "$VAB_GUEST_OS" = "windows" ]; then ra=(-- 'C:\Windows\System32\cmd.exe' /c "$1")
+  else ra=(-- /bin/sh "$1"); fi
 }
 
 case "$cmd" in
@@ -91,7 +91,7 @@ case "$cmd" in
     # Before the first login. A secret that cannot be read ends the script here with 1; it is
     # not reported as a failed login (11).
     vab_load_auth "$profile"
-    if [ "$VAB_GUEST_OS" = "windows" ]; then who=(--exe 'C:\Windows\System32\whoami.exe' --wait-stdout -- whoami); else who=(--exe /usr/bin/id --wait-stdout -- id -un); fi
+    if [ "$VAB_GUEST_OS" = "windows" ]; then who=(--wait-stdout -- 'C:\Windows\System32\whoami.exe'); else who=(--wait-stdout -- /usr/bin/id -un); fi
     vab_status_limit
     rc=0; out="$(vbox_guest run "${who[@]}" 2>&1)" || rc=$?
     # The texts are those of GuestSessionImpl.cpp, GuestProcessImpl.cpp and GuestCtrlImpl.cpp (7.1).
@@ -99,7 +99,7 @@ case "$cmd" in
       echo "Auth ($profile) : OK ($out)"
       if [ "$VAB_GUEST_OS" = "windows" ]; then
         # One more guest call, after the login has worked. Whatever it returns, status stays 0.
-        rc=0; out="$(vbox_guest run --exe 'C:\Windows\System32\tasklist.exe' --wait-stdout -- tasklist /fo csv /nh /fi 'IMAGENAME eq explorer.exe' 2>&1)" || rc=$?
+        rc=0; out="$(vbox_guest run --wait-stdout -- 'C:\Windows\System32\tasklist.exe' /fo csv /nh /fi 'IMAGENAME eq explorer.exe' 2>&1)" || rc=$?
         if [ "$rc" = 0 ]; then echo "Session   : $(printf '%s\n' "$out" | vab_session_from_tasklist)"
         elif vab_timed_out "$rc"; then echo "Session   : unknown (tasklist in the guest did not answer within $limit s)"
         else echo "Session   : unknown (tasklist in the guest failed: $(printf '%s' "$out" | tr '\n' ' '))"; fi
@@ -125,8 +125,8 @@ case "$cmd" in
          exit "$(run_code "$rc")" ;;
   reboot)
     require_running; vab_load_auth "$profile"
-    if [ "$VAB_GUEST_OS" = "windows" ]; then vbox_guest run --exe 'C:\Windows\System32\shutdown.exe' -- shutdown /r /t 5   # time for "run" to report its exit code
-    else vbox_guest run --exe /bin/sh -- sh -c 'systemctl reboot || reboot'; fi
+    if [ "$VAB_GUEST_OS" = "windows" ]; then vbox_guest run -- 'C:\Windows\System32\shutdown.exe' /r /t 5   # time for "run" to report its exit code
+    else vbox_guest run -- /bin/sh -c 'systemctl reboot || reboot'; fi
     echo 'reboot requested. Poll "status" until Additions run level is back.' ;;
   job)
     [ ${#args[@]} -eq 1 ] || vab_die "usage: job <hostScript> [--profile p]"

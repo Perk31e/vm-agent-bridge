@@ -123,8 +123,8 @@ function New-GuestDir([string]$Dir) {
 }
 
 function Get-RunArgs([string]$GuestScript) {
-    if ($cfg.guestOS -eq 'windows') { return @('--exe', 'C:\Windows\System32\cmd.exe', '--', 'cmd.exe', '/c', $GuestScript) }
-    return @('--exe', '/bin/sh', '--', 'sh', $GuestScript)
+    if ($cfg.guestOS -eq 'windows') { return @('--', 'C:\Windows\System32\cmd.exe', '/c', $GuestScript) }
+    return @('--', '/bin/sh', $GuestScript)
 }
 
 function Split-Dest([string]$Source, [string]$Dest) {
@@ -158,7 +158,7 @@ switch ($Command) {
         # Starting up is not off: 13 tells a polling caller to wait, 10 to start the VM.
         if ($state -in 'starting', 'restoring') { Write-Host ("Auth ({0}) : UNREACHABLE - the VM is {1}" -f $Profile, $state); exit 13 }
         if ($state -ne 'running') { exit 10 }
-        $who = if ($cfg.guestOS -eq 'windows') { @('--exe', 'C:\Windows\System32\whoami.exe', '--wait-stdout', '--', 'whoami') } else { @('--exe', '/usr/bin/id', '--wait-stdout', '--', 'id', '-un') }
+        $who = if ($cfg.guestOS -eq 'windows') { @('--wait-stdout', '--', 'C:\Windows\System32\whoami.exe') } else { @('--wait-stdout', '--', '/usr/bin/id', '-un') }
         $limit = Get-VabStatusTimeout
         $out = Invoke-VBoxGuest 'run' $who $limit
         # 13: the Guest Additions are not ready or do not answer. Same texts as in vbox-guest.sh.
@@ -169,7 +169,7 @@ switch ($Command) {
         Write-Host ("Auth ({0}) : OK ({1})" -f $Profile, (($out -join ' ').Trim()))
         if ($cfg.guestOS -eq 'windows') {
             # One more guest call, after the login has worked. Whatever it returns, status stays 0.
-            $out = Invoke-VBoxGuest 'run' @('--exe', 'C:\Windows\System32\tasklist.exe', '--wait-stdout', '--', 'tasklist', '/fo', 'csv', '/nh', '/fi', 'IMAGENAME eq explorer.exe') $limit
+            $out = Invoke-VBoxGuest 'run' @('--wait-stdout', '--', 'C:\Windows\System32\tasklist.exe', '/fo', 'csv', '/nh', '/fi', 'IMAGENAME eq explorer.exe') $limit
             if ($script:rc -eq 0) { Write-Host ("Session   : {0}" -f (Get-VabSessionFromTasklist $out)) }
             else { Write-Host ("Session   : unknown (tasklist in the guest failed: {0})" -f (($out -join ' ').Trim())) }
         }
@@ -213,7 +213,7 @@ switch ($Command) {
 
     'reboot' {
         # 5 s: "run" still has to report the exit code of shutdown.exe.
-        $rebootArgs = if ($cfg.guestOS -eq 'windows') { @('--exe', 'C:\Windows\System32\shutdown.exe', '--', 'shutdown', '/r', '/t', '5') } else { @('--exe', '/bin/sh', '--', 'sh', '-c', 'systemctl reboot || reboot') }
+        $rebootArgs = if ($cfg.guestOS -eq 'windows') { @('--', 'C:\Windows\System32\shutdown.exe', '/r', '/t', '5') } else { @('--', '/bin/sh', '-c', 'systemctl reboot || reboot') }
         Assert-VmRunning
         $out = Invoke-VBoxGuest 'run' $rebootArgs
         if ($script:rc -ne 0) { Fail 'reboot' $out }

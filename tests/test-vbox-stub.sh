@@ -38,10 +38,11 @@ case "$sub" in
   run|start)
     exe=""
     while [ $# -gt 0 ]; do case "$1" in --exe) exe="$2"; shift 2;; --wait-stdout|--wait-stderr) shift;; --) shift; break;; *) break;; esac; done
-    shift   # argv0
+    # As 7.2.24 does: without --exe the first word is the program, with it every word is an argument.
+    [ -n "$exe" ] || { exe="$1"; shift; }
     [ "${STUB_RUN:-}" = fail ] && { echo 'VBoxManage: error: stub refuses to start the program' >&2; exit 1; }
     case "$exe" in
-      *whoami.exe) echo 'pc\labuser'; exit 0 ;;
+      *whoami.exe) [ $# = 0 ] || { echo "ERROR: Invalid argument/option - '$1'." >&2; exit 33; }; echo 'pc\labuser'; exit 0 ;;
       *tasklist.exe)
         [ "$*" = '/fo csv /nh /fi IMAGENAME eq explorer.exe' ] || { echo "stub: unexpected tasklist arguments: $*" >&2; exit 1; }
         [ "${STUB_TASKLIST:-}" = fail ] && { echo 'VBoxManage: error: stub refuses tasklist' >&2; exit 1; }

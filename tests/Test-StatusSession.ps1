@@ -70,11 +70,11 @@ try {
     if ($isWin) {
         # -T ws <command> ...   or   -T ws -gu u -gp pw <command> ...
         [IO.File]::WriteAllText($vmrun, "@echo off`r`n>>`"%FAKE_LOG%`" echo %3 %7`r`nif `"%3`"==`"list`" echo $vmx`r`nif `"%3`"==`"checkToolsState`" echo running`r`nif `"%7`"==`"listProcessesInGuest`" type `"%FAKE_OUT%`"`r`nexit /b 0`r`n")
-        # guestcontrol v run --username u --passwordfile f --exe <exe> ...
-        [IO.File]::WriteAllText($vbox, "@echo off`r`nif not `"%1`"==`"showvminfo`" goto guest`r`necho VMState=`"running`"`r`necho GuestAdditionsRunLevel=2`r`nexit /b 0`r`n:guest`r`n>>`"%FAKE_LOG%`" echo %9`r`nif /i `"%~nx9`"==`"whoami.exe`" echo pc\u`r`nif /i not `"%~nx9`"==`"tasklist.exe`" exit /b 0`r`nif defined FAKE_FAIL (>&2 echo VBoxManage: error: fake refuses tasklist& exit /b 1)`r`ntype `"%FAKE_OUT%`"`r`nexit /b 0`r`n")
+        # guestcontrol v run --username u --passwordfile f --wait-stdout -- <exe> ... (after two shifts: %8). As the real one, whoami refuses an argument.
+        [IO.File]::WriteAllText($vbox, "@echo off`r`nif not `"%1`"==`"showvminfo`" goto guest`r`necho VMState=`"running`"`r`necho GuestAdditionsRunLevel=2`r`nexit /b 0`r`n:guest`r`nshift`r`nshift`r`n>>`"%FAKE_LOG%`" echo %8`r`nif /i `"%~nx8`"==`"whoami.exe`" (if `"%9`"==`"`" (echo pc\u) else exit /b 33)`r`nif /i not `"%~nx8`"==`"tasklist.exe`" exit /b 0`r`nif defined FAKE_FAIL (>&2 echo VBoxManage: error: fake refuses tasklist& exit /b 1)`r`ntype `"%FAKE_OUT%`"`r`nexit /b 0`r`n")
     } else {
         [IO.File]::WriteAllText($vmrun, "#!/bin/sh`necho `"`$3 `$7`" >> `"`$FAKE_LOG`"`n[ `"`$3`" != list ] || echo '$vmx'`n[ `"`$3`" != checkToolsState ] || echo running`n[ `"`$7`" != listProcessesInGuest ] || cat `"`$FAKE_OUT`"`nexit 0`n")
-        [IO.File]::WriteAllText($vbox, "#!/bin/sh`nif [ `"`$1`" = showvminfo ]; then echo 'VMState=`"running`"'; echo GuestAdditionsRunLevel=2; exit 0; fi`necho `"`$9`" >> `"`$FAKE_LOG`"`ncase `"`$9`" in *whoami.exe) echo 'pc\u' ;; *tasklist.exe) if [ -n `"`$FAKE_FAIL`" ]; then echo 'VBoxManage: error: fake refuses tasklist' >&2; exit 1; fi; cat `"`$FAKE_OUT`" ;; esac`nexit 0`n")
+        [IO.File]::WriteAllText($vbox, "#!/bin/sh`nif [ `"`$1`" = showvminfo ]; then echo 'VMState=`"running`"'; echo GuestAdditionsRunLevel=2; exit 0; fi`nshift 2`necho `"`$8`" >> `"`$FAKE_LOG`"`ncase `"`$8`" in *whoami.exe) [ `$# = 8 ] || exit 33; echo 'pc\u' ;; *tasklist.exe) if [ -n `"`$FAKE_FAIL`" ]; then echo 'VBoxManage: error: fake refuses tasklist' >&2; exit 1; fi; cat `"`$FAKE_OUT`" ;; esac`nexit 0`n")
         & chmod +x $vmrun $vbox
     }
 
