@@ -139,17 +139,22 @@ VM이 꺼져 있으면 `push`, `pull`, `run`, `reboot`, `job`도 `10`을 반환�
 
 ## 솔직한 한계
 
-- `vmrun`과 `VBoxManage`는 비밀번호를 자기 명령줄이나 파일로 받습니다. 래퍼가 실행되는 동안
-  로컬 관리자(Linux와 macOS에서는 모든 로컬 사용자)는 프로세스 목록에서 명령줄의 비밀번호를 읽을 수 있습니다. 이 패턴은 **에이전트와 그 대화 기록**으로부터
-  보호하는 것이고, 침해된 호스트로부터 보호하는 것이 아닙니다. Hyper-V PowerShell Direct에는 이런 노출이 없습니다.
+- `vmrun`(VMware)은 비밀번호를 명령줄로만 받습니다. 호출이 실행되는 동안 로컬 관리자와 같은 사용자의
+  프로그램(Linux와 macOS에서는 모든 로컬 사용자)이 프로세스 목록에서 비밀번호를 볼 수 있습니다. 호스트가
+  명령줄을 기록하면(Windows 이벤트 4688, Sysmon, EDR 제품) 그 로그에도 남습니다. 미리 암호화해서 넘겨도
+  막을 수 없습니다. 저장된 비밀번호는 이미 암호화되어 있고, `vmrun`에는 평문을 줘야 하기 때문입니다. 다른
+  곳에서 쓰지 않는 비밀번호를 쓰세요. VirtualBox는 파일이나 파이프로 받고, Hyper-V PowerShell Direct와
+  libvirt에는 이런 노출이 없습니다. 이 패턴은 **에이전트의 대화 기록**으로부터 보호하는 것이고, 침해된
+  호스트로부터 보호하는 것이 아닙니다.
 - 에이전트는 래퍼를 통해 게스트를 완전히 제어합니다. 게스트 계정 권한을 그에 맞게 설계하세요
   (일상 작업은 비관리자 프로필, 관리자 프로필은 필요할 때만).
 - 끝까지 실제로 실행해 본 것은 Windows 호스트의 VMware, Hyper-V, VirtualBox 래퍼와 Linux 호스트의
   `vmrun-guest.sh`, libvirt 래퍼입니다. `vbox-guest.sh`와 macOS는 실제 VM으로 실행해 보지 않았습니다.
   `vbox-guest.sh`는 가짜 `VBoxManage`로 시험합니다(`tests/test-vbox-stub.sh`). 래퍼가 어떤 경로를
   타는지 보여 줄 뿐, 실제 도구의 응답을 보여 주지는 않습니다. 검증하셨다면 이슈나 PR을 열어 주세요.
-- 자체 시험은 변경할 때마다 GitHub의 Windows(PowerShell 5.1과 7), Linux, macOS에서 실행됩니다. VM은
-  필요 없습니다.
+- 코드를 바꿀 때마다 GitHub의 Windows(PowerShell 5.1과 7), Linux, macOS 컴퓨터에서 자동 시험이 돌아갑니다.
+  그 컴퓨터에는 VM이 없어서 하이퍼바이저 명령은 가짜 프로그램으로 대신합니다. 따라서 자동 시험 통과가
+  실제 VM에서 동작한다는 뜻은 아닙니다.
 
 ## TODO와 미결정 사항
 
@@ -158,11 +163,13 @@ VM이 꺼져 있으면 `push`, `pull`, `run`, `reboot`, `job`도 `10`을 반환�
 - [x] **`examples/autologon-test-toggle.ps1`의 실제 게스트 검증.** Windows 11 게스트에서 끄기, 로그온 없는
       부팅, 값을 되돌리는 예약 작업, 그다음 부팅의 로그온까지 확인했습니다. `-Action Restore`는 임시
       레지스트리 키로만 시험했습니다.
-- [ ] **첫 번째 게스트의 S4U 경로.** 작업 등록이 거부돼(`0x80070005`) 그 VM에서 S4U로 WSL이
-      되는지 모릅니다. 두 게스트가 `job`에서 서로 다른 오류(`E_ACCESSDENIED`,
-      `WSL_E_DISTRO_NOT_FOUND`)로 실패하는 이유도 모릅니다.
-- [ ] **`status`의 `Session` 줄을 실제 VMware 게스트에서 확인.** VirtualBox(세션 이름, 로그온 없이 부팅하면
-      `none`)와 Hyper-V(소유자)에서는 실제로 확인했습니다. `virsh-guest.sh`에는 이 줄이 없습니다. 더 자세한
+- [x] **S4U 작업으로 WSL 실행, 그리고 등록이 거부된 이유.** 아무도 로그온하지 않은 Hyper-V 게스트에서
+      확인했습니다. S4U 작업으로 WSL이 됩니다. 등록은 관리자 권한으로 상승된 프로세스에서만 되고, 아니면
+      `0x80070005`로 거부됩니다. `E_ACCESSDENIED`와 `WSL_E_DISTRO_NOT_FOUND`는 둘 다 계정의 프로필이
+      로드되지 않았을 때 나옵니다. 첫 번째 게스트에서 다시 해 볼 수는 없었습니다.
+- [x] **`status`의 `Session` 줄을 실제 게스트에서 확인.** VirtualBox(세션 이름, 로그온 없이 부팅하면
+      `none`), Hyper-V(소유자, `none`), VMware(`none`, 로그온한 상태는 아직)에서 확인했습니다.
+      `virsh-guest.sh`에는 이 줄이 없습니다. 더 자세한
       내용은 여전히 `examples/check-interactive-session.ps1`로 확인합니다.
 - [x] **실제 VirtualBox와 Hyper-V 게스트에서 종료 코드 13 확인.** 둘 다 확인했습니다. VirtualBox는 VM이
       켜지는 중, Guest Additions가 응답하기 전, 재시작 중에, Hyper-V는 재시작 중에 나왔습니다.

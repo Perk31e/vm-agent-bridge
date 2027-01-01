@@ -166,10 +166,14 @@ docs/                     credential model, backends, known issues, case study
 
 ## Honest limitations
 
-- `vmrun` and `VBoxManage` take the password on their own command line or in a
-  file. While the wrapper runs, a local administrator (on Linux and macOS: any
-  local user) could read a password on the command line from the process list. The pattern protects you from the **agent and its transcript**,
-  not from a compromised host. Hyper-V PowerShell Direct has no such exposure.
+- `vmrun` (VMware) accepts the password only on its command line. While a call runs, the process
+  list shows it to a local administrator and to programs of the same user (on Linux and macOS: to
+  any local user). Where the host logs command lines (Windows event 4688, Sysmon, an EDR product),
+  the password stays in that log. Encrypting it before it is handed over does not help: it is
+  stored encrypted already, and `vmrun` needs the plain text. Use a password that is used nowhere
+  else. VirtualBox gets it in a file or through a pipe, Hyper-V PowerShell Direct and libvirt have
+  no such exposure. The pattern protects you from the **agent's transcript**, not from a
+  compromised host.
 - The agent still has full control of the guest through the wrapper. Scope the
   guest account accordingly (a non-admin profile for routine work, an admin
   profile only when needed).
@@ -178,8 +182,9 @@ docs/                     credential model, backends, known issues, case study
   `vbox-guest.sh`, and anything on macOS. `vbox-guest.sh` is tested against a fake `VBoxManage`
   (`tests/test-vbox-stub.sh`), which shows the path the wrapper takes, not how the real tool
   answers. Please open an issue or PR when you verify one.
-- The self-tests run on GitHub's Windows (PowerShell 5.1 and 7), Linux and macOS machines for every
-  change. They need no VM.
+- Every change is tested automatically on GitHub's Windows (PowerShell 5.1 and 7), Linux and macOS
+  machines. Those machines have no VM, so fake programs stand in for the hypervisor commands. A
+  green test run therefore does not prove that a change works with a real VM.
 
 ## TODO and open decisions
 
@@ -188,12 +193,13 @@ Things that are provisional or not verified yet. Revisit them as testing goes on
 - [x] **Verify `examples/autologon-test-toggle.ps1` on a real guest.** Done on a Windows 11 guest:
       switching off, a boot without a logon, the task that restores it, and the logon after it.
       `-Action Restore` was tested against a scratch registry key only.
-- [ ] **S4U route on the first guest.** Registering the task was refused there (`0x80070005`),
-      so it is unknown whether WSL works through S4U on that VM, and why the two guests fail
-      differently from `job` (`E_ACCESSDENIED` versus `WSL_E_DISTRO_NOT_FOUND`).
-- [ ] **See the `Session` line of `status` on a live VMware guest.** Seen live on VirtualBox (session
-      name; `none` after a boot without a logon) and on Hyper-V (owner). `virsh-guest.sh` has no such
-      line. `examples/check-interactive-session.ps1` still gives the fuller picture.
+- [x] **WSL through an S4U task, and why registering one was refused.** Checked on a Hyper-V guest
+      with nobody logged on: WSL works through the task. Registering it needs an elevated process,
+      otherwise `0x80070005`. The errors `E_ACCESSDENIED` and `WSL_E_DISTRO_NOT_FOUND` both appear
+      when the profile of the account is not loaded. The first guest itself could not be repeated.
+- [x] **See the `Session` line of `status` on live guests.** Seen on VirtualBox (session name;
+      `none` after a boot without a logon), on Hyper-V (owner, `none`) and on VMware (`none`; not yet
+      with a user logged on). `virsh-guest.sh` has no such line. `examples/check-interactive-session.ps1` still gives the fuller picture.
 - [x] **See exit code 13 on a live VirtualBox and Hyper-V guest.** Seen on both: VirtualBox while the
       VM starts, before the Guest Additions answer and during a restart; Hyper-V during a restart.
 - [ ] **`vbox-guest.sh` with a real VM.** It makes the same calls as the `.ps1` wrapper, which was
