@@ -88,9 +88,11 @@ case "$cmd" in
     vab_status_limit
     tools="$(vmrun_plain checkToolsState "$VAB_VM" 2>/dev/null || true)"
     echo "Tools     : ${tools:-unknown}"
-    # vmrun prints its errors on stdout and "[AppLoader] ..." notes on stderr (Linux host).
+    # vmrun prints its errors on stdout and, on a Linux host, a two-line note first: "[AppLoader]
+    # Use shipped ..." and 'An up-to-date "libaio" or "libaio1" package ...' (seen on Workstation
+    # for Linux; which stream the second line uses was not separated).
     rc=0; out="$(vmrun_auth listProcessesInGuest "$VAB_VM" 2>&1)" || rc=$?
-    out="$(printf '%s\n' "$out" | grep -v '^\[AppLoader\]' || true)"
+    out="$(printf '%s\n' "$out" | grep -v -e '^\[AppLoader\]' -e '^An up-to-date "libaio"' || true)"
     if [ "$rc" = 0 ]; then echo "Auth ($profile) : OK ($(printf '%s\n' "$out" | head -n1))"
     elif vab_timed_out "$rc"; then
       echo "Auth ($profile) : UNREACHABLE - guest agent did not answer within $limit s (VM_AGENT_BRIDGE_STATUS_TIMEOUT)"; exit 13

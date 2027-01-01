@@ -14,6 +14,7 @@ mkdir -p "$T/bin" "$T/cfg"
 cat > "$T/bin/vmrun" <<'S'
 #!/usr/bin/env bash
 echo '[AppLoader] Use shipped Linux kernel AIO access library.' >&2
+echo 'An up-to-date "libaio" or "libaio1" package from your system is preferred.' >&2
 gp=UNSET vp=UNSET
 while :; do case "${1:-}" in -T) shift 2;; -gu) shift 2;; -gp) gp="$2"; shift 2;; -vp) vp="$2"; shift 2;; *) break;; esac; done
 c="$1"; vm="${2:-}"; shift; [ $# -gt 0 ] && shift

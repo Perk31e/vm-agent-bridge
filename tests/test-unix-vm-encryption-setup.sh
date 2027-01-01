@@ -11,6 +11,7 @@ mkdir "$T/bin"
 cat > "$T/bin/vmrun" <<'S'
 #!/usr/bin/env bash
 echo '[AppLoader] Use shipped Linux kernel AIO access library.' >&2
+echo 'An up-to-date "libaio" or "libaio1" package from your system is preferred.' >&2
 vp=UNSET
 while :; do case "${1:-}" in -T|-gu|-gp) shift 2;; -vp) vp="$2"; shift 2;; *) break;; esac; done
 echo "$1" >> "$STUB_LOG"
@@ -40,7 +41,7 @@ run <<<'wrong'
 [ ! -e "$T/stored" ] || fail "a rejected password was stored"
 [ "$(cat "$VM_AGENT_BRIDGE_CONFIG")" = "$before" ] || fail "config.json changed after a rejected password"
 grep -q 'Incorrect password' <<<"$out" || fail "vmrun's message is not shown"
-! grep -q AppLoader <<<"$out" || fail "the [AppLoader] note is shown as an error"
+! grep -q -e AppLoader -e libaio <<<"$out" || fail "vmrun's two-line [AppLoader] note is shown as an error"
 run <<<''
 [ "$rc" = 1 ] && [ ! -s "$STUB_LOG" ] && [ ! -e "$T/stored" ] || fail "an empty password: exit $rc, or vmrun was called, or something was stored"
 echo "PASS: a rejected or empty password stores nothing and leaves config.json alone."

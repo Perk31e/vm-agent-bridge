@@ -71,7 +71,7 @@ IFS= read -r -s -p "Encrypted virtual machine password (not the GUEST password):
 rc=0; probe="$("$vmrun" -T "$host_type" -vp "$pw" listSnapshots "$VAB_VM" 2>&1)" || rc=$?
 if [ "$rc" != 0 ]; then
   unset pw
-  printf '%s\n' "$probe" | grep -v '^\[AppLoader\]' >&2 || true
+  printf '%s\n' "$probe" | grep -v -e '^\[AppLoader\]' -e '^An up-to-date "libaio"' >&2 || true
   vab_die "VMware rejected the VM encryption password (vmrun returned $rc); nothing was stored or changed"
 fi
 
