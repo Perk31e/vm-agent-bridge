@@ -14,11 +14,18 @@ mkdir -p "$T/bin" "$T/cfg"
 cat > "$T/bin/vmrun" <<'S'
 #!/usr/bin/env bash
 echo '[AppLoader] Use shipped Linux kernel AIO access library.' >&2
-gp=UNSET
-while :; do case "${1:-}" in -T) shift 2;; -gu) shift 2;; -gp) gp="$2"; shift 2;; *) break;; esac; done
+echo 'An up-to-date "libaio" or "libaio1" package from your system is preferred.' >&2
+gp=UNSET vp=UNSET
+while :; do case "${1:-}" in -T) shift 2;; -gu) shift 2;; -gp) gp="$2"; shift 2;; -vp) vp="$2"; shift 2;; *) break;; esac; done
 c="$1"; vm="${2:-}"; shift; [ $# -gt 0 ] && shift
 if [ "$gp" = UNSET ]; then p=none; elif [ -z "$gp" ]; then p=EMPTY; else p=set; fi
-echo "$c pw=$p args=$*" >> "$STUB_LOG"
+if [ "$vp" = UNSET ]; then v=none; elif [ -z "$vp" ]; then v=EMPTY; else v=set; fi
+echo "$c pw=$p vp=$v args=$*" >> "$STUB_LOG"
+# STUB_VP: the image is encrypted with this password. "list" does not open the image.
+if [ -n "${STUB_VP:-}" ] && [ "$c" != list ]; then
+  [ "$vp" != UNSET ] || { echo 'Error: A password is required for this operation'; exit 255; }
+  [ "$vp" = "$STUB_VP" ] || { echo 'Error: Incorrect password'; exit 255; }
+fi
 if [ "$c" != list ] && [ "$c" != checkToolsState ] && [ "$STUB_MODE" = tools_down ]; then
   echo 'Error: The VMware Tools are not running in the virtual machine'; exit 255; fi
 if [ "$gp" != UNSET ] && [ "$gp" != dummy ]; then echo 'Error: Invalid user name or password for the guest OS'; exit 255; fi
@@ -46,6 +53,11 @@ esac
 S
 cat > "$T/bin/secret-tool" <<'S'
 #!/bin/sh
+# lookup service vm-agent-bridge <attribute> <ref>
+if [ "$4" = vm-encryption ]; then
+  case "${STUB_VMSECRET:-ok}" in missing) exit 1 ;; empty) exit 0 ;; wrong) printf 'not the image pw' ;; *) printf 'image pw' ;; esac
+  exit 0
+fi
 case "${STUB_SECRET:-ok}" in missing) exit 1 ;; empty) exit 0 ;; wrong) printf wrong ;; *) printf dummy ;; esac
 S
 chmod +x "$T"/bin/*
@@ -65,6 +77,7 @@ no_login() { ! grep -Eq 'pw=(EMPTY|set)' "$STUB_LOG"; }
 call "$w" status
 check "status: 0, and the Auth line shows vmrun's answer, not the [AppLoader] note" \
   '[ $rc = 0 ] && grep -q "^Auth (user) : OK (Process list: 2)$" <<<"$out"'
+check "status: no -vp for a VM without vmEncryption in the config" '! grep -q "vp=set" "$STUB_LOG"'
 STUB_MODE=off call "$w" status;        check "status: 10 when the VM is off" '[ $rc = 10 ] && no_login'
 STUB_MODE=tools_down call "$w" status; check "status: 13 when VMware Tools are not running" '[ $rc = 13 ]'
 STUB_SECRET=wrong call "$w" status;    check "status: 11 for a wrong password" '[ $rc = 11 ]'
@@ -116,7 +129,38 @@ printf 'exit 4\n' > "$g/r.sh"; call "$w" run "$g/r.sh"; check "run: passes vmrun
 printf 'sleep 1; echo x > "%s/nw"\n' "$g" > "$g/nw.sh"; call "$w" run "$g/nw.sh" --no-wait; sleep 2
 check "run --no-wait: returns 0 and the script finishes later" '[ $rc = 0 ] && [ -f "$g/nw" ]'
 call "$w" raw listProcessesInGuest; check "raw" '[ $rc = 0 ] && grep -q "Process list: 2" <<<"$out"'
-call "$w" reboot; check "reboot: soft reset, no login" '[ $rc = 0 ] && grep -q "^reset pw=none args=soft$" "$STUB_LOG"'
+call "$w" reboot; check "reboot: soft reset, no login" '[ $rc = 0 ] && grep -q "^reset pw=none vp=none args=soft$" "$STUB_LOG"'
+
+# ---- encrypted image. The fake's two error texts were seen from the real vmrun on Linux
+# (Workstation 26.5), after "Error: Cannot open VM: <path>, ", with exit code 255.
+plain_cfg="$(cat "$VM_AGENT_BRIDGE_CONFIG")"
+no_vmrun() { [ ! -s "$STUB_LOG" ]; }
+export STUB_VP='image pw'
+call "$w" status
+check "encrypted image without vmEncryption: status 11, vmrun's message is shown" \
+  '[ $rc = 11 ] && grep -q "password is required" <<<"$out"'
+jq '.vmEncryption={store:"secret-tool",ref:"vmware-vm-encryption-123"}' <<<"$plain_cfg" > "$VM_AGENT_BRIDGE_CONFIG"
+call "$w" status
+check "encrypted image: status 0, and every vmrun call carries -vp" \
+  '[ $rc = 0 ] && ! grep -q "vp=none" "$STUB_LOG" && grep -q "^listProcessesInGuest pw=set vp=set" "$STUB_LOG"'
+call "$w" job "$T/a.sh"; check "encrypted image: job returns 7" '[ $rc = 7 ] && ! grep -q "vp=none" "$STUB_LOG"'
+call "$w" reboot; check "encrypted image: reboot carries -vp and no login" '[ $rc = 0 ] && grep -q "^reset pw=none vp=set args=soft$" "$STUB_LOG"'
+STUB_VMSECRET=wrong call "$w" status; check "encrypted image, wrong image password: status 11" '[ $rc = 11 ] && grep -q "Incorrect password" <<<"$out"'
+for v in status "job $T/a.sh" reboot "raw listSnapshots"; do
+  # shellcheck disable=SC2086
+  STUB_VMSECRET=missing call "$w" $v; check "unreadable image password, $v: exit 1 and vmrun is not called" '[ $rc = 1 ] && no_vmrun'
+  # shellcheck disable=SC2086
+  STUB_VMSECRET=empty call "$w" $v;   check "empty image password, $v: exit 1 and vmrun is not called" '[ $rc = 1 ] && no_vmrun'
+done
+jq '.vmEncryption={store:"dpapi",ref:"vmware-vm-encryption.cred"}' <<<"$plain_cfg" > "$VM_AGENT_BRIDGE_CONFIG"
+call "$w" status
+check "vmEncryption copied from a Windows config (dpapi): exit 1, names the Unix setup script" \
+  '[ $rc = 1 ] && no_vmrun && grep -q "new-vm-encryption-credential.sh" <<<"$out"'
+jq '.vmEncryption={store:"secret-tool"}' <<<"$plain_cfg" > "$VM_AGENT_BRIDGE_CONFIG"
+call "$w" status; check "vmEncryption without ref: exit 1 and vmrun is not called" '[ $rc = 1 ] && no_vmrun'
+jq '.vmEncryption=null' <<<"$plain_cfg" > "$VM_AGENT_BRIDGE_CONFIG"
+STUB_VP='' call "$w" status; check "vmEncryption null: treated as an ordinary VM" '[ $rc = 0 ] && ! grep -q "vp=set" "$STUB_LOG"'
+unset STUB_VP
 
 [ "$fails" = 0 ] || { echo "$fails check(s) failed"; exit 1; }
 echo "All checks passed."

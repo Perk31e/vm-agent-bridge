@@ -27,7 +27,7 @@ vm-agent-bridge는 그 문제를 푸는 작고 단순한 패턴입니다.
 
 | 백엔드 | 호스트 | 자격 증명 전달 경로 | 상태 |
 |---|---|---|---|
-| VMware Workstation / Fusion (`vmrun`) | Windows, macOS, Linux | 래퍼 → `vmrun -gu/-gp` | **검증됨** (Windows 호스트, Windows 11 게스트) |
+| VMware Workstation / Fusion (`vmrun`) | Windows, macOS, Linux | 래퍼 → `vmrun -gu/-gp` | **검증됨** (Windows 호스트와 Windows 11 게스트, Linux 호스트와 Linux 게스트) |
 | VirtualBox (`VBoxManage guestcontrol`) | Windows, macOS, Linux | 래퍼 → `--passwordfile` (`.sh`는 파이프, `.ps1`은 잠긴 cred 디렉토리의 임시 파일) | 참조 구현, 미검증 |
 | Hyper-V (PowerShell Direct) | Windows | `Invoke-Command -VMName -Credential` (평문 노출 없음) | **검증됨** (Windows 11 Pro 호스트, Windows 11 게스트; 래퍼는 관리자 권한으로 실행) |
 | libvirt / QEMU (`virsh` + qemu-guest-agent) | Linux | 불필요 (게스트 에이전트가 root로 실행) | **검증됨** (KVM을 쓰는 Ubuntu 26.04 호스트, Ubuntu 24.04 게스트); Windows 게스트는 미확인 |
@@ -138,14 +138,21 @@ PowerShell 래퍼에는 제한이 없고, `job`/`push`/`pull`/`run`/`reboot`도 
 - [ ] **실제 VirtualBox와 Hyper-V 게스트에서 종료 코드 13 확인.** 이제 모든 래퍼에 있지만, 이 둘은
       가짜로만 시험했습니다. VirtualBox는 7.1 소스에 있는 오류 문구로, Hyper-V는 로그인이 실패했을
       때 VM의 heartbeat가 없는지로 판단합니다.
-- [ ] **`vmrun-guest.sh run`: 게스트 프로그램이 실패하면 Linux나 macOS의 `vmrun`은 어떤 종료 코드를
-      돌려주는가.** `run`은 `vmrun`의 코드를 그대로 전달합니다. 그 값이 항상 255라면 실제 코드는
-      `vmrun`의 메시지에만 있습니다. `job`은 로그에서 코드를 읽으므로 영향이 없습니다.
-- [ ] **`vmrun-guest.sh`의 실제 게스트 검증.** 베어메탈 Linux 호스트(또는 Fusion이 있는 Mac)가
-      필요합니다. Hyper-V 안에 중첩해서 시도했을 때는 호스트 VM이 리셋됐습니다.
-      `docs/known-issues.md` 9번을 보세요.
-- [ ] **암호화된 VM 이미지는 `vmrun-guest.ps1`에서만 동작합니다.** `vmrun-guest.sh`는 `-vp`를
-      넘기지 않고, 이미지 비밀번호를 저장하는 Unix용 setup 스크립트도 없습니다.
+- [x] **`vmrun-guest.sh run`: 게스트 프로그램이 실패하면 Linux의 `vmrun`은 어떤 종료 코드를
+      돌려주는가.** 게스트 프로그램의 코드를 그대로 돌려줍니다. 7로 끝나는 스크립트에서
+      `Guest program exited with non-zero exit code: 7`과 종료 코드 7이 나왔습니다(Workstation 26.5).
+      Fusion이 있는 macOS는 확인하지 않았습니다.
+- [x] **`vmrun-guest.sh`의 실제 게스트 검증.** Linux 호스트와 Linux 게스트로 확인했습니다
+      (Ubuntu 26.04의 Workstation 26.5, Ubuntu 24.04 게스트): `status`, `push`, `pull`, `run`,
+      `run --no-wait`, `job`, `reboot`, `raw`. 호스트 자체가 Hyper-V VM이어서 게스트 호출마다
+      30~80초가 걸렸습니다. `docs/known-issues.md` 9번을 보세요.
+- [x] **Unix 호스트에서 켜진 암호화 VM의 실제 검증.** 같은 Linux 호스트에서 확인했습니다. 실제
+      `vmrun`으로 설정 스크립트를 실행한 뒤, 켜진 암호화 게스트에서 시작, `status`, `push`, `pull`,
+      `run`, `run --no-wait`, `job`을 확인했습니다. `vmEncryption` 항목이 없으면 `status`는 11과
+      `A password is required for this operation`으로 끝납니다.
+- [ ] **`vmrun-guest.sh`에서 아직 확인하지 못한 것.** macOS(Fusion과 키체인 경로), `.sh` 래퍼로
+      다루는 Windows 게스트, 있는 게스트 계정에 틀린 비밀번호로 로그인하는 경우, 암호화 게스트의
+      재부팅 전체 과정.
 
 앞의 세 항목의 배경: `docs/known-issues.md` 8번.
 

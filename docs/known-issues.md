@@ -296,12 +296,13 @@ Limits of automatic logon:
   `CreateVm/ERROR_TIMEOUT` remained after logon and went away only after raising
   `kernelBootTimeout` and `distributionStartTimeout` in `.wslconfig`.
 
-## 9. VMware Workstation inside a Hyper-V guest can reset that guest (nested, Linux host)
+## 9. VMware Workstation inside a Hyper-V guest: very slow, and it once reset that guest
 
-Seen once, 2027-01-01, while trying to verify `vmrun-guest.sh`. Not reproduced on purpose.
+Setup: Windows 11 Pro with Hyper-V -> Ubuntu 26.04 VM (kernel 7.0.0-56, 4 vCPU, nested
+virtualization exposed, Secure Boot off) -> VMware Workstation 26.5 for Linux -> Ubuntu 24.04
+guest. Microsoft does not support third-party virtualization software inside a Hyper-V VM.
 
-Setup: Windows 11 Pro with Hyper-V -> Ubuntu 26.04 VM (kernel 7.0.0-56, nested virtualization
-exposed, Secure Boot off) -> VMware Workstation 26H2 for Linux -> Ubuntu 24.04 guest.
+**The reset.** Seen once, 2027-01-01. Not reproduced on purpose.
 
 - `vmrun start ... nogui` returned 0 and the guest booted, but very slowly: a login prompt after
   more than 7 minutes, and the VMware Tools heartbeat came and went.
@@ -315,5 +316,30 @@ That the nested VMware guest caused the reset is an inference from the timing an
 earlier monitor panic. A KVM guest in the same Ubuntu VM ran all the libvirt tests without
 trouble.
 
-Do not use this arrangement to test the VMware wrapper: the reset takes the whole Linux VM
-with it, including unsaved work. Use a Linux host on bare metal.
+**It can also work.** Later the same day another guest ran there for about two hours over three
+starts, with no panic and no reset, and `vmrun-guest.sh` passed all its live checks (plain and
+encrypted image). So the reset does not happen every time.
+
+**The slowness.** A first boot took 8 to 13 minutes to a working login, a reboot about 13.5
+minutes, one `status` about 37 s, a 300 KB `push` about 80 s, a `job` about 2 minutes. While the
+guest boots, `status` gives 13 for many minutes; on a first boot it can give 11 until the account
+exists. Set polling limits accordingly.
+
+Measured while the guest ran:
+
+- In Ubuntu: the VMware vcpu thread used one full core, nearly all of it system time. No steal,
+  no I/O wait, no swapping. `vmrun` calls that do not reach the guest took 0.3 s.
+- VMware used VT-x and EPT (`Monitor Mode: CPL0`), so it is not binary translation.
+- On the Windows host, for the busiest virtual processor of the Ubuntu VM: 8-13 % guest run
+  time, 81-89 % hypervisor run time, about 170,000 intercepts/s. About 60,000 nested SLAT soft
+  page faults/s account for most of it. VMXON, VMPTRLD, INVEPT and INVVPID each ran about
+  2,500 times/s, at exactly equal rates; VMREAD and VMWRITE emulation 50/s or less.
+
+Reading (inferred from the rates, not traced): VMware's monitor turns VMX on and invalidates its
+EPT context at every switch between the monitor and Linux, and Hyper-V then refills its shadow
+nested page tables, about 24 faults per switch. More vCPUs or memory would not help. KVM in the
+same Ubuntu VM uses Hyper-V's Enlightened VMCS and booted a like guest in 16 s.
+
+Do not rely on this arrangement: it is slow, unsupported, and the reset takes the whole Linux VM
+with it, including unsaved work. On a Linux VM under Hyper-V use KVM (`virsh-guest.sh`); for
+VMware use a Linux host on bare metal.

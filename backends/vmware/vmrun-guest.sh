@@ -3,13 +3,17 @@
 # Same verbs as vmrun-guest.ps1:
 #   status [--profile p] | push <host> <guest> | pull <guest> <host> | run <guestScript> [--no-wait]
 #   reboot | job <hostScript> [--profile p] | raw <vmrunCommand> [args...]
-# Status: reference implementation (written against the vmrun manual). Exercised only against a
-# fake vmrun (tests/test-vmrun-stub.sh), not yet on a live guest from a Unix host.
+# Status: checked against a fake vmrun (tests/test-vmrun-stub.sh) and on a live Linux guest from a
+# Linux host (Workstation 26.5, Ubuntu 24.04 guest): status, push, pull, run, job, reboot, raw.
+# Not yet: macOS with Fusion, and a Windows guest. "run" exits with the guest program's own exit
+# code (vmrun on Linux passes it through).
 # Exit codes of "status": 0 ok, 10 VM not running, 11 login failed, 13 VMware Tools not running
 # or not answering. push, pull, run and job also stop with 10 when the VM is not running.
-# Not supported here: encrypted VM images. This script never passes -vp and ignores vmEncryption in
-# config.json, so vmrun stops with "A password is required for this operation". Only
-# vmrun-guest.ps1 on a Windows host handles them.
+# Encrypted VM images: when config.json has "vmEncryption" (written by
+# setup/unix/new-vm-encryption-credential.sh), every vmrun call gets -vp <image password>, as in
+# vmrun-guest.ps1. Checked with the real vmrun on Linux, on a powered-off and on a running
+# encrypted VM (start, status, push, pull, run, job). Without the entry, "status" on a running
+# encrypted VM ends with 11 and vmrun's "A password is required for this operation".
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../../lib/common.sh
@@ -28,6 +32,8 @@ done
 
 vab_load_config
 [ "$VAB_BACKEND" = "vmware" ] || echo "warning: config backend is '$VAB_BACKEND', using vmware wrapper" >&2
+# Before the first vmrun call. A stored image password that cannot be read ends the script with 1.
+vab_load_vm_encryption
 
 if [ -n "${VMRUN:-}" ]; then vmrun="$VMRUN"
 elif command -v vmrun >/dev/null 2>&1; then vmrun="$(command -v vmrun)"
@@ -38,11 +44,13 @@ host_type="ws"; [ "$(uname -s)" = "Darwin" ] && host_type="fusion"
 # "status" puts a time limit in front of its probes when the host has one (coreutils timeout;
 # macOS ships none, "brew install coreutils" gives gtimeout). Empty for the other verbs.
 bound=()
-vmrun_plain() { ${bound[@]+"${bound[@]}"} "$vmrun" -T "$host_type" "$@"; }
+# -vp unlocks an encrypted image; empty array for an ordinary VM. It comes before -gu/-gp.
+vp=(); [ -z "$VAB_VM_PW" ] || vp=(-vp "$VAB_VM_PW")
+vmrun_plain() { ${bound[@]+"${bound[@]}"} "$vmrun" -T "$host_type" ${vp[@]+"${vp[@]}"} "$@"; }
 # Needs vab_load_auth first. Without a loaded password it does not call vmrun at all.
 vmrun_auth() {
   vab_require_auth || return 1
-  ${bound[@]+"${bound[@]}"} "$vmrun" -T "$host_type" -gu "$VAB_AUTH_USER" -gp "$VAB_AUTH_PW" "$@"
+  ${bound[@]+"${bound[@]}"} "$vmrun" -T "$host_type" ${vp[@]+"${vp[@]}"} -gu "$VAB_AUTH_USER" -gp "$VAB_AUTH_PW" "$@"
 }
 # The list is captured first: "vmrun list | grep -q" can end vmrun with SIGPIPE, and with
 # pipefail a running VM would then be reported as not running.
@@ -84,9 +92,11 @@ case "$cmd" in
     vab_status_limit
     tools="$(vmrun_plain checkToolsState "$VAB_VM" 2>/dev/null || true)"
     echo "Tools     : ${tools:-unknown}"
-    # vmrun prints its errors on stdout and "[AppLoader] ..." notes on stderr (Linux host).
+    # vmrun prints its errors on stdout and, on a Linux host, a two-line note first: "[AppLoader]
+    # Use shipped ..." and 'An up-to-date "libaio" or "libaio1" package ...' (seen on Workstation
+    # for Linux; which stream the second line uses was not separated).
     rc=0; out="$(vmrun_auth listProcessesInGuest "$VAB_VM" 2>&1)" || rc=$?
-    out="$(printf '%s\n' "$out" | grep -v '^\[AppLoader\]' || true)"
+    out="$(printf '%s\n' "$out" | grep -v -e '^\[AppLoader\]' -e '^An up-to-date "libaio"' || true)"
     if [ "$rc" = 0 ]; then echo "Auth ($profile) : OK ($(printf '%s\n' "$out" | head -n1))"
     elif vab_timed_out "$rc"; then
       echo "Auth ($profile) : UNREACHABLE - guest agent did not answer within $limit s (VM_AGENT_BRIDGE_STATUS_TIMEOUT)"; exit 13
