@@ -179,6 +179,7 @@ done
 (cd "$T/h" && "$w" pull "$g/p/n.txt" rel.txt) >/dev/null 2>&1; check "pull to a relative name" '[ -f "$T/h/rel.txt" ]'
 STUB_SECRET=wrong call "$w" pull "$g/b" "$T/dl"; check "pull: 11 for a refused login" '[ $rc = 11 ]'
 STUB_ERR='Error starting guest session (current status is: error)' call "$w" status; check "status: 13 while the guest service comes up" '[ $rc = 13 ]'
+for e in -1073741502 VERR_DUPLICATE; do STUB_ERR="Waiting for guest process failed: $e" call "$w" status; check "status: 13 while the guest shuts down ($e)" '[ $rc = 13 ]'; done
 STUB_ERR='something else' call "$w" status; check "status: 1, not 11, for any other error" '[ $rc = 1 ]'
 STUB_MODE=off call "$w" push "$T/b" "$g"; check "push: 10 when the VM is off" '[ $rc = 10 ] && no_login'
 printf 'exit 4\n' > "$g/r.sh"; call "$w" run "$g/r.sh"; check "run: returns the exit code (4)" '[ $rc = 4 ]'

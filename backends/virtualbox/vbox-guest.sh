@@ -126,6 +126,7 @@ case "$cmd" in
     vab_status_limit
     rc=0; out="$(vbox_guest run "${who[@]}" 2>&1)" || rc=$?
     # The texts are those of GuestSessionImpl.cpp, GuestProcessImpl.cpp and GuestCtrlImpl.cpp (7.1).
+    # The last two for 13 were seen on 7.2.24 while the guest shuts down; -1073741502 is 0xC0000142.
     if [ "$rc" = 0 ]; then
       echo "Auth ($profile) : OK ($out)"
       if [ "$VAB_GUEST_OS" = "windows" ]; then
@@ -137,7 +138,7 @@ case "$cmd" in
       fi
     elif vab_timed_out "$rc"; then
       echo "Auth ($profile) : UNREACHABLE - guest did not answer within $limit s (VM_AGENT_BRIDGE_STATUS_TIMEOUT)"; exit 13
-    elif grep -Eqi 'execution service is not (ready|available)|Guest Additions are not installed or not ready|did not respond within time|Error starting guest session \(current status is' <<<"$out"; then
+    elif grep -Eqi 'execution service is not (ready|available)|Guest Additions are not installed or not ready|did not respond within time|Error starting guest session \(current status is|Waiting for guest process failed: (-1073741502|VERR_DUPLICATE)' <<<"$out"; then
       echo "Auth ($profile) : UNREACHABLE - $out"; exit 13
     # 11 tells the caller not to try again, so only a refused login gives it.
     elif grep -Eqi "$login_refused" <<<"$out"; then echo "Auth ($profile) : FAILED - $out"; exit 11

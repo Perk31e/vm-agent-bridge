@@ -177,8 +177,9 @@ switch ($Command) {
         $who = if ($cfg.guestOS -eq 'windows') { @('--wait-stdout', '--', 'C:\Windows\System32\whoami.exe') } else { @('--wait-stdout', '--', '/usr/bin/id', '-un') }
         $limit = Get-VabStatusTimeout
         $out = Invoke-VBoxGuest 'run' $who $limit
-        # 13: the Guest Additions are not ready or do not answer. Same texts as in vbox-guest.sh.
-        if ($script:rc -ne 0 -and ($out -join ' ') -match '^no answer within|execution service is not (ready|available)|Guest Additions are not installed or not ready|did not respond within time|Error starting guest session \(current status is') {
+        # 13: the Guest Additions are not ready or do not answer. Same texts as in vbox-guest.sh. The
+        # last two were seen on 7.2.24 while the guest shuts down; -1073741502 is 0xC0000142.
+        if ($script:rc -ne 0 -and ($out -join ' ') -match '^no answer within|execution service is not (ready|available)|Guest Additions are not installed or not ready|did not respond within time|Error starting guest session \(current status is|Waiting for guest process failed: (-1073741502|VERR_DUPLICATE)') {
             Write-Host ("Auth ({0}) : UNREACHABLE - {1}" -f $Profile, (($out -join ' ').Trim())); exit 13
         }
         # 11 tells the caller not to try again, so only a refused login gives it.

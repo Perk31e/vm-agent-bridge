@@ -103,6 +103,8 @@ a parameter that does not exist, because Windows reports those before the script
     into Russian and Turkish only (7.1 source), and it takes the language from its own setting or
     from the already running VBoxSVC, so `LC_ALL=C` on the wrapper would not be enough. With
     those two languages an unreachable guest or a refused login shows as `1`.
+  - After `reboot`, `status` still gives `0` for some seconds, then `13`, then `0` again (67 s in all
+    on the tested Windows 11 guest). Wait for the `13` first, or wait about 15 s before polling.
   - While the VM is starting or its saved state is being restored, `status` gives `13`, not `10`.
   - `copyto`/`copyfrom` of 7.2.24 take `--target-directory` as the name of the new file and refuse
     an existing folder. The wrappers therefore always pass a full file name. In `push` and `pull` a
