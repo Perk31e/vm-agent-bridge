@@ -15,7 +15,8 @@ if [ "$1" = showvminfo ]; then
   [ "$STUB_MODE" = locked ] && { echo "VBoxManage: error: An unexpected process (PID=0x1) has tried to lock the machine, while only the process started by LaunchVMProcess (PID=0x2) is allowed" >&2; exit 1; }
   # busy: always refused. busy1: refused once, then answered.
   if [ "$STUB_MODE" = busy ] || { [ "$STUB_MODE" = busy1 ] && [ ! -e "$STUB_LOG.once" ]; }; then
-    : > "$STUB_LOG.once"; echo "VBoxManage: error: The machine 'v' already has a lock request pending" >&2; exit 1
+    # Half of the output and then an error, as seen with the real one.
+    : > "$STUB_LOG.once"; echo 'VMState="poweroff"'; echo "VBoxManage: error: The object is not ready" >&2; exit 1
   fi
   [ "$STUB_MODE" = missing ] && { echo "VBoxManage: error: Could not find a registered machine" >&2; exit 1; }
   if [ "$STUB_MODE" = off ]; then echo 'VMState="poweroff"'; elif [ "$STUB_MODE" = starting ]; then echo 'VMState="starting"'; elif [ "$STUB_MODE" = gap ]; then echo 'VMState="poweroff"'; echo 'SessionName="GUI/Qt"'; else echo 'VMState="running"'; fi

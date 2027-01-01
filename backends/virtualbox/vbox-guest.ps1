@@ -109,12 +109,13 @@ function ConvertFrom-VBoxRunCode([int]$Code) {
 }
 
 function Get-VmInfo {
-    # VBoxManage locks the VM for a moment, so calls at the same time refuse each other (seen on
-    # 7.2.24). That passes: try again for a few seconds.
-    foreach ($try in 1..5) {
+    # showvminfo locks the VM for a moment, so calls at the same time make each other fail, with
+    # several texts and even after half of the output (seen on 7.2.24). That passes: try again,
+    # except for the two errors that do not. The pause is random, or the calls would meet again.
+    foreach ($try in 1..6) {
         $info = Invoke-VBoxPlain @('showvminfo', $vm, '--machinereadable')
-        if ($script:rc -eq 0 -or ($info -join ' ') -notmatch 'lock request pending') { break }
-        if ($try -lt 5) { Start-Sleep -Seconds 1 }
+        if ($script:rc -eq 0 -or ($info -join ' ') -match 'Could not find a registered machine|only the process started by LaunchVMProcess') { break }
+        if ($try -lt 6) { Start-Sleep -Milliseconds (Get-Random -Maximum 1900) }
     }
     return $info
 }
@@ -124,7 +125,7 @@ function Get-VmBusyReason([string[]]$Info) {
     if ($script:rc -eq 0) { return '' }
     $text = $Info -join ' '
     if ($text -match 'only the process started by LaunchVMProcess') { return 'the VM is starting' }
-    if ($text -match 'lock request pending') { return 'another VBoxManage call is using the VM' }
+    if ($text -match 'lock request pending|The object is not ready|The session is not locked|Failed to assign the machine') { return 'another VBoxManage call is using the VM' }
     return ''
 }
 

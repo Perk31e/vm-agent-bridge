@@ -111,12 +111,14 @@ a parameter that does not exist, because Windows reports those before the script
   - After `reboot`, `status` gives `13` until the guest is back (53 s on the tested Windows 11 guest,
     29 s on Ubuntu). It can still give `0` right after the call: wait for the `13` first, or wait
     about 15 s before polling.
-  - VBoxManage locks the VM for a moment, so calls at the same time can refuse each other
-    (`already has a lock request pending`). The wrapper tries again for about 4 s, then gives `13`.
+  - `showvminfo` locks the VM for a moment, so calls at the same time make each other fail
+    (`The object is not ready`, `already has a lock request pending`, and others). The wrapper tries
+    up to six times, then gives `13`.
   - While the VM is starting or its saved state is being restored, `status` gives `13`, not `10`.
     Early in a start 7.2.24 still says `VMState="poweroff"`, for up to 30 s, but with a
     `SessionName`; that gives `13` too. An open settings window of a VM that is off may look the
-    same (not tested). The other verbs give `10` until the VM runs.
+    same (not tested). The other verbs give `10` until the VM runs, or `13` while `showvminfo` is
+    refused.
   - `copyto`/`copyfrom` of 7.2.24 take `--target-directory` as the name of the new file and refuse
     an existing folder. The wrappers therefore always pass a full file name. In `push` and `pull` a
     destination is a folder when it exists as one, ends with a separator, or has a last part
