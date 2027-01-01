@@ -28,6 +28,9 @@ if [ -n "${STUB_VP:-}" ] && [ "$c" != list ]; then
 fi
 if [ "$c" != list ] && [ "$c" != checkToolsState ] && [ "$STUB_MODE" = tools_down ]; then
   echo 'Error: The VMware Tools are not running in the virtual machine'; exit 255; fi
+# The second text vmrun has for the same state, seen live from a copy to a slow guest.
+if [ "$c" != list ] && [ "$c" != checkToolsState ] && [ "$STUB_MODE" = tools_down_guest ]; then
+  echo 'Error: VMware Tools are not running in the guest'; exit 255; fi
 if [ "$gp" != UNSET ] && [ "$gp" != dummy ]; then echo 'Error: Invalid user name or password for the guest OS'; exit 255; fi
 case "$c" in
   list) if [ "$STUB_MODE" = off ]; then echo 'Total running VMs: 0'; else echo 'Total running VMs: 1'; echo "$STUB_VM"; fi ;;
@@ -154,7 +157,12 @@ check "push and pull round-trip" '[ $r1 = 0 ] && [ $rc = 0 ] && cmp -s "$T/b" "$
 for v in "push $T/b $T/gx" "pull $T/gx $T/b2" "run $T/gx"; do
   # shellcheck disable=SC2086
   STUB_SECRET=wrong call "$w" $v; check "$v: 11 after one refused login" '[ $rc = 11 ] && [ "$(grep -c pw=set "$STUB_LOG")" = 1 ] && grep -q "Invalid user name" <<<"$out"'
+  for m in tools_down tools_down_guest; do
+    # shellcheck disable=SC2086
+    STUB_MODE=$m call "$w" $v; check "$v: 13 when VMware Tools do not answer ($m)" '[ $rc = 13 ] && grep -q "Tools are not running" <<<"$out"'
+  done
 done
+STUB_MODE=tools_down_guest call "$w" status; check "status: 13 for the second Tools text" '[ $rc = 13 ]'
 mkdir -p "$g/d" "$T/hd"; call "$w" push "$T/b" "$g/d/"; check "push to a folder with a final slash" '[ $rc = 0 ] && cmp -s "$T/b" "$g/d/b"'
 call "$w" pull "$g/d/b" "$T/hd"; check "pull into an existing folder" '[ $rc = 0 ] && cmp -s "$T/b" "$T/hd/b" && grep -q "^pulled .* -> $T/hd/b\$" <<<"$out"'
 STUB_MODE=off call "$w" push "$T/b" "$g/b"; check "push: 10 when the VM is off" '[ $rc = 10 ] && no_login'

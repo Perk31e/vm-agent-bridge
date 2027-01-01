@@ -8,7 +8,8 @@
 # Not yet: macOS with Fusion, and a Windows guest. "run" exits with the guest program's own exit
 # code (vmrun on Linux passes it through).
 # Exit codes of "status": 0 ok, 10 VM not running, 11 login failed, 13 VMware Tools not running
-# or not answering. push, pull, run and job also stop with 10 when the VM is not running.
+# or not answering. push, pull, run and job also stop with 10 when the VM is not running, with 11
+# after a refused login and with 13 when VMware Tools do not answer.
 # Encrypted VM images: when config.json has "vmEncryption" (written by
 # setup/unix/new-vm-encryption-credential.sh), every vmrun call gets -vp <image password>, as in
 # vmrun-guest.ps1. Checked with the real vmrun on Linux, on a powered-off and on a running
@@ -61,12 +62,16 @@ require_running() { is_running || { require_vmx; echo "vm-agent-bridge: VM '$VAB
 # vmrun's texts for a refused guest login, then those for a wrong or missing image password.
 login_refused='Invalid user name or password|Incorrect password|password is required|Authentication for encrypted virtual machine failed'
 # vmrun_op <args...>: one guest call for push, pull and run. vmrun prints its errors on stdout.
-# Returns vmrun's code, or 11 for a refused login.
+# Returns vmrun's code, 11 for a refused login, or 13 when VMware Tools do not answer. vmrun has
+# two texts for that: "The VMware Tools are not running in the virtual machine" and "VMware Tools
+# are not running in the guest" (the second seen live from copyFileFromHostToGuest on a slow
+# guest; the file had arrived all the same, so after 13 check before you repeat a "run").
 vmrun_op() {
   local o rc=0
   o="$(vmrun_auth "$@")" || rc=$?
   [ -z "$o" ] || printf '%s\n' "$o"
   if [ "$rc" != 0 ] && grep -Eqi "$login_refused" <<<"$o"; then return 11; fi
+  if [ "$rc" != 0 ] && grep -qi 'Tools are not running' <<<"$o"; then return 13; fi
   return "$rc"
 }
 # Sets the array "ia". Not printed and read back with mapfile: that needs bash 4, and macOS
