@@ -86,9 +86,29 @@ parent_dir() {  # parent_dir <path> <separator>
   case "$d" in ''|[A-Za-z]:) d="$d$2" ;; esac
   printf '%s\n' "$d"
 }
-vm_state() { "$vbox" showvminfo "$VAB_VM" --machinereadable 2>/dev/null | sed -n 's/^VMState="\(.*\)"$/\1/p'; }
+# read_info: sets "info" and "info_rc". VBoxManage locks the VM for a moment, so calls at the same
+# time refuse each other (seen on 7.2.24). That passes: try again for a few seconds.
+read_info() {
+  local try
+  for try in 1 2 3 4 5; do
+    info_rc=0; info="$("$vbox" showvminfo "$VAB_VM" --machinereadable 2>&1)" || info_rc=$?
+    [ "$info_rc" != 0 ] && grep -q 'lock request pending' <<<"$info" || return 0
+    [ "$try" = 5 ] || sleep 1
+  done
+}
+# While startvm prepares the VM, showvminfo itself is refused with the first text (seen on 7.2.24).
+info_busy() {
+  if grep -q 'only the process started by LaunchVMProcess' <<<"$info"; then echo 'the VM is starting'
+  elif grep -q 'lock request pending' <<<"$info"; then echo 'another VBoxManage call is using the VM'
+  else return 1; fi
+}
 require_running() {
-  local s; s="$(vm_state || true)"
+  local s why; read_info
+  if [ "$info_rc" != 0 ]; then
+    if why="$(info_busy)"; then echo "vm-agent-bridge: VM '$VAB_VM' is not ready: $why" >&2; exit 13; fi
+    echo "$info" >&2; vab_die "showvminfo failed"
+  fi
+  s="$(echo "$info" | sed -n 's/^VMState="\(.*\)"$/\1/p')"
   [ "$s" = "running" ] || { echo "vm-agent-bridge: VM '$VAB_VM' is not running (state: ${s:-unknown})" >&2; exit 10; }
 }
 # run_code <code>: "guestcontrol run" returns the guest's exit code plus 32, and 126 for every code
@@ -105,11 +125,10 @@ run_args() {
 
 case "$cmd" in
   status)
-    rc=0; info="$("$vbox" showvminfo "$VAB_VM" --machinereadable 2>&1)" || rc=$?
-    if [ "$rc" != 0 ]; then
-      # While startvm prepares the VM, showvminfo itself is refused with this text (seen on 7.2.24).
-      if grep -q 'only the process started by LaunchVMProcess' <<<"$info"; then
-        echo "VM        : $VAB_VM"; echo "Auth ($profile) : UNREACHABLE - the VM is starting"; exit 13
+    read_info
+    if [ "$info_rc" != 0 ]; then
+      if why="$(info_busy)"; then
+        echo "VM        : $VAB_VM"; echo "Auth ($profile) : UNREACHABLE - $why"; exit 13
       fi
       echo "$info" >&2; vab_die "showvminfo failed"
     fi

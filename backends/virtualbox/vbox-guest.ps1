@@ -108,8 +108,30 @@ function ConvertFrom-VBoxRunCode([int]$Code) {
     return $Code
 }
 
+function Get-VmInfo {
+    # VBoxManage locks the VM for a moment, so calls at the same time refuse each other (seen on
+    # 7.2.24). That passes: try again for a few seconds.
+    foreach ($try in 1..5) {
+        $info = Invoke-VBoxPlain @('showvminfo', $vm, '--machinereadable')
+        if ($script:rc -eq 0 -or ($info -join ' ') -notmatch 'lock request pending') { break }
+        if ($try -lt 5) { Start-Sleep -Seconds 1 }
+    }
+    return $info
+}
+
+function Get-VmBusyReason([string[]]$Info) {
+    # While startvm prepares the VM, showvminfo itself is refused with the first text (seen on 7.2.24).
+    if ($script:rc -eq 0) { return '' }
+    $text = $Info -join ' '
+    if ($text -match 'only the process started by LaunchVMProcess') { return 'the VM is starting' }
+    if ($text -match 'lock request pending') { return 'another VBoxManage call is using the VM' }
+    return ''
+}
+
 function Get-VmState {
-    $info = Invoke-VBoxPlain @('showvminfo', $vm, '--machinereadable')
+    $info = Get-VmInfo
+    $why = Get-VmBusyReason $info
+    if ($why) { Write-Error "VM '$vm' is not ready: $why" -ErrorAction Continue; exit 13 }
     if ($script:rc -ne 0) { Fail "showvminfo $vm" $info }
     return "$(($info | Where-Object { $_ -like 'VMState=*' }) -replace '^VMState=', '' -replace '"', '')"
 }
@@ -158,11 +180,11 @@ function Copy-ToGuest([string]$Source, [string]$GuestFile) {
 switch ($Command) {
 
     'status' {
-        $info = Invoke-VBoxPlain @('showvminfo', $vm, '--machinereadable')
-        # While startvm prepares the VM, showvminfo itself is refused with this text (seen on 7.2.24).
-        if ($script:rc -ne 0 -and ($info -join ' ') -match 'only the process started by LaunchVMProcess') {
+        $info = Get-VmInfo
+        $why = Get-VmBusyReason $info
+        if ($why) {
             Write-Host ("VM        : {0}" -f $vm)
-            Write-Host ("Auth ({0}) : UNREACHABLE - the VM is starting" -f $Profile); exit 13
+            Write-Host ("Auth ({0}) : UNREACHABLE - {1}" -f $Profile, $why); exit 13
         }
         if ($script:rc -ne 0) { Fail "showvminfo $vm" $info }
         $state = ($info | Where-Object { $_ -like 'VMState=*' }) -replace '^VMState=', '' -replace '"', ''

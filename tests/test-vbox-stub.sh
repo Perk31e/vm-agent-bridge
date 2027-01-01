@@ -13,6 +13,10 @@ cat > "$T/bin/VBoxManage" <<'S'
 #!/usr/bin/env bash
 if [ "$1" = showvminfo ]; then
   [ "$STUB_MODE" = locked ] && { echo "VBoxManage: error: An unexpected process (PID=0x1) has tried to lock the machine, while only the process started by LaunchVMProcess (PID=0x2) is allowed" >&2; exit 1; }
+  # busy: always refused. busy1: refused once, then answered.
+  if [ "$STUB_MODE" = busy ] || { [ "$STUB_MODE" = busy1 ] && [ ! -e "$STUB_LOG.once" ]; }; then
+    : > "$STUB_LOG.once"; echo "VBoxManage: error: The machine 'v' already has a lock request pending" >&2; exit 1
+  fi
   [ "$STUB_MODE" = missing ] && { echo "VBoxManage: error: Could not find a registered machine" >&2; exit 1; }
   if [ "$STUB_MODE" = off ]; then echo 'VMState="poweroff"'; elif [ "$STUB_MODE" = starting ]; then echo 'VMState="starting"'; elif [ "$STUB_MODE" = gap ]; then echo 'VMState="poweroff"'; echo 'SessionName="GUI/Qt"'; else echo 'VMState="running"'; fi
   echo 'GuestAdditionsRunLevel=2'; exit 0
@@ -99,6 +103,11 @@ STUB_MODE=gap call "$w" status; check "status: 13 for poweroff with a SessionNam
 call "$w" reboot; check "reboot: through the Guest Additions, no login" '[ $rc = 0 ] && grep -qx "controlvm reboot" "$STUB_LOG" && ! grep -q pw= "$STUB_LOG"'
 STUB_CONTROLVM=no STUB_SECRET=wrong call "$w" reboot; check "reboot: an older VBoxManage uses a login, 11 when it is refused" '[ $rc = 11 ]'
 STUB_MODE=off call "$w" reboot; check "reboot: 10 when the VM is off" '[ $rc = 10 ] && no_login'
+rm -f "$T"/*.once
+STUB_MODE=busy1 call "$w" status; check "status: a lock held by another call is waited for" '[ $rc = 0 ]'
+STUB_MODE=busy call "$w" status; check "status: 13 when the lock stays" '[ $rc = 13 ] && no_login'
+STUB_MODE=busy call "$w" run /tmp/x.sh; check "run: 13, not 10, when the lock stays" '[ $rc = 13 ] && no_login'
+STUB_MODE=missing call "$w" run /tmp/x.sh; check "run: 1, not 10, for an unknown VM" '[ $rc = 1 ] && no_login'
 STUB_MODE=locked call "$w" status; check "status: 13 while showvminfo is refused during a start" '[ $rc = 13 ] && no_login'
 STUB_MODE=missing call "$w" status; check "status: 1 and the message for an unknown VM" '[ $rc = 1 ] && no_login && grep -q "registered machine" <<<"$out"'
 STUB_SECRET=wrong call "$w" status; check "status: 11 for a wrong password" '[ $rc = 11 ]'
