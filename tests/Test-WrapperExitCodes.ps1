@@ -100,6 +100,10 @@ try {
     Invoke-Case 'vmrun status: 13 without a login when the Tools state is unknown' 13 0 $w @('status') @{ FAKE_TOOLS = 'unknown' }
     Invoke-Case "vmrun job: the script's code" 9 -1 $w @('job', $job)
     Invoke-Case 'vmrun job: 11 after one refused login' 11 1 $w @('job', $job) @{ FAKE_ERR = 'Error: Invalid user name or password for the guest OS'; FAKE_RC = '255' }
+    foreach ($a in @('push', $job, 'C:\w\a.cmd'), @('pull', 'C:\w\a.cmd', (Join-Path $dir 'p')), @('run', 'C:\w\a.cmd')) {
+        Invoke-Case "vmrun $($a[0]): 11 after one refused login" 11 1 $w $a @{ FAKE_ERR = 'Error: Invalid user name or password for the guest OS'; FAKE_RC = '255' }
+    }
+    Invoke-Case 'vmrun status: 1, not 11, for any other error' 1 1 $w @('status') @{ FAKE_TOOLS = 'running'; FAKE_ERR = 'Error: The operation was canceled'; FAKE_RC = '255' }
     Invoke-Case "vmrun push: vmrun's own code" 5 1 $w @('push', $job, 'C:\w\a.cmd') @{ FAKE_ERR = 'Error: disk full'; FAKE_RC = '5' }
 
     foreach ($a in @('push', $job, 'C:\w\a.cmd'), @('pull', 'C:\w\a.cmd', (Join-Path $dir 'p')), @('run', 'C:\w\a.cmd'), @('reboot'), @('job', $job)) {

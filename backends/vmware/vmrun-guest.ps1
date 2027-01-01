@@ -103,12 +103,16 @@ function Invoke-VmrunAuth([string[]]$Arguments, [int]$TimeoutSec = 0) {
     }
 }
 
+# vmrun's texts for a refused guest login, then those for a wrong or missing image password.
+$loginRefused = 'Invalid user name or password|Incorrect password|password is required|Authentication for encrypted virtual machine failed'
+
 function Fail([string]$What, [string[]]$Output) {
     $text = ($Output -join "`n").Trim()
     # Without "Continue" Write-Error ends the script with 1 and the code below is never used.
     Write-Error "$What failed (vmrun exit $script:rc)$(if ($text) { ": $text" })" -ErrorAction Continue
     $code = 1
     if ($script:rc) { $code = $script:rc }
+    if ($text -match $loginRefused) { $code = 11 }
     exit $code
 }
 
@@ -133,7 +137,7 @@ function Ensure-GuestWorkDir {
     if ($script:rc -ne 0 -and $text -notmatch 'not exist') {
         # Stop at the first refused login: every further call would be one more failed login and
         # could lock the guest account. Same codes as vmrun-guest.sh.
-        if ($text -match 'Invalid user name or password') { $script:rc = 11 }
+        if ($text -match $loginRefused) { $script:rc = 11 }
         elseif ($text -match 'Tools are not running') { $script:rc = 13 }
         Write-Error "The first guest call failed; the job was not started and no further login was tried: $text" -ErrorAction Continue
         exit $script:rc
@@ -200,8 +204,13 @@ switch ($Command) {
                 Write-Host ("Auth ({0}) : UNREACHABLE - {1} (guest agent down, guest rebooting or crashed, or too slow for the process-list probe; a working 'job' proves the guest is usable)" -f $Profile, $probeText)
                 exit 13
             }
-            Write-Host ("Auth ({0}) : FAILED - {1}" -f $Profile, $probeText)
-            exit 11
+            # 11 tells the caller not to try again, so only a refused login gives it.
+            if ($probeText -match "$loginRefused|Authentication failure") {
+                Write-Host ("Auth ({0}) : FAILED - {1}" -f $Profile, $probeText)
+                exit 11
+            }
+            Write-Host ("Auth ({0}) : UNKNOWN - vmrun exit {1}: {2}" -f $Profile, $script:rc, $probeText)
+            exit 1
         }
         $count = ($procs | Select-Object -First 1)
         Write-Host ("Auth ({0}) : OK ({1})" -f $Profile, $count)
@@ -215,15 +224,17 @@ switch ($Command) {
         $hostPath = (Resolve-Path -LiteralPath $Rest[0]).Path
         Assert-VmRunning
         if ($hostPath.Length -gt 200) { Write-Warning 'Host path is very long; vmrun copies have been seen to fail on long paths.' }
-        $out = Invoke-VmrunAuth @('copyFileFromHostToGuest', $vmx, $hostPath, $Rest[1])
-        if ($script:rc -ne 0) { Fail "push $hostPath -> $($Rest[1])" $out }
-        Write-Host "pushed $hostPath -> $($Rest[1])"
+        $dest = Join-VabCopyDest $hostPath $Rest[1] $(if ($cfg.guestOS -eq 'windows') { '\' } else { '/' }) $false
+        $out = Invoke-VmrunAuth @('copyFileFromHostToGuest', $vmx, $hostPath, $dest)
+        if ($script:rc -ne 0) { Fail "push $hostPath -> $dest" $out }
+        Write-Host "pushed $hostPath -> $dest"
         exit 0
     }
 
     'pull' {
         if ($Rest.Count -ne 2) { throw 'usage: pull <guestPath> <hostPath>' }
         $hostPath = [IO.Path]::GetFullPath($Rest[1])
+        $hostPath = Join-VabCopyDest $Rest[0] $hostPath ([string][IO.Path]::DirectorySeparatorChar) (Test-Path -LiteralPath $hostPath -PathType Container)
         Assert-VmRunning
         $out = Invoke-VmrunAuth @('copyFileFromGuestToHost', $vmx, $Rest[0], $hostPath)
         if ($script:rc -ne 0) { Fail "pull $($Rest[0]) -> $hostPath" $out }

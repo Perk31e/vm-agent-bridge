@@ -150,6 +150,12 @@ call "$w" job "$T/nl.sh"; check "job: output without a final newline still retur
 head -c 100000 /dev/urandom > "$T/b"
 call "$w" push "$T/b" "$g/b"; r1=$rc; call "$w" pull "$g/b" "$T/b2"
 check "push and pull round-trip" '[ $r1 = 0 ] && [ $rc = 0 ] && cmp -s "$T/b" "$T/b2"'
+for v in "push $T/b $T/gx" "pull $T/gx $T/b2" "run $T/gx"; do
+  # shellcheck disable=SC2086
+  STUB_SECRET=wrong call "$w" $v; check "$v: 11 after one refused login" '[ $rc = 11 ] && [ "$(grep -c pw=set "$STUB_LOG")" = 1 ] && grep -q "Invalid user name" <<<"$out"'
+done
+mkdir -p "$g/d" "$T/hd"; call "$w" push "$T/b" "$g/d/"; check "push to a folder with a final slash" '[ $rc = 0 ] && cmp -s "$T/b" "$g/d/b"'
+call "$w" pull "$g/d/b" "$T/hd"; check "pull into an existing folder" '[ $rc = 0 ] && cmp -s "$T/b" "$T/hd/b" && grep -q "^pulled .* -> $T/hd/b\$" <<<"$out"'
 STUB_MODE=off call "$w" push "$T/b" "$g/b"; check "push: 10 when the VM is off" '[ $rc = 10 ] && no_login'
 printf 'exit 4\n' > "$g/r.sh"; call "$w" run "$g/r.sh"; check "run: passes vmrun's exit code through (4)" '[ $rc = 4 ]'
 printf 'sleep 1; echo x > "%s/nw"\n' "$g" > "$g/nw.sh"; call "$w" run "$g/nw.sh" --no-wait; sleep 2

@@ -183,6 +183,14 @@ vab_launcher_ext() { if [ "$VAB_GUEST_OS" = "windows" ]; then echo ".launcher.cm
 # vab_job_marker <host-file>: the text a job puts into the guest log before the launcher runs.
 # The launcher overwrites it. If it is still there afterwards, the launcher never started, and the
 # log of an earlier job with the same name cannot be mistaken for this run's result.
+# vab_copy_dest <source> <destination> <separator> <is_dir 0|1>: a destination that is a folder or ends
+# with a separator gets the name of the source.
+vab_copy_dest() {
+  local d="$2"
+  if [ "$4" != 1 ]; then case "$d" in *[/\\]) ;; *) printf '%s\n' "$d"; return ;; esac; fi
+  while :; do case "$d" in *[/\\]) d="${d%?}" ;; *) break ;; esac; done
+  printf '%s%s%s\n' "$d" "$3" "${1##*[/\\]}"
+}
 vab_job_marker() { printf 'vm-agent-bridge: job submitted, the launcher has not written this log yet\n' > "$1"; }
 
 # vab_job_result <host-log> <launcher-exit-code> [<code-to-use-without-RC-line>]

@@ -118,8 +118,12 @@ case "$cmd" in
     # Seen live for about 10 s while the guest reboots.
     if out="$(qga '{"execute":"guest-ping"}' 2>&1)"; then echo "Agent     : responding"; else echo "Agent     : NOT responding - $out"; exit 13; fi
     echo "Auth      : n/a (guest agent runs as root; access controlled by libvirt policy)" ;;
-  push)  [ ${#args[@]} -eq 2 ] || vab_die "usage: push <hostPath> <guestPath>"; require_running; guest_write_file "${args[0]}" "${args[1]}"; echo "pushed ${args[0]} -> ${args[1]}" ;;
-  pull)  [ ${#args[@]} -eq 2 ] || vab_die "usage: pull <guestPath> <hostPath>"; require_running; guest_read_file "${args[0]}" "${args[1]}"; echo "pulled ${args[0]} -> ${args[1]}" ;;
+  push)  [ ${#args[@]} -eq 2 ] || vab_die "usage: push <hostPath> <guestPath>"; require_running; 
+         sep=/; [ "$VAB_GUEST_OS" != "windows" ] || sep='\'
+         dest="$(vab_copy_dest "${args[0]}" "${args[1]}" "$sep" 0)"; guest_write_file "${args[0]}" "$dest"; echo "pushed ${args[0]} -> $dest" ;;
+  pull)  [ ${#args[@]} -eq 2 ] || vab_die "usage: pull <guestPath> <hostPath>"; require_running; 
+         is_dir=0; [ ! -d "${args[1]}" ] || is_dir=1
+         dest="$(vab_copy_dest "${args[0]}" "${args[1]}" / "$is_dir")"; guest_read_file "${args[0]}" "$dest"; echo "pulled ${args[0]} -> $dest" ;;
   run)   [ ${#args[@]} -eq 1 ] || vab_die "usage: run <guestScript> [--no-wait]"; require_running; interp "${args[0]}"; guest_exec "${ia[@]}" ;;
   reboot) require_running; virsh reboot "$VAB_VM" --mode agent && echo 'reboot requested via guest agent. Poll "status": it exits 13 while the guest is down, then 0 again.' ;;
   job)

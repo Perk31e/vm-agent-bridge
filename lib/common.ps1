@@ -8,6 +8,12 @@ Set-StrictMode -Version 2.0
 # try: a container without culture data has no 'en-US', but speaks English already.
 try { [Threading.Thread]::CurrentThread.CurrentUICulture = [Globalization.CultureInfo]'en-US' } catch { }
 
+function Join-VabCopyDest([string]$Source, [string]$Dest, [string]$Sep, [bool]$IsDir) {
+    # A destination that is a folder ($IsDir) or ends with a separator gets the name of the source.
+    if (-not $IsDir -and $Dest -notmatch '[\\/]$') { return $Dest }
+    return $Dest.TrimEnd('\', '/') + $Sep + ($Source -split '[\\/]')[-1]
+}
+
 filter ConvertTo-VabLine {
     # Text of one output line. An empty line that a program writes to stderr arrives as an error
     # record without a message, which prints as its type name.

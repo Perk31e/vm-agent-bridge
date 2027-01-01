@@ -93,7 +93,8 @@ a parameter that does not exist, because Windows reports those before the script
   wrong password costs one attempt per call and not several. This rests on VBoxManage's text
   ("The specified user was not able to logon on guest", seen on 7.2.24 for a wrong or empty
   password and for an unknown user). `status` gives `1` for an error it does not know, not `11`.
-  `vmrun-guest.sh job` also stops after one refused login.
+  The VMware wrappers use the same rule for `status`, `push`, `pull`, `run` and `job`; there a wrong
+  or missing image password also gives `11`.
 - **Administrator accounts get no elevation.** With UAC on, a program started for a member of
   `Administrators` runs with the filtered token (medium integrity): `net session` and
   `New-LocalUser` were refused. A `-Profile admin` job that needs elevation fails for that reason,
@@ -113,6 +114,8 @@ a parameter that does not exist, because Windows reports those before the script
     an existing folder. The wrappers therefore always pass a full file name. In `push` and `pull` a
     destination is a folder when it exists as one, ends with a separator, or has a last part
     without an extension that is not the name of the source; otherwise it is the new file name.
+    (VMware and libvirt: `push` takes the destination as the file name unless it ends with a
+    separator; `pull` also accepts an existing folder on the host.)
   - Give the absolute path as the first word after `--` and leave `--exe` out. With `--exe`, 7.2.24
     hands every word after `--` to the program as an argument, so a repeated program name arrives
     as an extra one (`whoami whoami` fails).
