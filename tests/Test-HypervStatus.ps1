@@ -35,7 +35,7 @@ function Invoke-Command {
     if ($script:logins -gt 1 -and $Case -ne 'ok') { Write-Host 'SECOND LOGIN' }
     if ($Case -eq 'ok') { return 'guest\u' }
     if ($Case -eq 'no-answer') { throw (New-Object System.InvalidOperationException 'the guest did not answer') }
-    if ($Case -eq 'lost') { throw (New-Object System.Management.Automation.Remoting.PSRemotingTransportException 'session ended') }
+    if ($Case -eq 'lost') { throw (New-Object System.Management.Automation.Remoting.PSRemotingTransportException "$([char]0xC5F0)$([char]0xACB0)") }
     throw (New-Object PSDirectException 'The credential is invalid.')
 }
 function Start-Sleep { }
@@ -46,7 +46,7 @@ function Test-Case([string]$Case, [int]$Expected, [string]$Name, [string]$Comman
     $ErrorActionPreference = 'Continue'
     $out = & $ps -NoProfile -ExecutionPolicy Bypass -File $script:child -Case $Case -Command $Command 2>&1 | Out-String
     $code = $LASTEXITCODE
-    if ($code -eq $Expected -and $out -notmatch 'SECOND LOGIN') { Write-Host "PASS: $Name" }
+    if ($code -eq $Expected -and $out -notmatch 'SECOND LOGIN' -and $out -notmatch '[^\x00-\x7F]') { Write-Host "PASS: $Name" }
     else { Write-Host "FAIL: $Name - exit $code (expected $Expected)`n$out"; $script:failed++ }
 }
 
@@ -62,6 +62,7 @@ try {
     Test-Case 'restarts' 13 '13 when the VM restarts after the refusal'
     Test-Case 'no-heartbeat' 13 '13 when the heartbeat stops after the refusal'
     Test-Case 'no-answer' 13 '13 when the guest does not answer, although the heartbeat is good'
+    Test-Case 'lost' 13 '13 when the connection is lost, without the translated message of Windows'
     Test-Case 'no-file' 1 '1, not 11, when there is no credential file'
     foreach ($verb in 'push', 'pull', 'raw') {
         Test-Case 'refused' 11 "${verb}: 11 after one refused login" $verb

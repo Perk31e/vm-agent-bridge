@@ -33,7 +33,7 @@ $ErrorActionPreference = 'Stop'
 # One English line for an error that nothing else handles, and exit code 1. PowerShell's own report
 # of it is translated by Windows. A refused login gives 11 and a lost connection 13, see
 # Get-FailureCode.
-trap { $failure = $_.Exception; Write-Error "$($failure.Message)" -ErrorAction Continue; exit (Get-FailureCode $failure) }
+trap { $failure = $_.Exception; Write-Error (Get-FailureText $failure) -ErrorAction Continue; exit (Get-FailureCode $failure) }
 . (Join-Path $PSScriptRoot '..\..\lib\common.ps1')
 Assert-VabChoice 'command' $Command @('status', 'push', 'pull', 'run', 'reboot', 'job', 'raw')
 if ($null -eq $Rest) { $Rest = @() }
@@ -49,6 +49,15 @@ $vmName = $cfg.vm
 function Assert-VmRunning {
     $s = "$((Get-VM -Name $vmName -ErrorAction Stop).State)"
     if ($s -ne 'Running') { Exit-VabNotRunning $vmName $s }
+}
+
+function Get-FailureText([Exception]$Failure) {
+    # Windows translates some messages of these types whatever language PowerShell is set to.
+    $type = $Failure.GetType().Name
+    if ($type -notin 'PSDirectException', 'PSRemotingTransportException', 'PSRemotingDataStructureException' -or
+        $Failure.Message -notmatch '[^\x00-\x7F]') { return $Failure.Message }
+    if ($type -eq 'PSDirectException') { return "PowerShell Direct could not log in to the guest ($type)." }
+    return "The connection to the guest was lost: it is restarting, shutting down or not ready ($type)."
 }
 
 function Get-FailureCode([Exception]$Failure, $Uptime = $null) {
@@ -113,7 +122,7 @@ switch ($Command) {
             $who = Invoke-Command -VMName $vmName -Credential $cred -ScriptBlock { whoami } -ErrorAction Stop
             Write-Host ("Auth ({0}) : OK ({1})" -f $Profile, $who)
         } catch {
-            $reason = $_.Exception.Message
+            $reason = Get-FailureText $_.Exception
             # Here any error other than a refused login means that the guest did not answer. The
             # heartbeat does not show that, because the call can take 30 s to fail and the guest may
             # be up by then.
@@ -134,7 +143,7 @@ switch ($Command) {
             })
             Write-Host ("Session   : {0}" -f (Format-VabSession ([string[]]$owners)))
         } catch {
-            Write-Host ("Session   : unknown ({0})" -f $_.Exception.Message)
+            Write-Host ("Session   : unknown ({0})" -f (Get-FailureText $_.Exception))
         }
         exit 0
     }

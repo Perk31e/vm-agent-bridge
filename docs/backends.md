@@ -105,11 +105,12 @@ a parameter that does not exist, because Windows reports those before the script
     from the already running VBoxSVC, so `LC_ALL=C` on the wrapper would not be enough. With
     those two languages an unreachable guest or a refused login shows as `1`.
   - `reboot` uses `VBoxManage controlvm <vm> reboot`: no guest login, and a clean shutdown (seen in
-    the journal of an Ubuntu 26.04 guest, 7.2.24). If VBoxManage refuses it, the wrapper starts
+    the Windows 11 event log and the journal of an Ubuntu 26.04 guest, 7.2.24). If VBoxManage refuses it, the wrapper starts
     `shutdown.exe` or `systemctl reboot` in the guest instead; on Linux that needs an account that
     may restart the system.
-  - After `reboot`, `status` still gives `0` for some seconds, then `13`, then `0` again (67 s in all
-    on the tested Windows 11 guest). Wait for the `13` first, or wait about 15 s before polling.
+  - After `reboot`, `status` gives `13` until the guest is back (53 s on the tested Windows 11 guest,
+    29 s on Ubuntu). It can still give `0` right after the call: wait for the `13` first, or wait
+    about 15 s before polling.
   - While the VM is starting or its saved state is being restored, `status` gives `13`, not `10`.
     Early in a start 7.2.24 still says `VMState="poweroff"`, for up to 30 s, but with a
     `SessionName`; that gives `13` too. An open settings window of a VM that is off may look the
