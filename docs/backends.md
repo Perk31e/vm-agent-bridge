@@ -42,6 +42,7 @@ and will probably need small fixes on first contact. Please send them.
   On macOS or Linux the script is `setup/unix/new-vm-encryption-credential.sh`. It checks the
   password with `vmrun listSnapshots` before it stores anything, keeps it in the Keychain
   (service `vm-agent-bridge-vm-encryption`) or the Secret Service (attribute `vm-encryption`),
+  under a name of its own for each VM path,
   and `vmrun-guest.sh` then passes `-vp` in the same way. Checked with the real `vmrun` and
   `secret-tool` on a Linux host (Workstation 26.5) against an encrypted VM that was powered off:
   without `-vp` vmrun says `A password is required for this operation`, a wrong password gives
