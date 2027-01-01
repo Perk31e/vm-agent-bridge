@@ -18,8 +18,9 @@
 # Usage:
 #   new-vm-encryption-credential.sh [--profile user] [--skip-verify]
 #
-# Status: like vmrun-guest.sh, tried only against a fake vmrun and a fake secret-tool
-# (tests/test-unix-vm-encryption-setup.sh). The macOS Keychain path has not been run.
+# Status: run with the real vmrun and secret-tool on a Linux host (Workstation 26.5) against an
+# encrypted VM that was powered off: a wrong password is refused, the right one is stored and the
+# wrapper opens the image with it. The macOS Keychain path has not been run.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

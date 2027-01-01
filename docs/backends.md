@@ -42,8 +42,11 @@ and will probably need small fixes on first contact. Please send them.
   On macOS or Linux the script is `setup/unix/new-vm-encryption-credential.sh`. It checks the
   password with `vmrun listSnapshots` before it stores anything, keeps it in the Keychain
   (service `vm-agent-bridge-vm-encryption`) or the Secret Service (attribute `vm-encryption`),
-  and `vmrun-guest.sh` then passes `-vp` in the same way. Like the rest of `vmrun-guest.sh`,
-  this was tried only against a fake `vmrun`, not on a real encrypted image.
+  and `vmrun-guest.sh` then passes `-vp` in the same way. Checked with the real `vmrun` and
+  `secret-tool` on a Linux host (Workstation 26.5) against an encrypted VM that was powered off:
+  without `-vp` vmrun says `A password is required for this operation`, a wrong password gives
+  `Incorrect password` (both exit 255), and with the stored password the wrapper opens the image.
+  Guest operations on a running encrypted VM and the macOS Keychain path have not been run.
 - **Quirks that matter:**
   - `runProgramInGuest` mangles program arguments: inline commands grow stray empty arguments
     and lose quotes. This is why `job` exists. The wrapper passes exactly one argument string

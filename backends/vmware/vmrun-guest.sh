@@ -9,7 +9,8 @@
 # or not answering. push, pull, run and job also stop with 10 when the VM is not running.
 # Encrypted VM images: when config.json has "vmEncryption" (written by
 # setup/unix/new-vm-encryption-credential.sh), every vmrun call gets -vp <image password>, as in
-# vmrun-guest.ps1. Tried only against the fake vmrun as well.
+# vmrun-guest.ps1. Seen with the real vmrun on Linux for a powered-off encrypted VM (raw
+# listSnapshots); guest operations on a running encrypted VM only against the fake vmrun.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../../lib/common.sh
