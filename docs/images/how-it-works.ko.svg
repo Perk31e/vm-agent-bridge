@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 400" role="img" aria-label="vm-agent-bridge가 게스트 암호를 AI 에이전트에게 보이지 않게 하는 방법">
+<title>vm-agent-bridge가 게스트 암호를 AI 에이전트에게 보이지 않게 하는 방법</title>
+<style>text{font-family:"Segoe UI","Malgun Gothic","Apple SD Gothic Neo","Noto Sans CJK KR","Noto Sans KR",Helvetica,Arial,sans-serif;text-anchor:middle}.h{font-size:18px;font-weight:600}.s{font-size:14px;fill:#475569}.l{font-size:14px}.z{font-size:15px;font-weight:600}</style>
+<defs><marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#0f766e"/></marker><marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#1d4ed8"/></marker></defs>
+<rect width="1000" height="400" rx="12" fill="#f8fafc"/>
+<path d="M32 24H968V368H382V196H32Z" fill="#ccfbf1" stroke="#0f766e" stroke-dasharray="6 5" stroke-width="1.5" stroke-linejoin="round"/>
+<text x="676" y="50" class="z" style="text-anchor:middle" fill="#0f766e">암호는 이 안에서만 쓰입니다</text>
+<rect x="52" y="72" width="220" height="96" rx="10" fill="#fff" stroke="#475569" stroke-width="2"/>
+<text x="162" y="104" class="h" fill="#475569">사용자</text><text x="162" y="129" class="s">자기 터미널에서</text><text x="162" y="149" class="s">암호를 한 번만 입력</text>
+<rect x="402" y="72" width="220" height="96" rx="10" fill="#fff" stroke="#0f766e" stroke-width="2"/>
+<text x="512" y="104" class="h" fill="#0f766e">OS 자격 증명 저장소</text><text x="512" y="129" class="s">DPAPI, Keychain,</text><text x="512" y="149" class="s">Secret Service</text>
+<rect x="402" y="248" width="220" height="96" rx="10" fill="#fff" stroke="#0f766e" stroke-width="2"/>
+<text x="512" y="280" class="h" fill="#0f766e">래퍼</text><text x="512" y="305" class="s">저장된 암호를 읽어</text><text x="512" y="325" class="s">하이퍼바이저를 호출</text>
+<rect x="728" y="248" width="220" height="96" rx="10" fill="#fff" stroke="#475569" stroke-width="2"/>
+<text x="838" y="280" class="h" fill="#475569">실습용 VM</text><text x="838" y="305" class="s">VMware, VirtualBox,</text><text x="838" y="325" class="s">Hyper-V, libvirt</text>
+<rect x="32" y="248" width="220" height="96" rx="10" fill="#fff" stroke="#1d4ed8" stroke-width="2"/>
+<text x="142" y="280" class="h" fill="#1d4ed8">AI 에이전트</text><text x="142" y="305" class="s">status, push, pull,</text><text x="142" y="325" class="s">run, job, reboot 요청</text>
+<path d="M272 120H400" fill="none" stroke="#0f766e" stroke-width="2" marker-end="url(#g)"/><text x="336" y="110" class="l" style="text-anchor:middle" fill="#334155">설정 스크립트</text>
+<path d="M512 168V246" fill="none" stroke="#0f766e" stroke-width="2" marker-end="url(#g)"/><text x="524" y="212" class="l" style="text-anchor:start" fill="#334155">암호</text>
+<path d="M622 296H726" fill="none" stroke="#0f766e" stroke-width="2" marker-end="url(#g)"/><text x="674" y="286" class="l" style="text-anchor:middle" fill="#334155">로그인 후 실행</text>
+<path d="M252 280H400" fill="none" stroke="#1d4ed8" stroke-width="2" marker-end="url(#b)"/><text x="317" y="270" class="l" style="text-anchor:middle" fill="#334155">명령만, 암호 없음</text>
+<path d="M402 318H254" fill="none" stroke="#1d4ed8" stroke-width="2" marker-end="url(#b)"/><text x="317" y="338" class="l" style="text-anchor:middle" fill="#334155">출력과 종료 코드</text>
+<text x="142" y="374" class="z" style="text-anchor:middle" fill="#1d4ed8">에이전트는 암호를 보지 못합니다</text>
+</svg>
