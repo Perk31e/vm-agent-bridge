@@ -39,7 +39,7 @@ function Invoke-Command {
     throw (New-Object PSDirectException 'The credential is invalid.')
 }
 function Start-Sleep { }
-$Profile = 'admin'; $vmName = 'v'; $cfg = $null; $Rest = @('@COMMON@', 'C:\x')
+$Profile = 'admin'; $vmName = 'v'; $cfg = $null; $Rest = @('@COMMON@', 'x')
 '@
 
 function Test-Case([string]$Case, [int]$Expected, [string]$Name, [string]$Command = 'status') {
