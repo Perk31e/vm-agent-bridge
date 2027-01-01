@@ -115,8 +115,8 @@ and will probably need small fixes on first contact. Please send them.
     bound by the wrapper itself (it is a common parameter of the wrapper script) and never
     reaches the guest. Pass the whole command as one quoted string:
     `raw "Remove-Item C:\x.txt -ErrorAction SilentlyContinue"`.
-  - `status` reports every failed connection as `11`. A wrong credential and a guest that is
-    not answering are not told apart yet.
+  - `status` reports a failed connection as `13` when the VM has no heartbeat, otherwise as `11`.
+    So `11` can still mean a guest that is up but not ready for PowerShell Direct.
   - A standard guest account works without extra setup. Tried with a local account that is a
     member of `Users` only: `status`, `job` (exit code 7 returned) and `push` succeeded, and
     `whoami /groups` showed `BUILTIN\Users` at Medium integrity. It did not have to be added to
@@ -174,7 +174,7 @@ auth failed, `12` = host prerequisite missing, `13` = guest agent not running or
 credential through `lib/common.*`, and never let the password reach stdout, stderr or a log.
 Add a row to the tables above with "Verified: no" until someone has run it for real.
 
-Four rules for a shell wrapper, all learned from bugs:
+Five rules for a wrapper, all learned from bugs:
 
 - Load the credential with `vab_load_auth` as a plain command at the top level of the verb.
   Inside `if`, `||`, `&&` or `$( )` bash switches `set -e` off, and a failed read of the secret
@@ -185,5 +185,9 @@ Four rules for a shell wrapper, all learned from bugs:
   starts hands back the log of an earlier job with the same name.
 - Do not write the password to a file, not even briefly. An `EXIT` trap does not always delete
   it: a second SIGTERM (`timeout` sends two) or a subshell gets in the way. Use a pipe.
+- In a PowerShell wrapper, call the hypervisor tool with `$ErrorActionPreference = 'Continue'`.
+  Windows PowerShell 5.1 turns redirected stderr into error records, and with `Stop` the first one
+  ends the script with 1, before the exit code is read. PowerShell 7 does not show this, so run
+  `tests/Test-WrapperExitCodes.ps1` with `powershell.exe`.
 - Stop at the first refused login. Every further call is another failed login and can lock the
   guest account.

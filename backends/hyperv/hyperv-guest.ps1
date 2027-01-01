@@ -34,8 +34,8 @@ $ErrorActionPreference = 'Stop'
 if ($null -eq $Rest) { $Rest = @() }
 
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-if (-not $isAdmin) { Write-Error 'PowerShell Direct requires an elevated (Administrator) PowerShell on the Hyper-V host.'; exit 12 }
-if (-not (Get-Command Get-VM -ErrorAction SilentlyContinue)) { Write-Error 'Hyper-V PowerShell module not available.'; exit 12 }
+if (-not $isAdmin) { Write-Error 'PowerShell Direct requires an elevated (Administrator) PowerShell on the Hyper-V host.' -ErrorAction Continue; exit 12 }
+if (-not (Get-Command Get-VM -ErrorAction SilentlyContinue)) { Write-Error 'Hyper-V PowerShell module not available.' -ErrorAction Continue; exit 12 }
 
 $cfg = Get-VabConfig
 if ($cfg.backend -ne 'hyperv') { Write-Warning "config.json says backend '$($cfg.backend)' but you are calling the hyperv wrapper" }

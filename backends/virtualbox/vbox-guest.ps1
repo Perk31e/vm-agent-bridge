@@ -53,7 +53,10 @@ Get-ChildItem -LiteralPath $cfg.credDir -Filter '.tmp-*.passwordfile' -File -For
     Where-Object { $_.LastWriteTime -lt (Get-Date).AddHours(-1) } |
     Remove-Item -Force -ErrorAction SilentlyContinue
 
+# Windows PowerShell 5.1 turns redirected stderr of a program into error records, and with 'Stop'
+# the first one ends the script before the exit code is read. So both callers use 'Continue'.
 function Invoke-VBoxPlain([string[]]$Arguments) {
+    $ErrorActionPreference = 'Continue'
     $out = & $vbox @Arguments 2>&1
     $script:rc = $LASTEXITCODE
     return @($out | ForEach-Object { "$_" })
@@ -65,6 +68,7 @@ function Invoke-VBoxGuest([string]$Sub, [string[]]$Arguments) {
     $tmp = Join-Path $cfg.credDir (".tmp-{0}-{1}.passwordfile" -f $PID, [Guid]::NewGuid().ToString('N').Substring(0, 8))
     try {
         [IO.File]::WriteAllText($tmp, $cred.GetNetworkCredential().Password, (New-Object System.Text.UTF8Encoding($false)))
+        $ErrorActionPreference = 'Continue'   # only now: a failure above must still stop the script
         $out = & $vbox 'guestcontrol' $vm $Sub '--username' $cred.UserName '--passwordfile' $tmp @Arguments 2>&1
         $script:rc = $LASTEXITCODE
     } finally {
@@ -75,7 +79,8 @@ function Invoke-VBoxGuest([string]$Sub, [string[]]$Arguments) {
 
 function Fail([string]$What, [string[]]$Output) {
     $text = ($Output -join "`n").Trim()
-    Write-Error "$What failed (VBoxManage exit $script:rc)$(if ($text) { ": $text" })"
+    # Without "Continue" Write-Error ends the script with 1 and the code below is never used.
+    Write-Error "$What failed (VBoxManage exit $script:rc)$(if ($text) { ": $text" })" -ErrorAction Continue
     $code = 1
     if ($script:rc) { $code = $script:rc }
     exit $code
@@ -86,7 +91,7 @@ function New-GuestDir([string]$Dir) {
     # refused login: every further call would be one more failed login and could lock the account.
     $out = Invoke-VBoxGuest 'mkdir' @('--parents', $Dir)
     if ($script:rc -ne 0 -and ($out -join ' ') -match 'not able to logon|used to logon|VERR_AUTHENTICATION|VERR_ACCOUNT|VERR_PASSWORD') {
-        [Console]::Error.WriteLine("The guest refused the login of profile '$Profile'; stopped after one attempt: $(($out -join ' ').Trim())")
+        Write-Error "The guest refused the login of profile '$Profile'; stopped after one attempt: $(($out -join ' ').Trim())" -ErrorAction Continue
         exit 11
     }
 }
@@ -114,7 +119,8 @@ switch ($Command) {
         $info = Invoke-VBoxPlain @('showvminfo', $vm, '--machinereadable')
         if ($script:rc -ne 0) { Fail "showvminfo $vm" $info }
         $state = ($info | Where-Object { $_ -like 'VMState=*' }) -replace '^VMState=', '' -replace '"', ''
-        $ga = ($info | Where-Object { $_ -like 'GuestAdditionsRunLevel=*' }) -replace '^GuestAdditionsRunLevel=', ''
+        # In quotes: VBoxManage leaves the line out for a VM that is off, and -f fails on an empty list.
+        $ga = "$(($info | Where-Object { $_ -like 'GuestAdditionsRunLevel=*' }) -replace '^GuestAdditionsRunLevel=', '')"
         Write-Host ("VM        : {0}" -f $vm)
         Write-Host ("Power     : {0}" -f $state)
         Write-Host ("Additions : run level {0} (2 = userland ready, 3 = desktop)" -f $ga)
