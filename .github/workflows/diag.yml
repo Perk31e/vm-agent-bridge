@@ -1,0 +1,11 @@
+name: diag
+on: { push: { branches: [claude/diag-handles] } }
+permissions: { contents: read }
+jobs:
+  d:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+      - run: powershell -NoProfile -ExecutionPolicy Bypass -File diag.ps1
+        shell: pwsh
