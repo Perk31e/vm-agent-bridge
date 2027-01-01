@@ -34,25 +34,50 @@ vab_profile_field() {
   echo "$v"
 }
 
+# vab_store_lookup <store> <attribute> <ref> <what-the-user-must-run>  -> prints the secret
+# attribute "profile" is a guest account, "vm-encryption" a VMware image password. They are
+# different items, so a profile can never be read as an image password or the other way round.
+vab_store_lookup() {
+  local store="$1" attr="$2" ref="$3" fix="$4" service="vm-agent-bridge"
+  case "$store" in
+    keychain)
+      command -v security >/dev/null 2>&1 || vab_die "'security' not found; keychain store needs macOS"
+      [ "$attr" = profile ] || service="vm-agent-bridge-$attr"
+      security find-generic-password -s "$service" -a "$ref" -w 2>/dev/null \
+        || vab_die "keychain item '$service/$ref' not found. The user must create it with $fix"
+      ;;
+    secret-tool)
+      command -v secret-tool >/dev/null 2>&1 || vab_die "'secret-tool' not found (apt install libsecret-tools)"
+      secret-tool lookup service vm-agent-bridge "$attr" "$ref" \
+        || vab_die "secret-tool item for $attr '$ref' not found. The user must create it with $fix"
+      ;;
+    dpapi) vab_die "credential store 'dpapi' only works on a Windows host. The user must run $fix on this host" ;;
+    *) vab_die "credential store '$store' is not supported by the shell backends (use keychain or secret-tool)" ;;
+  esac
+}
+
 # vab_secret <profile>  -> prints the password to stdout (capture it, never echo it)
 # Call it through vab_load_auth, not directly: see there.
 vab_secret() {
   local profile="$1" store ref
   store="$(vab_profile_field "$profile" store)" || return 1
   ref="$(vab_profile_field "$profile" ref)" || return 1
-  case "$store" in
-    keychain)
-      command -v security >/dev/null 2>&1 || vab_die "'security' not found; keychain store needs macOS"
-      security find-generic-password -s vm-agent-bridge -a "$ref" -w 2>/dev/null \
-        || vab_die "keychain item 'vm-agent-bridge/$ref' not found. The user must create it with setup/unix/new-guest-credential.sh --profile $profile"
-      ;;
-    secret-tool)
-      command -v secret-tool >/dev/null 2>&1 || vab_die "'secret-tool' not found (apt install libsecret-tools)"
-      secret-tool lookup service vm-agent-bridge profile "$ref" \
-        || vab_die "secret-tool item for profile '$ref' not found. The user must create it with setup/unix/new-guest-credential.sh --profile $profile"
-      ;;
-    *) vab_die "credential store '$store' is not supported by the shell backends (use keychain or secret-tool)" ;;
-  esac
+  vab_store_lookup "$store" profile "$ref" "setup/unix/new-guest-credential.sh --profile $profile"
+}
+
+# vab_load_vm_encryption: sets VAB_VM_PW, the password of an encrypted VMware image, when
+# config.json has "vmEncryption"; otherwise leaves it empty. It is not the guest password.
+# Same rule as vab_load_auth: call it as a plain command at the top level.
+VAB_VM_PW=""
+vab_load_vm_encryption() {
+  local store ref fix="setup/unix/new-vm-encryption-credential.sh"
+  VAB_VM_PW=""
+  [ "$(jq -r '.vmEncryption // empty | type' "$VAB_CONFIG")" = object ] || return 0
+  store="$(jq -r '.vmEncryption.store // empty' "$VAB_CONFIG")"
+  ref="$(jq -r '.vmEncryption.ref // empty' "$VAB_CONFIG")"
+  [ -n "$store" ] && [ -n "$ref" ] || vab_die "vmEncryption in $VAB_CONFIG needs 'store' and 'ref'. The user must run $fix"
+  VAB_VM_PW="$(vab_store_lookup "$store" vm-encryption "$ref" "$fix")" || exit 1
+  [ -n "$VAB_VM_PW" ] || vab_die "the stored VM encryption password is empty. The user must create it again with $fix"
 }
 
 # vab_load_auth <profile>: sets VAB_AUTH_USER and VAB_AUTH_PW, or ends the script.

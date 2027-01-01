@@ -126,7 +126,7 @@ and SYSTEM can read it. Why each rule exists:
 PROMPT.md                 rules + patterns to paste into the agent
 config.example.json       shape of the non-secret config.json
 setup/windows/            New-GuestCredential.ps1, New-VmEncryptionCredential.ps1
-setup/unix/               new-guest-credential.sh
+setup/unix/               new-guest-credential.sh, new-vm-encryption-credential.sh
 backends/vmware/          vmrun-guest.ps1, vmrun-guest.sh
 backends/virtualbox/      vbox-guest.ps1, vbox-guest.sh
 backends/hyperv/          hyperv-guest.ps1
@@ -180,8 +180,9 @@ Things that are provisional or not verified yet. Revisit them as testing goes on
 - [ ] **Verify `vmrun-guest.sh` on a live guest.** It needs a Linux host on bare metal (or a Mac
       with Fusion). An attempt under nested Hyper-V reset the host VM; see
       `docs/known-issues.md`, section 9.
-- [ ] **Encrypted VM images work only through `vmrun-guest.ps1`.** `vmrun-guest.sh` never
-      passes `-vp`, and there is no Unix setup script for the image password.
+- [ ] **Verify an encrypted VM image from a Unix host.** `vmrun-guest.sh` passes `-vp` now and
+      `setup/unix/new-vm-encryption-credential.sh` stores the image password, but both were
+      tried only against a fake `vmrun`. The macOS Keychain path has not been run at all.
 
 Background for the first three: `docs/known-issues.md`, section 8.
 

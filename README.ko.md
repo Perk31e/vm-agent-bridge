@@ -149,8 +149,9 @@ PowerShell 래퍼에는 제한이 없고, `job`/`push`/`pull`/`run`/`reboot`도 
 - [ ] **`vmrun-guest.sh`의 실제 게스트 검증.** 베어메탈 Linux 호스트(또는 Fusion이 있는 Mac)가
       필요합니다. Hyper-V 안에 중첩해서 시도했을 때는 호스트 VM이 리셋됐습니다.
       `docs/known-issues.md` 9번을 보세요.
-- [ ] **암호화된 VM 이미지는 `vmrun-guest.ps1`에서만 동작합니다.** `vmrun-guest.sh`는 `-vp`를
-      넘기지 않고, 이미지 비밀번호를 저장하는 Unix용 setup 스크립트도 없습니다.
+- [ ] **Unix 호스트에서 암호화된 VM 이미지의 실제 검증.** 이제 `vmrun-guest.sh`가 `-vp`를 넘기고
+      `setup/unix/new-vm-encryption-credential.sh`가 이미지 비밀번호를 저장하지만, 둘 다 가짜
+      `vmrun`으로만 시험했습니다. macOS 키체인 경로는 한 번도 실행해 보지 않았습니다.
 
 앞의 세 항목의 배경: `docs/known-issues.md` 8번.
 
