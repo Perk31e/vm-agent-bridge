@@ -140,6 +140,19 @@ function Get-KnownUserName([string]$Path, [string]$ForVm, [string]$ForProfile) {
     return [string]$p.Value.username
 }
 
+function Reset-ForeignSettings($Config, [string]$NewVm, [string]$NewGuestOS) {
+    # Drop what belongs to another VM: its image password must not be passed on for this one, and a
+    # work folder of the other guest OS does not exist here.
+    $names = $Config.PSObject.Properties.Name
+    if ($names -contains 'vm' -and $names -contains 'vmEncryption' -and $Config.vm -ne $NewVm) {
+        $Config.PSObject.Properties.Remove('vmEncryption')
+        Write-Host "Note: the VM encryption password of '$($Config.vm)' is no longer used. If '$NewVm' is encrypted, run New-VmEncryptionCredential.ps1." -ForegroundColor Yellow
+    }
+    if ($names -contains 'guestOS' -and $names -contains 'guestWorkDir' -and $Config.guestOS -ne $NewGuestOS) {
+        $Config.PSObject.Properties.Remove('guestWorkDir')
+    }
+}
+
 # ---- 1. credential directory ------------------------------------------------------------
 Write-Host ''
 Write-Host 'vm-agent-bridge credential setup' -ForegroundColor Cyan
@@ -214,6 +227,7 @@ if (Test-Path -LiteralPath $cfgPath) {
 } else {
     $cfg = [pscustomobject]@{ profiles = [pscustomobject]@{} }
 }
+Reset-ForeignSettings $cfg $Vm $GuestOS
 foreach ($pair in @{ backend = $Backend; vm = $Vm; guestOS = $GuestOS; credDir = $CredDir }.GetEnumerator()) {
     $cfg | Add-Member -NotePropertyName $pair.Key -NotePropertyValue $pair.Value -Force
 }

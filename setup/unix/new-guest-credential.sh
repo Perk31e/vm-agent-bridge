@@ -139,10 +139,14 @@ if [ -z "$guest_work_dir" ]; then
     if [ "$guest_os" = "windows" ]; then guest_work_dir='C:\Users\Public\vm-agent-bridge'; else guest_work_dir='/tmp/vm-agent-bridge'; fi
   fi
 fi
+# The image password of another VM must not be passed on for this one.
+if [ "$(jq -r --arg vm "$vm" '(.vm // $vm) != $vm and has("vmEncryption")' "$cfg_path")" = true ]; then
+  echo "Note: the VM encryption password of the previous VM is no longer used. If '$vm' is encrypted, run new-vm-encryption-credential.sh."
+fi
 tmp="$(mktemp)"
 jq --arg b "$backend" --arg vm "$vm" --arg os "$guest_os" --arg wd "$guest_work_dir" --arg cd "$cred_dir" \
    --arg p "$profile" --arg u "$username" --arg s "$store" --arg r "$ref" \
-   '.backend=$b | .vm=$vm | .guestOS=$os | .guestWorkDir=$wd | .credDir=$cd
+   '(if (.vm // $vm) != $vm then del(.vmEncryption) else . end) | .backend=$b | .vm=$vm | .guestOS=$os | .guestWorkDir=$wd | .credDir=$cd
     | .profiles[$p]={username:$u, store:$s, ref:$r}' "$cfg_path" > "$tmp" && mv "$tmp" "$cfg_path"
 chmod 600 "$cfg_path"
 echo "Wrote config $cfg_path (no secrets inside)"

@@ -31,3 +31,9 @@ wd() { jq -r .guestWorkDir "$T/config.json"; }
 setup --backend libvirt --guest-work-dir /srv/w; setup --backend libvirt; [ "$(wd)" = /srv/w ] || fail "a configured work folder was lost: $(wd)"
 setup --backend libvirt --guest-os windows; [ "$(wd)" = 'C:\Users\Public\vm-agent-bridge' ] || fail "a Windows guest got the work folder $(wd)"
 echo "PASS: the guest work folder is kept, but not across a change of the guest OS."
+
+enc() { jq -r '.vmEncryption.ref // "none"' "$T/config.json"; }
+setup --backend libvirt --vm a; jq '.vmEncryption={store:"secret-tool",ref:"a"}' "$T/config.json" > "$T/c" && mv "$T/c" "$T/config.json"
+setup --backend libvirt --vm a; [ "$(enc)" = a ] || fail "the image password reference was lost for the same VM"
+setup --backend libvirt --vm b; [ "$(enc)" = none ] || fail "the image password of another VM is still in the config"
+echo "PASS: the image password reference is dropped when the VM changes."
