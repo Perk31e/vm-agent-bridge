@@ -115,6 +115,12 @@ STUB_MODE=busy1 call "$w" status; check "status: a lock held by another call is 
 STUB_MODE=busy call "$w" status; check "status: 13 when the lock stays" '[ $rc = 13 ] && no_login'
 STUB_MODE=busy call "$w" run /tmp/x.sh; check "run: 13, not 10, when the lock stays" '[ $rc = 13 ] && no_login'
 STUB_MODE=missing call "$w" run /tmp/x.sh; check "run: 1, not 10, for an unknown VM" '[ $rc = 1 ] && no_login'
+# A fake timeout that reports the limit at once; the real one would take 30 s here.
+mkdir -p "$T/tbin"; printf '#!/bin/sh\ncase "$*" in *showvminfo*) exit 124 ;; esac\nexec %s "$@"\n' "$(command -v timeout || command -v gtimeout || echo env)" > "$T/tbin/timeout"; chmod +x "$T/tbin/timeout"
+for v in status "run $g/x.sh"; do
+  # shellcheck disable=SC2086
+  PATH="$T/tbin:$PATH" call "$w" $v; check "${v%% *}: 13 without a login when showvminfo does not answer" '[ $rc = 13 ] && no_login && grep -q "did not answer within 30 s" <<<"$out"'
+done
 STUB_MODE=locked call "$w" status; check "status: 13 while showvminfo is refused during a start" '[ $rc = 13 ] && no_login'
 STUB_MODE=missing call "$w" status; check "status: 1 and the message for an unknown VM" '[ $rc = 1 ] && no_login && grep -q "registered machine" <<<"$out"'
 STUB_SECRET=wrong call "$w" status; check "status: 11 for a wrong password" '[ $rc = 11 ]'

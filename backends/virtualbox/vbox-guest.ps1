@@ -125,8 +125,10 @@ function Get-VmInfo {
     # several texts and even after half of the output (seen on 7.2.24). That passes: try again,
     # except for the two errors that do not. The pause is random, or the calls would meet again.
     foreach ($try in 1..6) {
-        $info = Invoke-VBoxPlain @('showvminfo', $vm, '--machinereadable')
-        if ($script:rc -eq 0 -or ($info -join ' ') -match 'Could not find a registered machine|only the process started by LaunchVMProcess') { break }
+        # A VM process that hangs keeps even showvminfo waiting without an end (seen on 7.2.24).
+        $r = Invoke-VabTimed $vbox @('showvminfo', $vm, '--machinereadable') 30
+        $script:rc = $r.Code; $info = @($r.Lines | ConvertTo-VabLine)
+        if ($r.TimedOut -or $script:rc -eq 0 -or ($info -join ' ') -match 'Could not find a registered machine|only the process started by LaunchVMProcess') { break }
         if ($try -lt 6) { Start-Sleep -Milliseconds (Get-Random -Maximum 1900) }
     }
     return $info
@@ -137,6 +139,7 @@ function Get-VmBusyReason([string[]]$Info) {
     if ($script:rc -eq 0) { return '' }
     $text = $Info -join ' '
     if ($text -match 'only the process started by LaunchVMProcess') { return 'the VM is starting' }
+    if ($text -match '^no answer within') { return 'VBoxManage showvminfo did not answer within 30 s; the process of the VM may hang' }
     if ($text -match 'lock request pending|The object is not ready|The session is not locked|Failed to assign the machine') { return 'another VBoxManage call is using the VM' }
     return ''
 }

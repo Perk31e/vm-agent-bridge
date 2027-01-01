@@ -124,10 +124,12 @@ parent_dir() {  # parent_dir <path> <separator>
 # would meet again.
 collision='lock request pending|The object is not ready|The session is not locked|Failed to assign the machine'
 read_info() {
-  local try
+  local try t; t="$(command -v timeout || command -v gtimeout || true)"
   for try in 1 2 3 4 5 6; do
-    info_rc=0; info="$("$vbox" showvminfo "$VAB_VM" --machinereadable 2>&1)" || info_rc=$?
+    # A VM process that hangs keeps even showvminfo waiting without an end (seen on 7.2.24).
+    info_rc=0; info="$(${t:+"$t" --foreground -k 2 30} "$vbox" showvminfo "$VAB_VM" --machinereadable 2>&1)" || info_rc=$?
     [ "$info_rc" != 0 ] || return 0
+    if [ -n "$t" ] && { [ "$info_rc" = 124 ] || [ "$info_rc" = 137 ]; }; then info='no answer within 30 s'; return 0; fi
     if grep -Eq 'Could not find a registered machine|only the process started by LaunchVMProcess' <<<"$info"; then return 0; fi
     [ "$try" = 6 ] || sleep "$((RANDOM % 2)).$((RANDOM % 10))"
   done
@@ -135,6 +137,7 @@ read_info() {
 # While startvm prepares the VM, showvminfo itself is refused with the first text (seen on 7.2.24).
 info_busy() {
   if grep -q 'only the process started by LaunchVMProcess' <<<"$info"; then echo 'the VM is starting'
+  elif [ "$info" = 'no answer within 30 s' ]; then echo 'VBoxManage showvminfo did not answer within 30 s; the process of the VM may hang'
   elif grep -Eq "$collision" <<<"$info"; then echo 'another VBoxManage call is using the VM'
   else return 1; fi
 }
