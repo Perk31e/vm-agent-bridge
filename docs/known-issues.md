@@ -347,3 +347,22 @@ same Ubuntu VM uses Hyper-V's Enlightened VMCS and booted a like guest in 16 s.
 Do not rely on this arrangement: it is slow, unsupported, and the reset takes the whole Linux VM
 with it, including unsaved work. On a Linux VM under Hyper-V use KVM (`virsh-guest.sh`); for
 VMware use a Linux host on bare metal.
+
+## 10. VirtualBox on a Windows host with Hyper-V on: slow, or the VM does not start
+
+Seen with VirtualBox 7.2.24 on a Windows 11 host with Hyper-V on and an i7-13700HX (fast and
+efficiency cores), Balanced power plan.
+
+**Very slow guest.** With Hyper-V on, VirtualBox cannot use VT-x itself and runs on the Windows
+Hypervisor Platform (`VBox.log`: "VT-x is not available"). A VM started with `--type headless`
+ran almost only on the efficiency cores, at about half clock, while the fast cores were idle; a
+Windows installation barely moved. After `controlvm <vm> savestate` and
+`startvm <vm> --type gui` the same VM ran on the fast cores and the installation went on at a
+normal pace. The move between the cores was measured; how much of the gain comes from it was
+not. Setting `--vm-process-priority high` made no visible difference. So if a headless guest is
+very slow on such a host, start it with a window. While VirtualBox saves the state, `status`
+gives `10`.
+
+**"Not signed with the build certificate" when a VM starts.** Drivers of an older VirtualBox
+(7.0.20 here) were still loaded after the upgrade. The installer replaces them at the next
+restart of the host; restart the host before the first VM is started.
