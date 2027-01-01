@@ -101,7 +101,10 @@ a parameter that does not exist, because Windows reports those before the script
   - `copyto`/`copyfrom` keep the source file name and take `--target-directory`. `push`/`pull`
     therefore require the destination to end with the same file name or to be a directory.
   - `run` needs `--exe <absolute path>` plus the argv after `--` (argv[0] repeated by convention).
-  - `--wait-stdout --wait-stderr` streams output; without them `run` returns immediately.
+  - `--wait-stdout --wait-stderr` streams output. `guestcontrol run` always waits for the program;
+    only `start` returns at once, so `run --no-wait` uses that.
+  - `guestcontrol run` returns the guest's exit code plus 32, and 126 for every code above 93. The
+    wrappers subtract the 32. `job` reads the code from the log and has no such limit.
   - Reboot is done inside the guest (`shutdown /r /t 0` or `systemctl reboot`); on Linux that
     needs a privileged profile.
 

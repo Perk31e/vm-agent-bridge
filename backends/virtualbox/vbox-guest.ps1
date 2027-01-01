@@ -97,6 +97,13 @@ function Fail([string]$What, [string[]]$Output) {
     exit $code
 }
 
+function ConvertFrom-VBoxRunCode([int]$Code) {
+    # "guestcontrol run" returns the guest's exit code plus 32, and 126 for every code above 93.
+    if ($Code -eq 126) { Write-Warning 'The guest exit code is above 93; VBoxManage does not tell which one. "job" does.' }
+    if ($Code -gt 32 -and $Code -lt 126) { return $Code - 32 }
+    return $Code
+}
+
 function Get-VmState {
     $info = Invoke-VBoxPlain @('showvminfo', $vm, '--machinereadable')
     if ($script:rc -ne 0) { Fail "showvminfo $vm" $info }
@@ -190,14 +197,16 @@ switch ($Command) {
         if ($Rest.Count -ne 1) { throw 'usage: run <guestScriptPath> [-NoWait]' }
         $runArgs = Get-RunArgs $Rest[0]
         Assert-VmRunning
-        if (-not $NoWait) { $runArgs = @('--wait-stdout', '--wait-stderr') + $runArgs }
-        $out = Invoke-VBoxGuest 'run' $runArgs
+        # Only "start" returns at once; "run" waits for the end of the program even without --wait-*.
+        if ($NoWait) { $out = Invoke-VBoxGuest 'start' $runArgs }
+        else { $out = Invoke-VBoxGuest 'run' (@('--wait-stdout', '--wait-stderr') + $runArgs) }
         if ($out) { $out | ForEach-Object { Write-Host $_ } }
-        exit $script:rc
+        exit (ConvertFrom-VBoxRunCode $script:rc)
     }
 
     'reboot' {
-        $rebootArgs = if ($cfg.guestOS -eq 'windows') { @('--exe', 'C:\Windows\System32\shutdown.exe', '--', 'shutdown', '/r', '/t', '0') } else { @('--exe', '/bin/sh', '--', 'sh', '-c', 'systemctl reboot || reboot') }
+        # 5 s: "run" still has to report the exit code of shutdown.exe.
+        $rebootArgs = if ($cfg.guestOS -eq 'windows') { @('--exe', 'C:\Windows\System32\shutdown.exe', '--', 'shutdown', '/r', '/t', '5') } else { @('--exe', '/bin/sh', '--', 'sh', '-c', 'systemctl reboot || reboot') }
         Assert-VmRunning
         $out = Invoke-VBoxGuest 'run' $rebootArgs
         if ($script:rc -ne 0) { Fail 'reboot' $out }

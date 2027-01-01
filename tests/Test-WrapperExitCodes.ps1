@@ -72,6 +72,8 @@ try {
     foreach ($a in @('push', $job, 'C:\w'), @('pull', 'C:\w\a.cmd', $dir), @('run', 'C:\w\a.cmd'), @('reboot'), @('job', $job)) {
         Invoke-Case "vbox $($a[0]): 10 without a login when the VM is off" 10 0 $w $a @{ FAKE_STATE = 'poweroff' }
     }
+    Invoke-Case 'vbox run: the guest code without the 32 that VBoxManage adds' 7 1 $w @('run', 'C:\w\a.cmd') @{ FAKE_STATE = 'running'; FAKE_SUB = 'run'; FAKE_ERR = 'x'; FAKE_RC = '39' }
+    Invoke-Case 'vbox run: 126 for a guest code above 93' 126 1 $w @('run', 'C:\w\a.cmd') @{ FAKE_STATE = 'running'; FAKE_SUB = 'run'; FAKE_ERR = 'x'; FAKE_RC = '126' }
     $odd = Join-Path $dir "$([char]0x00E4).cmd"; [IO.File]::WriteAllText($odd, "@exit /b 0`r`n")
     Invoke-Case 'vbox job: 1 without a login for a script name that is not ASCII' 1 0 $w @('job', $odd) @{ FAKE_STATE = 'running' }
 

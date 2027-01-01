@@ -60,6 +60,12 @@ require_running() {
   local s; s="$(vm_state || true)"
   [ "$s" = "running" ] || { echo "vm-agent-bridge: VM '$VAB_VM' is not running (state: ${s:-unknown})" >&2; exit 10; }
 }
+# run_code <code>: "guestcontrol run" returns the guest's exit code plus 32, and 126 for every code
+# above 93.
+run_code() {
+  [ "$1" != 126 ] || echo 'vm-agent-bridge: the guest exit code is above 93; VBoxManage does not tell which one. "job" does.' >&2
+  if [ "$1" -gt 32 ] && [ "$1" -lt 126 ]; then echo "$(($1 - 32))"; else echo "$1"; fi
+}
 # Sets the array "ra" (no mapfile: macOS ships bash 3.2).
 run_args() {
   if [ "$VAB_GUEST_OS" = "windows" ]; then ra=(--exe 'C:\Windows\System32\cmd.exe' -- cmd.exe /c "$1")
@@ -104,10 +110,13 @@ case "$cmd" in
   run)   [ ${#args[@]} -eq 1 ] || vab_die "usage: run <guestScript> [--no-wait]"
          require_running; vab_load_auth "$profile"
          run_args "${args[0]}"
-         if [ "$no_wait" = 1 ]; then vbox_guest run "${ra[@]}"; else vbox_guest run --wait-stdout --wait-stderr "${ra[@]}"; fi ;;
+         # Only "start" returns at once; "run" waits for the end of the program even without --wait-*.
+         if [ "$no_wait" = 1 ]; then vbox_guest start "${ra[@]}"; exit; fi
+         rc=0; vbox_guest run --wait-stdout --wait-stderr "${ra[@]}" || rc=$?
+         exit "$(run_code "$rc")" ;;
   reboot)
     require_running; vab_load_auth "$profile"
-    if [ "$VAB_GUEST_OS" = "windows" ]; then vbox_guest run --exe 'C:\Windows\System32\shutdown.exe' -- shutdown /r /t 0
+    if [ "$VAB_GUEST_OS" = "windows" ]; then vbox_guest run --exe 'C:\Windows\System32\shutdown.exe' -- shutdown /r /t 5   # time for "run" to report its exit code
     else vbox_guest run --exe /bin/sh -- sh -c 'systemctl reboot || reboot'; fi
     echo 'reboot requested. Poll "status" until Additions run level is back.' ;;
   job)

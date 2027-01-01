@@ -33,7 +33,7 @@ case "$sub" in
       cp "$f" "$d/"
     done ;;
   copyfrom) shift; cp "$2" "$1/" ;;
-  run)
+  run|start)
     exe=""
     while [ $# -gt 0 ]; do case "$1" in --exe) exe="$2"; shift 2;; --wait-stdout|--wait-stderr) shift;; --) shift; break;; *) break;; esac; done
     shift   # argv0
@@ -46,7 +46,10 @@ case "$sub" in
         [ "${STUB_TASKLIST:-}" = hang ] && exec sleep 5
         cat "$STUB_TASKLIST"; exit 0 ;;
     esac
-    "$exe" "$@" ;;
+    # start returns at once; run returns the exit code plus 32, or 126 (gctlRunCalculateExitCode).
+    if [ "$sub" = start ]; then "$exe" "$@" >/dev/null 2>&1 & exit 0; fi
+    r=0; "$exe" "$@" || r=$?
+    if [ $r = 0 ]; then exit 0; elif [ $r -gt 93 ]; then exit 126; else exit $((r + 32)); fi ;;
   *) echo "stub: $sub $*" ;;
 esac
 S
@@ -163,6 +166,10 @@ call "$w" push "$T/b" "$g"; r1=$rc; call "$w" pull "$g/b" "$T/dl"
 check "push and pull round-trip" '[ $r1 = 0 ] && [ $rc = 0 ] && cmp -s "$T/b" "$T/dl/b"'
 STUB_MODE=off call "$w" push "$T/b" "$g"; check "push: 10 when the VM is off" '[ $rc = 10 ] && no_login'
 printf 'exit 4\n' > "$g/r.sh"; call "$w" run "$g/r.sh"; check "run: returns the exit code (4)" '[ $rc = 4 ]'
+
+printf 'exit 200\n' > "$g/r.sh"; call "$w" run "$g/r.sh"; check "run: 126 and a hint for a code above 93" '[ $rc = 126 ] && grep -q "above 93" <<<"$out"'
+printf 'sleep 1; echo x > "%s/nw"\n' "$g" > "$g/nw.sh"; call "$w" run "$g/nw.sh" --no-wait; r1=$rc; early=no; [ ! -e "$g/nw" ] || early=yes; sleep 2
+check "run --no-wait: returns before the script ends" '[ $r1 = 0 ] && [ $early = no ] && [ -f "$g/nw" ]'
 
 [ "$fails" = 0 ] || { echo "$fails check(s) failed"; exit 1; }
 echo "All checks passed."
