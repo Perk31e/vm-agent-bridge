@@ -25,7 +25,10 @@ if [ "$gp" != UNSET ] && [ "$gp" != dummy ]; then echo 'Error: Invalid user name
 case "$c" in
   list) if [ "$STUB_MODE" = off ]; then echo 'Total running VMs: 0'; else echo 'Total running VMs: 1'; echo "$STUB_VM"; fi ;;
   checkToolsState) echo running ;;
-  listProcessesInGuest) [ "$STUB_MODE" = hang ] && sleep 30; echo 'Process list: 2'; echo 'pid=1, owner=root, cmd=init' ;;
+  listProcessesInGuest)
+    [ "$STUB_MODE" = hang ] && exec sleep 5
+    [ "$STUB_MODE" = stubborn ] && { trap '' TERM; exec sleep 8; }
+    echo 'Process list: 2'; echo 'pid=1, owner=root, cmd=init' ;;
   directoryExistsInGuest) if [ -d "$1" ]; then echo 'The directory exists.'; else echo 'The directory does not exist.'; fi ;;
   createDirectoryInGuest) mkdir -p "$1" ;;
   copyFileFromHostToGuest)
@@ -67,6 +70,15 @@ STUB_MODE=tools_down call "$w" status; check "status: 13 when VMware Tools are n
 STUB_SECRET=wrong call "$w" status;    check "status: 11 for a wrong password" '[ $rc = 11 ]'
 VM_AGENT_BRIDGE_STATUS_TIMEOUT=2 STUB_MODE=hang call "$w" status
 check "status: 13 when the guest does not answer within the limit" '[ $rc = 13 ] && grep -q UNREACHABLE <<<"$out"'
+s=$SECONDS; VM_AGENT_BRIDGE_STATUS_TIMEOUT=1 STUB_MODE=stubborn call "$w" status
+check "status: 13 when the probe also ignores SIGTERM" '[ $rc = 13 ] && [ $((SECONDS-s)) -lt 6 ]'
+for l in abc 0 -5 1.5; do
+  VM_AGENT_BRIDGE_STATUS_TIMEOUT="$l" call "$w" status
+  check "status: a limit of \"$l\" is replaced by 45" '[ $rc = 0 ] && grep -q "using 45" <<<"$out"'
+done
+# timeout -s INT stands in for Ctrl-C: it signals the process group of the wrapper.
+s=$SECONDS; VM_AGENT_BRIDGE_STATUS_TIMEOUT=20 STUB_MODE=hang call timeout -s INT 1 "$w" status
+check "status: Ctrl-C ends the probe at once" '[ $rc != 0 ] && [ $((SECONDS-s)) -lt 4 ]'
 
 # No path with a space here: $v is split into words on purpose.
 for v in status "job $T/a.sh" "push $T/a.sh $T/gx" "pull $T/gx $T/x" "run $T/gx" "raw listProcessesInGuest"; do

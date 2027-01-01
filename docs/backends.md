@@ -67,7 +67,8 @@ and will probably need small fixes on first contact. Please send them.
 - **Needs:** Guest Additions running (run level 2 or higher). VBoxManage 6.1+ for `--passwordfile`.
 - **Credential path:** `--username <user> --passwordfile <file>`. `vbox-guest.ps1` writes the
   file into your credential directory (already ACL locked), uses it for one call, deletes it in
-  a `finally`. `vbox-guest.sh` writes no file: it passes `stdin` as the file name and sends the
+  a `finally`. A killed process leaves the file there; the next call removes such files once they
+  are an hour old. `vbox-guest.sh` writes no file: it passes `stdin` as the file name and sends the
   password through a pipe. The manual names it only for `unattended`. It is in the source of 7.1,
   and a real VBoxManage 7.0.16 was seen reading the password from stdin for `run`, `mkdir`,
   `copyto`, `copyfrom` and `stat` (no VM was running). Nothing on the command line.
@@ -76,6 +77,10 @@ and will probably need small fixes on first contact. Please send them.
   of VBoxManage's error message and was only tried with a fake `VBoxManage`. `vmrun-guest.sh job`
   does the same.
 - **Quirks:**
+  - `status` tells `13` from `11` by VirtualBox's English messages. VirtualBox 7.x translates them
+    into Russian and Turkish only (7.1 source), and it takes the language from its own setting or
+    from the already running VBoxSVC, so `LC_ALL=C` on the wrapper would not be enough. With
+    those two languages an unreachable guest shows as `11`.
   - `copyto`/`copyfrom` keep the source file name and take `--target-directory`. `push`/`pull`
     therefore require the destination to end with the same file name or to be a directory.
   - `run` needs `--exe <absolute path>` plus the argv after `--` (argv[0] repeated by convention).
@@ -165,7 +170,7 @@ and will probably need small fixes on first contact. Please send them.
 
 Copy the closest wrapper, keep the verbs and their exit codes (`10` = VM not running, `11` =
 auth failed, `12` = host prerequisite missing, `13` = guest agent not running or not answering
-(implemented by `status` in `vmrun-guest.ps1`, `vmrun-guest.sh` and `virsh-guest.sh`), otherwise the guest script's code), load the
+(implemented by `status` in every wrapper), otherwise the guest script's code), load the
 credential through `lib/common.*`, and never let the password reach stdout, stderr or a log.
 Add a row to the tables above with "Verified: no" until someone has run it for real.
 

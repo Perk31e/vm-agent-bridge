@@ -101,9 +101,9 @@ setup) picks another stored credential.
 `13` is not a credential problem: the guest may be in recovery, on a bugcheck screen, halted in a
 kernel debugger, or the host may be thrashing for memory. Look at the VM console first.
 The limit defaults to 45 s and can be changed with `VM_AGENT_BRIDGE_STATUS_TIMEOUT` (seconds).
-The limit applies only to `status`, in `backends/vmware/vmrun-guest.ps1` and in `vmrun-guest.sh`
-(there it needs `timeout` or `gtimeout` on the host; macOS ships neither, and without one the
-probe is unbounded). `job`/`push`/`pull`/`run`/`reboot` are still unbounded. `virsh-guest.sh status` also exits `13`
+The limit applies only to `status`, in `vmrun-guest.ps1`, `vmrun-guest.sh` and `vbox-guest.sh`
+(the two `.sh` wrappers need `timeout` or `gtimeout` on the host; macOS ships neither, and without one the
+probe is unbounded; the PowerShell wrappers for VirtualBox and Hyper-V have no limit). `job`/`push`/`pull`/`run`/`reboot` are still unbounded. `virsh-guest.sh status` also exits `13`
 for a silent agent, after virsh's own 30 s timeout.
 
 ## Where things live
@@ -157,17 +157,6 @@ docs/                     credential model, backends, known issues, case study
 
 Things that are provisional or not verified yet. Revisit them as testing goes on.
 
-- [ ] **Scope of hard rule 7 in `PROMPT.md`** (a general "go on, test it" is not approval to
-      change guest logon or security settings). The current list (Winlogon values, automatic
-      logon, accounts, policies, firewall, Defender) was written after one incident and is a
-      first guess. Decide from further use whether it is too wide, too narrow, or needs
-      per-VM standing approvals for disposable guests.
-      First data point, from a fuzzing agent's own record of two VMs: the only change that
-      clearly falls under the rule was the `AutoAdminLogon` switch. No account, firewall or
-      Defender change was found. What did recur was debugging setup (page heap through IFEO
-      `GlobalFlag`, crash dump settings, scheduled tasks under the existing account), and the
-      rule does not say whether "policies" covers that. Open: state that debugging
-      instrumentation is outside the rule but must be reported, or bring it in.
 - [ ] **Verify `examples/autologon-test-toggle.ps1` on a real guest.** Only its logic was
       tested, against a scratch registry key on a host. The scheduled restore task and a real
       boot have not been exercised.
@@ -177,17 +166,15 @@ Things that are provisional or not verified yet. Revisit them as testing goes on
 - [ ] **Should `status` report whether a console session exists?** Suggested in review; needs a
       code change and a check on a live guest. Until then use
       `examples/check-interactive-session.ps1`.
-- [ ] **Exit code 13 is missing from the VirtualBox and Hyper-V wrappers.** They report an
-      unreachable guest as `11`. `vmrun-guest.ps1`, `vmrun-guest.sh` and `virsh-guest.sh` have it;
-      in `vmrun-guest.sh` it rests on the text of vmrun's error message and was only tried with
-      a fake `vmrun`.
+- [ ] **See exit code 13 on a live VirtualBox and Hyper-V guest.** Every wrapper has it now, but
+      in these two it was only tried with fakes. VirtualBox: by the error texts in the 7.1
+      source. Hyper-V: a failed login counts as `13` when the VM has no heartbeat.
 - [ ] **`vmrun-guest.sh run`: which exit code does `vmrun` on Linux or macOS return for a failing
       guest program?** `run` passes vmrun's code through. If that is always 255, the real code is
       only in vmrun's message. `job` is not affected: it reads the code from the log.
 - [ ] **Verify `vmrun-guest.sh` on a live guest.** It needs a Linux host on bare metal (or a Mac
       with Fusion). An attempt under nested Hyper-V reset the host VM; see
       `docs/known-issues.md`, section 9.
-
 - [ ] **Encrypted VM images work only through `vmrun-guest.ps1`.** `vmrun-guest.sh` never
       passes `-vp`, and there is no Unix setup script for the image password.
 

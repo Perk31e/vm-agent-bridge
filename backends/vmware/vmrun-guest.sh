@@ -81,16 +81,14 @@ case "$cmd" in
     # Before the first login. A secret that cannot be read ends the script here with 1; it is
     # not reported as a failed login (11).
     vab_load_auth "$profile"
-    limit="${VM_AGENT_BRIDGE_STATUS_TIMEOUT:-45}"
-    tbin="$(command -v timeout || command -v gtimeout || true)"
-    [ -z "$tbin" ] || bound=("$tbin" "$limit")
+    vab_status_limit
     tools="$(vmrun_plain checkToolsState "$VAB_VM" 2>/dev/null || true)"
     echo "Tools     : ${tools:-unknown}"
     # vmrun prints its errors on stdout and "[AppLoader] ..." notes on stderr (Linux host).
     rc=0; out="$(vmrun_auth listProcessesInGuest "$VAB_VM" 2>&1)" || rc=$?
     out="$(printf '%s\n' "$out" | grep -v '^\[AppLoader\]' || true)"
     if [ "$rc" = 0 ]; then echo "Auth ($profile) : OK ($(printf '%s\n' "$out" | head -n1))"
-    elif [ -n "$tbin" ] && [ "$rc" = 124 ]; then
+    elif vab_timed_out "$rc"; then
       echo "Auth ($profile) : UNREACHABLE - guest agent did not answer within $limit s (VM_AGENT_BRIDGE_STATUS_TIMEOUT)"; exit 13
     elif printf '%s' "$out" | grep -qi 'Tools are not running'; then
       echo "Auth ($profile) : SKIPPED - guest agent not running (guest still booting, or halted)"; exit 13

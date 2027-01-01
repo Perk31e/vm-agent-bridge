@@ -73,6 +73,24 @@ vab_require_auth() {
   echo "vm-agent-bridge: internal error: credential not loaded, the hypervisor was not called" >&2; return 1
 }
 
+# vab_status_limit: for "status". Sets "limit" (seconds) and the array "bound", the command to put
+# in front of a probe; it stays empty when the host has no coreutils timeout (macOS ships none,
+# "brew install coreutils" gives gtimeout).
+# --foreground: otherwise timeout moves the probe to its own process group and Ctrl-C does not
+# reach it. -k 2: a probe that ignores SIGTERM gets SIGKILL 2 s later.
+vab_status_limit() {
+  local tbin
+  limit="${VM_AGENT_BRIDGE_STATUS_TIMEOUT:-45}"
+  case "$limit" in *[!0-9]*|0*)
+    echo "vm-agent-bridge: warning: VM_AGENT_BRIDGE_STATUS_TIMEOUT must be a whole number of seconds above 0, not '$limit'; using 45" >&2
+    limit=45 ;;
+  esac
+  tbin="$(command -v timeout || command -v gtimeout || true)"
+  [ -z "$tbin" ] || bound=("$tbin" --foreground -k 2 "$limit")
+}
+# vab_timed_out <exit-code>: 124 is timeout's own code, 137 means it had to use SIGKILL.
+vab_timed_out() { [ ${#bound[@]} -gt 0 ] && { [ "$1" = 124 ] || [ "$1" = 137 ]; }; }
+
 vab_guest_path() {
   if [ "$VAB_GUEST_OS" = "windows" ]; then printf '%s\\%s' "${VAB_GUEST_WORK_DIR%\\}" "$1"
   else printf '%s/%s' "${VAB_GUEST_WORK_DIR%/}" "$1"; fi
