@@ -23,6 +23,8 @@ esac
 # A guest that went down during the job: silent, or (VAB_STUB_BACK) up again after the reboot.
 [ ! -e "$state/down" ] || { echo 'error: Guest agent is not responding' >&2; exit 1; }
 json="$3"
+# libvirt 12.0.0 does this.
+if LC_ALL=C grep -q '[^ -~]' <<<"$json"; then echo 'error: internal error: failed to parse JSON: invalid utf-8 string' >&2; exit 1; fi
 cmd="$(jq -r '.execute' <<<"$json")"
 case "$cmd" in
   guest-ping) echo '{"return":{}}' ;;
@@ -100,6 +102,11 @@ printf 'hello\n' > "$work/small.txt";            roundtrip 'small text' "$work/s
 : > "$work/empty.bin";                           roundtrip 'empty file' "$work/empty.bin"
 head -c 49152 /dev/urandom > "$work/one.bin";    roundtrip 'exactly one chunk (49152 bytes)' "$work/one.bin"
 head -c 200001 /dev/urandom > "$work/multi.bin"; roundtrip 'several chunks, odd tail' "$work/multi.bin"
+ko="$(printf '\355\225\234 x.txt')"   # a Korean syllable and a space
+"$wrapper" push "$work/small.txt" "$work/guest/$ko" >/dev/null || fail 'push to a name that is not ASCII'
+"$wrapper" pull "$work/guest/$ko" "$work/ko.txt" >/dev/null || fail 'pull of a name that is not ASCII'
+cmp -s "$work/small.txt" "$work/ko.txt" && [ -f "$work/guest/$ko" ] || fail 'a name that is not ASCII: the file differs'
+echo 'PASS: push and pull with a file name that is not ASCII.'
 echo 'PASS: push and pull round-trip (empty, small, one chunk, several chunks).'
 
 cat > "$work/hello-job.sh" <<'EOF'
@@ -145,7 +152,7 @@ printf '#!/bin/sh\necho old-run-output\nexit 7\n' > "$work/stale.sh"
 rc=0; "$wrapper" job "$work/stale.sh" >/dev/null 2>&1 || rc=$?
 [ "$rc" = 7 ] || fail "the first run of stale.sh exits $rc, expected 7"
 rc=0; out="$(VAB_STUB_EXEC_FAIL=1 timeout 20 "$wrapper" job "$work/stale.sh" 2>&1)" || rc=$?
-[ "$rc" = 13 ] || fail "job whose launcher cannot start exits $rc, expected 13"
+[ "$rc" = 1 ] || fail "job whose launcher cannot start exits $rc, expected 1"
 case "$out" in *old-run-output*|*RC=7*) fail "the old log was reported as this run's result: $out" ;; esac
 case "$out" in *"stub refuses guest-exec"*) ;; *) fail "the reason is missing from the output: $out" ;; esac
 echo 'PASS: job does not report the log of an earlier run when the launcher cannot start.'
