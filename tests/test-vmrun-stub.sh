@@ -163,7 +163,7 @@ export STUB_VP='image pw'
 call "$w" status
 check "encrypted image without vmEncryption: status 11, vmrun's message is shown" \
   '[ $rc = 11 ] && grep -q "password is required" <<<"$out"'
-jq '.vmEncryption={store:"secret-tool",ref:"vmware-vm-encryption"}' <<<"$plain_cfg" > "$VM_AGENT_BRIDGE_CONFIG"
+jq '.vmEncryption={store:"secret-tool",ref:"vmware-vm-encryption-123"}' <<<"$plain_cfg" > "$VM_AGENT_BRIDGE_CONFIG"
 call "$w" status
 check "encrypted image: status 0, and every vmrun call carries -vp" \
   '[ $rc = 0 ] && ! grep -q "vp=none" "$STUB_LOG" && grep -q "^listProcessesInGuest pw=set vp=set" "$STUB_LOG"'

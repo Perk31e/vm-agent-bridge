@@ -11,6 +11,7 @@
 #   3. Stores it in the OS secret store, apart from the guest profiles:
 #        macOS  -> Keychain, service "vm-agent-bridge-vm-encryption"
 #        Linux  -> Secret Service (secret-tool), attribute "vm-encryption"
+#      under a name of its own for each VM path, so two encrypted VMs do not share one item.
 #   4. Writes the non-secret reference "vmEncryption" into config.json. vmrun-guest.sh then
 #      passes -vp to every vmrun call.
 #   5. Verifies through the wrapper: raw listSnapshots --profile <profile>.
@@ -33,7 +34,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --profile) [ $# -ge 2 ] || vab_die "--profile needs a value"; profile="$2"; shift 2 ;;
     --skip-verify) skip_verify=1; shift ;;
-    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
     *) vab_die "unknown option: $1" ;;
   esac
 done
@@ -57,7 +58,9 @@ else
   command -v secret-tool >/dev/null 2>&1 || vab_die "'secret-tool' not found (apt install libsecret-tools)"
   store="secret-tool"
 fi
-ref="vmware-vm-encryption"
+# One item per VM: the name carries a checksum of the VM path from config.json. With one fixed
+# name, the setup for a second encrypted VM replaced the password of the first.
+ref="vmware-vm-encryption-$(printf '%s' "$VAB_VM" | cksum | cut -d' ' -f1)"
 # Before the prompt: without the file vmrun fails whatever is typed, and that is not a wrong password.
 [ -f "$VAB_VM" ] || vab_die "the VM file in $VAB_CONFIG does not exist: $VAB_VM. Nothing was asked, stored or changed"
 
@@ -82,9 +85,9 @@ if [ "$store" = "keychain" ]; then
   # The password is given as an argument: it was needed here first, for the check above, so
   # the prompt of "security" cannot be used. Visible in the process list for this one call.
   security add-generic-password -U -s "vm-agent-bridge-vm-encryption" -a "$ref" \
-    -l "vm-agent-bridge/vm-encryption" -j "encrypted image $VAB_VM" -w "$pw"
+    -l "vm-agent-bridge/$ref" -j "encrypted image $VAB_VM" -w "$pw"
 else
-  printf '%s' "$pw" | secret-tool store --label="vm-agent-bridge/vm-encryption" service vm-agent-bridge vm-encryption "$ref"
+  printf '%s' "$pw" | secret-tool store --label="vm-agent-bridge/$ref" service vm-agent-bridge vm-encryption "$ref"
 fi
 unset pw
 echo "Stored the VM encryption password in the OS secret store."
