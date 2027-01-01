@@ -9,7 +9,8 @@
        only you and SYSTEM can read it.
     2. Pops the standard Windows credential dialog and stores the result with Export-Clixml.
        When the user name is known (-UserName, or the name stored earlier for this VM and
-       profile) it is filled in and locked; use -UserName to change it. The password is encrypted with DPAPI for your account on this machine only.
+       profile) it is filled in and locked; use -UserName to change it.
+       The password is encrypted with DPAPI for your account on this machine only.
     3. Writes/updates the non-secret config.json (backend, VM, cred dir, profile -> username/ref).
     4. Verifies the stored credential with one harmless guest call through the backend wrapper.
 
