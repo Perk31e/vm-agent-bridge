@@ -150,6 +150,8 @@ switch ($Command) {
         Write-Host ("VM        : {0}" -f $vm)
         Write-Host ("Power     : {0}" -f $state)
         Write-Host ("Additions : run level {0} (2 = userland ready, 3 = desktop)" -f $ga)
+        # Starting up is not off: 13 tells a polling caller to wait, 10 to start the VM.
+        if ($state -in 'starting', 'restoring') { Write-Host ("Auth ({0}) : UNREACHABLE - the VM is {1}" -f $Profile, $state); exit 13 }
         if ($state -ne 'running') { exit 10 }
         $who = if ($cfg.guestOS -eq 'windows') { @('--exe', 'C:\Windows\System32\whoami.exe', '--wait-stdout', '--', 'whoami') } else { @('--exe', '/usr/bin/id', '--wait-stdout', '--', 'id', '-un') }
         $limit = Get-VabStatusTimeout

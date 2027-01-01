@@ -363,6 +363,11 @@ not. Setting `--vm-process-priority high` made no visible difference. So if a he
 very slow on such a host, start it with a window. While VirtualBox saves the state, `status`
 gives `10`.
 
+**More than one virtual CPU.** On the same host the UEFI firmware of a Windows 11 guest hung for
+minutes while waking the second CPU (4 CPUs: 2 minutes; 2 CPUs: not through after 3.5 minutes),
+and the installer hung with 4 CPUs, apparently at its restart. With 1 CPU the firmware was
+through in about a second. If a guest hangs before Windows loads, try 1 CPU.
+
 **"Not signed with the build certificate" when a VM starts.** Drivers of an older VirtualBox
 (7.0.20 here) were still loaded after the upgrade. The installer replaces them at the next
 restart of the host; restart the host before the first VM is started.

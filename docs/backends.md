@@ -98,6 +98,7 @@ a parameter that does not exist, because Windows reports those before the script
     into Russian and Turkish only (7.1 source), and it takes the language from its own setting or
     from the already running VBoxSVC, so `LC_ALL=C` on the wrapper would not be enough. With
     those two languages an unreachable guest shows as `11`.
+  - While the VM is starting or its saved state is being restored, `status` gives `13`, not `10`.
   - `copyto`/`copyfrom` keep the source file name and take `--target-directory`. `push`/`pull`
     therefore require the destination to end with the same file name or to be a directory.
   - `run` needs `--exe <absolute path>` plus the argv after `--` (argv[0] repeated by convention).

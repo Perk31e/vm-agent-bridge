@@ -62,6 +62,8 @@ try {
     $refused = @{ FAKE_STATE = 'running'; FAKE_ERR = 'VBoxManage: error: The specified user was not able to logon on guest'; FAKE_RC = '1' }
     Invoke-Case 'vbox status: 0 (the login probe, then the Session line of a Windows guest)' 0 2 $w @('status') @{ FAKE_STATE = 'running' }
     Invoke-Case 'vbox status: 10 when the VM is off' 10 0 $w @('status') @{ FAKE_STATE = 'poweroff' }
+    Invoke-Case 'vbox status: 13 without a login while the VM is starting' 13 0 $w @('status') @{ FAKE_STATE = 'starting' }
+    Invoke-Case 'vbox status: 13 without a login while the VM is being restored' 13 0 $w @('status') @{ FAKE_STATE = 'restoring' }
     Invoke-Case 'vbox status: 11 for a refused login' 11 1 $w @('status') $refused
     Invoke-Case 'vbox status: 13 when the guest service is not ready' 13 1 $w @('status') @{ FAKE_STATE = 'running'; FAKE_ERR = 'VBoxManage: error: The guest execution service is not ready yet'; FAKE_RC = '1' }
     Invoke-Case 'vbox job: 11 after one refused login' 11 1 $w @('job', $job) $refused

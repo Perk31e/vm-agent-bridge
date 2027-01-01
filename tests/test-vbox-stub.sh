@@ -12,7 +12,7 @@ mkdir -p "$T/bin" "$T/cfg" "$T/creds"
 cat > "$T/bin/VBoxManage" <<'S'
 #!/usr/bin/env bash
 if [ "$1" = showvminfo ]; then
-  if [ "$STUB_MODE" = off ]; then echo 'VMState="poweroff"'; else echo 'VMState="running"'; fi
+  if [ "$STUB_MODE" = off ]; then echo 'VMState="poweroff"'; elif [ "$STUB_MODE" = starting ]; then echo 'VMState="starting"'; else echo 'VMState="running"'; fi
   echo 'GuestAdditionsRunLevel=2'; exit 0
 fi
 [ "$1" = guestcontrol ] || { echo "stub: unsupported $1" >&2; exit 1; }
@@ -92,6 +92,7 @@ STUB_SECRET=wrong call "$w" status; check "Session: not asked for when the login
 unset STUB_TASKLIST; printf '%s\n' "$linux_cfg" > "$VM_AGENT_BRIDGE_CONFIG"
 
 STUB_MODE=off call "$w" status;     check "status: 10 when the VM is off" '[ $rc = 10 ] && no_login'
+STUB_MODE=starting call "$w" status; check "status: 13 while the VM is starting" '[ $rc = 13 ] && no_login'
 STUB_SECRET=wrong call "$w" status; check "status: 11 for a wrong password" '[ $rc = 11 ]'
 # Texts from the VirtualBox 7.1 source.
 for e in 'The guest execution service is not ready (yet)' 'The guest execution service is not available' \
