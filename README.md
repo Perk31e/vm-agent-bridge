@@ -2,6 +2,8 @@
 
 **Let an AI agent operate your lab VMs without the agent ever seeing a guest password.**
 
+![Comic in three panels. An AI agent offers to fix a VM and asks for the password; the user worries that it would stay in the chat log. The user types it once into the setup script and the OS credential store keeps it encrypted. Asked for the password, the agent says: no idea, but all tests pass.](docs/images/comic.svg)
+
 An AI coding agent (Claude Code, Codex, Cursor, Copilot, your own) is great at
 "copy this script into the VM, run it, bring the output back, reboot, check again".
 The problem is authentication: every hypervisor CLI wants the guest account's
