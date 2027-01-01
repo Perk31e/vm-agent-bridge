@@ -97,12 +97,16 @@ if [ "$backend" = "libvirt" ]; then
   echo "libvirt backend uses the QEMU guest agent, which runs as root inside the guest; no credential is stored."
   store="none"
 else
-  # Offer the name given, or the one stored earlier for the same VM and profile.
+  # Use the name given, or the one stored earlier for the same VM and profile.
   if [ -z "$user_name" ] && [ -f "$(vab_config_path)" ]; then
     user_name="$(jq -r --arg vm "$vm" --arg p "$profile" 'if .vm == $vm then .profiles[$p].username // empty else empty end' "$(vab_config_path)")"
   fi
-  read -r -p "GUEST user name for profile '$profile'${user_name:+ [Enter = $user_name]}: " username
-  username="${username:-$user_name}"
+  if [ -n "$user_name" ]; then
+    username="$user_name"
+    echo "GUEST user name: $username (to change it, run this again with --user-name <name>)"
+  else
+    read -r -p "GUEST user name for profile '$profile': " username
+  fi
   [ -n "$username" ] || vab_die "empty user name"
   if [ "$os" = "Darwin" ]; then
     command -v security >/dev/null 2>&1 || vab_die "'security' not found"

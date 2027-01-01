@@ -7,10 +7,9 @@
        absolute, local (no UNC), not inside a Git repository, not inside a cloud-synced folder,
        not under TEMP, owned by you. Creates it if missing and strips inherited permissions so
        only you and SYSTEM can read it.
-    2. Pops the standard Windows credential dialog (Get-Credential) and stores the result with
-       Export-Clixml. The user name is already filled in when it is known (-UserName, or the
-       name stored earlier for this VM and profile) and can be changed there.
-       The password is encrypted with DPAPI for your account on this machine only.
+    2. Pops the standard Windows credential dialog and stores the result with Export-Clixml.
+       When the user name is known (-UserName, or the name stored earlier for this VM and
+       profile) it is filled in and locked; use -UserName to change it. The password is encrypted with DPAPI for your account on this machine only.
     3. Writes/updates the non-secret config.json (backend, VM, cred dir, profile -> username/ref).
     4. Verifies the stored credential with one harmless guest call through the backend wrapper.
 
@@ -175,9 +174,15 @@ $credFile = Join-Path $CredDir "guest-$Profile.cred"
 if (Test-Path -LiteralPath $credFile) { Write-Host "Replacing existing $credFile" -ForegroundColor Yellow }
 
 if (-not $UserName) { $UserName = Get-KnownUserName (Get-VabConfigPath) $Vm $Profile }
-$prompt = @{}
-if ($UserName) { $prompt.UserName = $UserName }
-$cred = Get-Credential @prompt -Message "Guest account for '$Vm' (profile '$Profile'). Enter the GUEST user name and password."
+if ($UserName) {
+    Write-Host "Guest user name: $UserName (to change it, run this again with -UserName <name>)"
+    # The dialog of Get-Credential, which itself cannot lock the name.
+    $cred = $Host.UI.PromptForCredential('vm-agent-bridge', "Guest account for '$Vm' (profile '$Profile'). Enter the GUEST password.",
+        $UserName, '', [System.Management.Automation.PSCredentialTypes]::Generic,
+        [System.Management.Automation.PSCredentialUIOptions]::ReadOnlyUserName)
+} else {
+    $cred = Get-Credential -Message "Guest account for '$Vm' (profile '$Profile'). Enter the GUEST user name and password."
+}
 if (-not $cred) { Write-Host 'Cancelled.'; exit 1 }
 if ([string]::IsNullOrWhiteSpace($cred.UserName)) { Write-Host 'Empty user name; aborting.' -ForegroundColor Red; exit 1 }
 
