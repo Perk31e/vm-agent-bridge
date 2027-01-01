@@ -5,6 +5,8 @@
 .DESCRIPTION
     Verbs:
       status  [-Profile p]              VM running? tools running? credential authenticates?
+                                        Windows guest: a "Session" line tells whether somebody is
+                                        logged on to the desktop (information only)
                                         exit 0 ok, 10 VM not running, 11 auth failed,
                                         13 guest agent not running / not answering (bounded by
                                         VM_AGENT_BRIDGE_STATUS_TIMEOUT seconds, default 45)
@@ -249,6 +251,8 @@ switch ($Command) {
         }
         $count = ($procs | Select-Object -First 1)
         Write-Host ("Auth ({0}) : OK ({1})" -f $Profile, $count)
+        # From the process list that the probe above already returned: no further guest call.
+        if ($cfg.guestOS -eq 'windows') { Write-Host ("Session   : {0}" -f (Get-VabSessionFromProcessList $procs)) }
         exit 0
     }
 

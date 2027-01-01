@@ -135,3 +135,36 @@ function Get-VabLauncherExtension($cfg) {
     if ($cfg.guestOS -eq 'windows') { return '.launcher.cmd' }
     return '.launcher.sh'
 }
+
+# ---- "Session" line of status (Windows guests). It tells whether somebody is logged on to the
+# desktop, by explorer.exe. Information only: it never changes the exit code of status.
+
+function Format-VabSession([string[]]$Owners) {
+    # One entry per explorer.exe found in the guest; '' when its owner is not known.
+    if ($null -eq $Owners -or $Owners.Count -eq 0) { return 'none (no explorer.exe: nobody is logged on to the desktop)' }
+    $named = @($Owners | Where-Object { $_ } | Sort-Object -Unique)
+    if ($named.Count -eq 0) { return 'explorer.exe runs (its owner is not shown to this account)' }
+    return 'explorer.exe runs as ' + ($named -join ', ')
+}
+
+function Get-VabSessionFromProcessList([string[]]$Lines) {
+    # vmrun listProcessesInGuest: "pid=1234, owner=PC\bob, cmd=C:\Windows\Explorer.EXE"
+    $procs = @($Lines | Where-Object { $_ -match '^pid=\d+' })
+    if ($procs.Count -eq 0) { return 'unknown (the process list has no "pid=" lines)' }
+    $owners = @()
+    foreach ($l in $procs) {
+        if ($l -match '^pid=\d+, owner=(.*), cmd="?([A-Za-z]:\\Windows\\)?explorer\.exe("|\s|$)') { $owners += $Matches[1].Trim() }
+    }
+    return Format-VabSession $owners
+}
+
+function Get-VabSessionFromTasklist([string[]]$Lines) {
+    # tasklist /fo csv /nh /fi "IMAGENAME eq explorer.exe":  "explorer.exe","5012","Console","1","123,456 K"
+    # Without a match tasklist prints one translated information line, so only the rows count.
+    $sessions = @()
+    foreach ($l in $Lines) {
+        if ($l -match '^"explorer\.exe","\d+","([^"]*)","(\d+)"') { $sessions += ('{0} (#{1})' -f $Matches[1], $Matches[2]) }
+    }
+    if ($sessions.Count -eq 0) { return Format-VabSession @() }
+    return 'explorer.exe runs in session ' + (@($sessions | Sort-Object -Unique) -join ', ')
+}

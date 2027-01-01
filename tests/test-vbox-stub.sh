@@ -38,6 +38,14 @@ case "$sub" in
     while [ $# -gt 0 ]; do case "$1" in --exe) exe="$2"; shift 2;; --wait-stdout|--wait-stderr) shift;; --) shift; break;; *) break;; esac; done
     shift   # argv0
     [ "${STUB_RUN:-}" = fail ] && { echo 'VBoxManage: error: stub refuses to start the program' >&2; exit 1; }
+    case "$exe" in
+      *whoami.exe) echo 'pc\labuser'; exit 0 ;;
+      *tasklist.exe)
+        [ "$*" = '/fo csv /nh /fi IMAGENAME eq explorer.exe' ] || { echo "stub: unexpected tasklist arguments: $*" >&2; exit 1; }
+        [ "${STUB_TASKLIST:-}" = fail ] && { echo 'VBoxManage: error: stub refuses tasklist' >&2; exit 1; }
+        [ "${STUB_TASKLIST:-}" = hang ] && exec sleep 5
+        cat "$STUB_TASKLIST"; exit 0 ;;
+    esac
     "$exe" "$@" ;;
   *) echo "stub: $sub $*" ;;
 esac
@@ -63,6 +71,23 @@ no_pwfile_left() { [ -z "$(ls -A "$T/creds")" ]; }
 
 call "$w" status; check "status: 0 with the guest user name" '[ $rc = 0 ] && grep -q "^Auth (user) : OK (" <<<"$out"'
 check "the password goes through stdin, not a file" 'grep -q "from=stdin" "$STUB_LOG" && ! grep -q "from=file" "$STUB_LOG" && no_pwfile_left'
+check "status: no Session line and one guest call for a Linux guest" '! grep -q "^Session" <<<"$out" && [ "$(grep -c . "$STUB_LOG")" = 1 ]'
+# ---- Session line (Windows guest). The tasklist rows have the form that tasklist /fo csv prints
+# on Windows 11; that VBoxManage hands the filter over as one argument is an assumption.
+linux_cfg="$(cat "$VM_AGENT_BRIDGE_CONFIG")"
+jq '.guestOS="windows"' <<<"$linux_cfg" > "$VM_AGENT_BRIDGE_CONFIG"
+export STUB_TASKLIST="$T/tasklist"
+printf '%s\r\n' '"explorer.exe","5012","Console","1","123,456 K"' '"Explorer.EXE","6100","RDP-Tcp#0","2","99,000 K"' > "$STUB_TASKLIST"
+call "$w" status
+check "Session: the sessions of explorer.exe" '[ $rc = 0 ] && grep -qx "Session   : explorer.exe runs in session Console (#1), RDP-Tcp#0 (#2)" <<<"$out"'
+printf '%s\r\n' 'INFO: No tasks are running which match the specified criteria.' > "$STUB_TASKLIST"
+call "$w" status; check "Session: none when tasklist lists no explorer.exe" '[ $rc = 0 ] && grep -q "^Session   : none " <<<"$out"'
+STUB_TASKLIST=fail call "$w" status; check "Session: unknown when tasklist fails, status still 0" '[ $rc = 0 ] && grep -q "^Session   : unknown (tasklist in the guest failed" <<<"$out"'
+VM_AGENT_BRIDGE_STATUS_TIMEOUT=1 STUB_TASKLIST=hang call "$w" status
+check "Session: unknown when tasklist does not answer in time, status still 0" '[ $rc = 0 ] && grep -q "^Session   : unknown (tasklist in the guest did not answer" <<<"$out"'
+STUB_SECRET=wrong call "$w" status; check "Session: not asked for when the login fails" '[ $rc = 11 ] && [ "$(grep -c . "$STUB_LOG")" = 1 ] && ! grep -q "^Session" <<<"$out"'
+unset STUB_TASKLIST; printf '%s\n' "$linux_cfg" > "$VM_AGENT_BRIDGE_CONFIG"
+
 STUB_MODE=off call "$w" status;     check "status: 10 when the VM is off" '[ $rc = 10 ] && no_login'
 STUB_SECRET=wrong call "$w" status; check "status: 11 for a wrong password" '[ $rc = 11 ]'
 # Texts from the VirtualBox 7.1 source.

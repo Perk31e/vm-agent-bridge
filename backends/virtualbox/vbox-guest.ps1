@@ -134,6 +134,12 @@ switch ($Command) {
         }
         if ($script:rc -ne 0) { Write-Host ("Auth ({0}) : FAILED - {1}" -f $Profile, (($out -join ' ').Trim())); exit 11 }
         Write-Host ("Auth ({0}) : OK ({1})" -f $Profile, (($out -join ' ').Trim()))
+        if ($cfg.guestOS -eq 'windows') {
+            # One more guest call, after the login has worked. Whatever it returns, status stays 0.
+            $out = Invoke-VBoxGuest 'run' @('--exe', 'C:\Windows\System32\tasklist.exe', '--wait-stdout', '--', 'tasklist', '/fo', 'csv', '/nh', '/fi', 'IMAGENAME eq explorer.exe')
+            if ($script:rc -eq 0) { Write-Host ("Session   : {0}" -f (Get-VabSessionFromTasklist $out)) }
+            else { Write-Host ("Session   : unknown (tasklist in the guest failed: {0})" -f (($out -join ' ').Trim())) }
+        }
         exit 0
     }
 

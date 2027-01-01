@@ -80,7 +80,15 @@ case "$cmd" in
     vab_status_limit
     rc=0; out="$(vbox_guest run "${who[@]}" 2>&1)" || rc=$?
     # The texts are those of GuestSessionImpl.cpp, GuestProcessImpl.cpp and GuestCtrlImpl.cpp (7.1).
-    if [ "$rc" = 0 ]; then echo "Auth ($profile) : OK ($out)"
+    if [ "$rc" = 0 ]; then
+      echo "Auth ($profile) : OK ($out)"
+      if [ "$VAB_GUEST_OS" = "windows" ]; then
+        # One more guest call, after the login has worked. Whatever it returns, status stays 0.
+        rc=0; out="$(vbox_guest run --exe 'C:\Windows\System32\tasklist.exe' --wait-stdout -- tasklist /fo csv /nh /fi 'IMAGENAME eq explorer.exe' 2>&1)" || rc=$?
+        if [ "$rc" = 0 ]; then echo "Session   : $(printf '%s\n' "$out" | vab_session_from_tasklist)"
+        elif vab_timed_out "$rc"; then echo "Session   : unknown (tasklist in the guest did not answer within $limit s)"
+        else echo "Session   : unknown (tasklist in the guest failed: $(printf '%s' "$out" | tr '\n' ' '))"; fi
+      fi
     elif vab_timed_out "$rc"; then
       echo "Auth ($profile) : UNREACHABLE - guest did not answer within $limit s (VM_AGENT_BRIDGE_STATUS_TIMEOUT)"; exit 13
     elif grep -Eqi 'execution service is not (ready|available)|Guest Additions are not installed or not ready|did not respond within time' <<<"$out"; then

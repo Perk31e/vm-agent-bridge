@@ -60,7 +60,7 @@ try {
     $w = Join-Path $PSScriptRoot '../backends/virtualbox/vbox-guest.ps1'
     Write-Config 'virtualbox' 'v'
     $refused = @{ FAKE_STATE = 'running'; FAKE_ERR = 'VBoxManage: error: The specified user was not able to logon on guest'; FAKE_RC = '1' }
-    Invoke-Case 'vbox status: 0' 0 1 $w @('status') @{ FAKE_STATE = 'running' }
+    Invoke-Case 'vbox status: 0 (the login probe, then the Session line of a Windows guest)' 0 2 $w @('status') @{ FAKE_STATE = 'running' }
     Invoke-Case 'vbox status: 10 when the VM is off' 10 0 $w @('status') @{ FAKE_STATE = 'poweroff' }
     Invoke-Case 'vbox status: 11 for a refused login' 11 1 $w @('status') $refused
     Invoke-Case 'vbox status: 13 when the guest service is not ready' 13 1 $w @('status') @{ FAKE_STATE = 'running'; FAKE_ERR = 'VBoxManage: error: The guest execution service is not ready yet'; FAKE_RC = '1' }

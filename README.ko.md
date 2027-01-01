@@ -71,7 +71,7 @@ vm-agent-bridge는 그 문제를 푸는 작고 단순한 패턴입니다.
 
 | 동사 | 동작 |
 |---|---|
-| `status [-Profile p]` | VM이 켜져 있는지, 게스트 에이전트가 동작하는지, 자격 증명이 인증되는지 |
+| `status [-Profile p]` | VM이 켜져 있는지, 게스트 에이전트가 동작하는지, 자격 증명이 인증되는지. Windows 게스트(VMware, VirtualBox, Hyper-V)에서는 `Session` 줄로 데스크톱에 로그인한 사람이 있는지도 알려 줍니다. |
 | `push <host> <guest>` | 파일을 게스트로 복사 |
 | `pull <guest> <host>` | 파일을 게스트에서 가져오기 |
 | `run <guest-script> [-NoWait]` | 이미 게스트 안에 있는 스크립트 실행 |
@@ -133,8 +133,13 @@ PowerShell 래퍼에는 제한이 없고, `job`/`push`/`pull`/`run`/`reboot`도 
 - [ ] **첫 번째 게스트의 S4U 경로.** 작업 등록이 거부돼(`0x80070005`) 그 VM에서 S4U로 WSL이
       되는지 모릅니다. 두 게스트가 `job`에서 서로 다른 오류(`E_ACCESSDENIED`,
       `WSL_E_DISTRO_NOT_FOUND`)로 실패하는 이유도 모릅니다.
-- [ ] **`status`가 console 세션 유무를 보고해야 하는가.** 검토에서 나온 제안입니다. 코드 변경과
-      실제 게스트 확인이 필요합니다. 그때까지는 `examples/check-interactive-session.ps1`을 씁니다.
+- [ ] **`status`의 `Session` 줄을 실제 VMware와 VirtualBox 게스트에서 확인.** 이제 `status`가
+      `explorer.exe`가 실행 중인지 알려 줍니다(VMware: 이미 가져오는 프로세스 목록에서 소유자와 함께,
+      VirtualBox: `tasklist`로 세션 이름과 함께, Hyper-V: PowerShell Direct 호출을 한 번 더 해서
+      소유자와 함께). Hyper-V에서는 관리자 계정으로 실제 확인했습니다(Windows 11 게스트: 로그인
+      상태에서는 소유자, 재시작 후 로그인 전에는 `none`). VMware와 VirtualBox는 가짜 도구로만
+      시험했고, Hyper-V의 일반 계정은 시험하지 않았습니다. `virsh-guest.sh`에는 이 줄이 없습니다.
+      더 자세한 내용은 여전히 `examples/check-interactive-session.ps1`로 확인합니다.
 - [ ] **실제 VirtualBox와 Hyper-V 게스트에서 종료 코드 13 확인.** 이제 모든 래퍼에 있지만, 이 둘은
       가짜로만 시험했습니다. VirtualBox는 7.1 소스에 있는 오류 문구로, Hyper-V는 로그인이 실패했을
       때 VM의 heartbeat가 없는지로 판단합니다.
