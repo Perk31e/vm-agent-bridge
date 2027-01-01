@@ -80,7 +80,7 @@ guest_write_file() {  # guest_write_file <hostPath> <guestPath>
   # "base64 -w0" printed to stdout and nothing reached the loop.
   # 65536 is a multiple of 4, so every chunk is valid base64 on its own. The last chunk has
   # no trailing newline, hence the "|| [ -n ... ]".
-  { base64 -w0 "$1" 2>/dev/null || base64 "$1" | tr -d '\n'; } | fold -w 65536 | while read -r chunk || [ -n "$chunk" ]; do
+  { base64 -w0 "$1" 2>/dev/null || base64 < "$1" | tr -d '\n'; } | fold -w 65536 | while read -r chunk || [ -n "$chunk" ]; do
     qga "$(jq -nc --argjson h "$h" --arg b "$chunk" '{execute:"guest-file-write",arguments:{handle:$h,"buf-b64":$b}}')" >/dev/null || exit 1
   done || { file_failed "writing '$2'"; return; }
   qga "$(jq -nc --argjson h "$h" '{execute:"guest-file-close",arguments:{handle:$h}}')" >/dev/null \
