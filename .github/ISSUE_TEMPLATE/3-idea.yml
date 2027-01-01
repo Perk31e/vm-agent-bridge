@@ -5,7 +5,7 @@ labels: ["enhancement"]
 body:
   - type: markdown
     attributes:
-      value: "**Remove every password and private name first.** English or Korean is fine. 한국어로 쓰셔도 됩니다."
+      value: "**Remove passwords, user names and PC names first.** Something missing? Send it anyway. English or Korean is fine. 한국어로 쓰셔도 됩니다. [Example of a good issue](https://github.com/Perk31e/vm-agent-bridge/issues/32)"
   - type: textarea
     id: problem
     attributes:
@@ -16,3 +16,10 @@ body:
     id: idea
     attributes:
       label: How could it work?
+  - type: checkboxes
+    id: private
+    attributes:
+      label: Private data
+      options:
+        - label: I removed every password, and the names I do not want to publish.
+          required: true

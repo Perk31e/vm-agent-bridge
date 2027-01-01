@@ -5,12 +5,12 @@ labels: ["bug"]
 body:
   - type: markdown
     attributes:
-      value: "**Remove every password and private name first.** English or Korean is fine. 한국어로 쓰셔도 됩니다."
+      value: "**Remove passwords, user names and PC names first.** Something missing? Send it anyway. English or Korean is fine. 한국어로 쓰셔도 됩니다. [Example of a good issue](https://github.com/Perk31e/vm-agent-bridge/issues/32)"
   - type: dropdown
     id: area
     attributes:
       label: Hypervisor
-      options: [VMware, VirtualBox, Hyper-V, libvirt / QEMU, not specific to one]
+      options: [VMware, VirtualBox, Hyper-V, libvirt / QEMU, "none of them (setup scripts, examples, docs)"]
     validations:
       required: true
   - type: textarea
@@ -25,11 +25,16 @@ body:
         - Commit (git rev-parse --short HEAD):
     validations:
       required: true
+  - type: input
+    id: state
+    attributes:
+      label: State of the VM
+      description: Off, starting, just rebooted, running for an hour? Somebody logged on? Is the host itself a VM?
   - type: textarea
     id: command
     attributes:
-      label: Command, full output and exit code
-      description: Exit code is $LASTEXITCODE in PowerShell and $? in bash.
+      label: Commands, full output and exit codes
+      description: The last two or three commands in order. The exit code is $LASTEXITCODE in PowerShell and $? in bash.
       render: text
     validations:
       required: true
@@ -39,3 +44,10 @@ body:
       label: What did you expect?
     validations:
       required: true
+  - type: checkboxes
+    id: private
+    attributes:
+      label: Private data
+      options:
+        - label: I removed every password, and the names I do not want to publish.
+          required: true

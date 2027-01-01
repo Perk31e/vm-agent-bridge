@@ -5,12 +5,12 @@ labels: ["test report"]
 body:
   - type: markdown
     attributes:
-      value: "**Remove every password and private name first.** English or Korean is fine. 한국어로 쓰셔도 됩니다."
+      value: "**Remove passwords, user names and PC names first.** Something missing? Send it anyway. English or Korean is fine. 한국어로 쓰셔도 됩니다. [Example of a good issue](https://github.com/Perk31e/vm-agent-bridge/issues/32)"
   - type: dropdown
     id: area
     attributes:
       label: Hypervisor
-      options: [VMware, VirtualBox, Hyper-V, libvirt / QEMU, not specific to one]
+      options: [VMware, VirtualBox, Hyper-V, libvirt / QEMU, "none of them (setup scripts, examples, docs)"]
     validations:
       required: true
   - type: textarea
@@ -25,10 +25,27 @@ body:
         - Commit (git rev-parse --short HEAD):
     validations:
       required: true
+  - type: input
+    id: state
+    attributes:
+      label: State of the VM
+      description: Off, starting, just rebooted, running for an hour? Somebody logged on? Is the host itself a VM?
   - type: checkboxes
     id: verbs
     attributes:
-      label: What worked?
+      label: What worked with a real VM?
+      options:
+        - label: status
+        - label: push
+        - label: pull
+        - label: run
+        - label: job
+        - label: reboot
+  - type: checkboxes
+    id: failed
+    attributes:
+      label: What did you try that did not work?
+      description: What you leave empty in both lists counts as not tried.
       options:
         - label: status
         - label: push
@@ -41,3 +58,10 @@ body:
     attributes:
       label: What did not work, or looked odd?
       description: Include the output and the exit code.
+  - type: checkboxes
+    id: private
+    attributes:
+      label: Private data
+      options:
+        - label: I removed every password, and the names I do not want to publish.
+          required: true
