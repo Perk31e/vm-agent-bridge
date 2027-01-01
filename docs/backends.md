@@ -26,6 +26,14 @@ and will probably need small fixes on first contact. Please send them.
   always used `/bin/sh`, so a `#!/bin/bash` script failed on dash.
 - **Windows guest:** the file extension decides (`.ps1`, `.cmd`, `.bat`).
 
+## Language of the output
+
+Everything the scripts print is English. The PowerShell scripts also switch the messages of
+PowerShell and .NET to English for their own run, so a Windows set to another language gives the
+same text. Two things stay as they are: what a guest program or `vmrun`/`VBoxManage` prints, and the
+error for a parameter without its value (`-Profile` at the end of the line), because Windows reports
+that before the script starts.
+
 ## VMware (`vmrun`)
 
 - **Needs:** VMware Tools running in the guest. `vmrun` ships with Workstation/Fusion/Player.

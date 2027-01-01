@@ -18,8 +18,8 @@
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory = $true, Position = 0)]
-    [ValidateSet('status', 'push', 'pull', 'run', 'reboot', 'job', 'raw')]
+    # Checked below and not here: the errors of Mandatory and ValidateSet are translated by Windows.
+    [Parameter(Position = 0)]
     [string]$Command,
     [string]$Profile = 'user',
     [switch]$NoWait,
@@ -28,7 +28,11 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# One English line for an error that nothing else handles, and exit code 1. PowerShell's own report
+# of it is translated by Windows.
+trap { Write-Error "$($_.Exception.Message)" -ErrorAction Continue; exit 1 }
 . (Join-Path $PSScriptRoot '..\..\lib\common.ps1')
+Assert-VabChoice 'command' $Command @('status', 'push', 'pull', 'run', 'reboot', 'job', 'raw')
 if ($null -eq $Rest) { $Rest = @() }
 
 function Find-VBoxManage {

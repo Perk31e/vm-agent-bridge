@@ -3,6 +3,19 @@
 
 Set-StrictMode -Version 2.0
 
+# English messages from PowerShell and .NET on every Windows display language. It holds for the
+# running script only. Programs (vmrun, VBoxManage, guest scripts) keep their own language.
+# try: a container without culture data has no 'en-US', but speaks English already.
+try { [Threading.Thread]::CurrentThread.CurrentUICulture = [Globalization.CultureInfo]'en-US' } catch { }
+
+function Assert-VabChoice([string]$What, [string]$Value, [string[]]$Allowed) {
+    if ($Allowed -notcontains $Value) { throw "Unknown $What '$Value'. Use one of: $($Allowed -join ', ')" }
+}
+
+function Assert-VabProfileName([string]$Name) {
+    if ($Name -notmatch '^[A-Za-z0-9_-]{1,32}$') { throw "Invalid profile name '$Name'. Use 1 to 32 letters, digits, _ or -" }
+}
+
 function Get-VabConfigPath {
     if ($env:VM_AGENT_BRIDGE_CONFIG) { return $env:VM_AGENT_BRIDGE_CONFIG }
     if ($env:LOCALAPPDATA) { return (Join-Path $env:LOCALAPPDATA 'vm-agent-bridge\config.json') }
