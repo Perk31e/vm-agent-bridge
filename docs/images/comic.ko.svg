@@ -1,0 +1,154 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 560" role="img" aria-labelledby="t d" font-family="'Segoe UI','Malgun Gothic','Apple SD Gothic Neo','Noto Sans CJK KR','Noto Sans KR',system-ui,-apple-system,'Helvetica Neue',Arial,sans-serif" font-weight="700" font-size="22" fill="#211c3b" stroke-linecap="round" stroke-linejoin="round">
+<title id="t">vm-agent-bridge: 세 칸 만화</title>
+<desc id="d">1: AI 에이전트가 VM 비밀번호를 묻고, 사용자는 대화 기록에 남을까 봐 걱정합니다. 2: 사용자가 셋업에 비밀번호를 한 번 입력하면 암호화되어 OS 자격 증명 저장소에 들어갑니다. 3: 에이전트가 vm-agent-bridge라는 인형뽑기를 신나게 합니다. 유리 안은 사용자의 VM이고, 버튼은 run, push, pull, status입니다. 로그인은 래퍼가 하고, 기계에서는 출력과 종료 코드가 나옵니다. 비밀번호가 뭐였냐고 묻자 에이전트는 모른다고 답합니다.</desc>
+<defs>
+  <pattern id="dots" width="14" height="14" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><circle cx="7" cy="7" r="2.6" fill="#fff" opacity=".45"/></pattern>
+  <clipPath id="c1"><rect x="20" y="20" width="400" height="252" rx="14"/></clipPath>
+  <clipPath id="c2"><rect x="20" y="288" width="400" height="252" rx="14"/></clipPath>
+  <clipPath id="c3"><rect x="436" y="20" width="744" height="520" rx="14"/></clipPath>
+  <clipPath id="cw"><rect x="666" y="412" width="88" height="88" rx="10"/></clipPath>
+  <!-- user: origin = middle of the face -->
+  <g id="legs" stroke="#211c3b" stroke-width="4" fill="#3d4f8f">
+    <path d="M-30 112h27v40h-27zM3 112h27v40H3z"/>
+    <path d="M-38 160q0-12 14-12h21v12zM38 160q0-12-14-12H3v12z" fill="#fff"/>
+  </g>
+  <g id="user" stroke="#211c3b" stroke-width="4">
+    <path d="M-40 124C-44 74-30 42 0 42S44 74 40 124Z" fill="#ff6b4a"/>
+    <path d="M-20 47q20 22 40 0" fill="none"/>
+    <circle cx="16" cy="-48" r="16" fill="#5b2c4f"/>
+    <circle cy="-4" r="45" fill="#5b2c4f"/>
+    <path d="M-35-4C-36 26-20 42 0 42S36 26 35-4Q16-8 4-25-10-8-35-4Z" fill="#ffd2b0"/>
+    <g fill="#fff" stroke-width="3.5"><circle cx="-15" cy="7" r="12"/><circle cx="15" cy="7" r="12"/><path d="M-3 5h6"/></g>
+  </g>
+
+  <!-- robot: origin = middle of the head -->
+  <g id="robot" stroke="#211c3b" stroke-width="4" fill="#4db5ff">
+    <path d="M-16 100v20M16 100v20" stroke-width="12"/>
+    <path d="M-30 126q0-13 13-13t13 13zM4 126q0-13 13-13t13 13z" fill="#fff"/>
+    <rect x="-31" y="40" width="62" height="66" rx="20"/>
+    <rect x="-16" y="58" width="32" height="20" rx="6" fill="#fff"/>
+    <path d="M0-36v-14" fill="none"/><circle cy="-56" r="7" fill="#ffd23f"/>
+    <rect x="-55" y="-14" width="14" height="28" rx="6" fill="#fff"/><rect x="41" y="-14" width="14" height="28" rx="6" fill="#fff"/>
+    <rect x="-46" y="-36" width="92" height="74" rx="28"/>
+    <rect x="-35" y="-22" width="70" height="44" rx="19" fill="#211c3b"/>
+  </g>
+
+  <g id="key" stroke="#211c3b" stroke-width="3.5" fill="#ffd23f">
+    <path d="M9-4h34v17h-8v-8h-6v6h-8v-6H9z"/><circle r="13"/><circle r="4.5" fill="#fff"/>
+  </g>
+</defs>
+<rect width="1200" height="560" rx="20" fill="#211c3b"/>
+
+<!-- PANEL 1 -->
+<g clip-path="url(#c1)">
+  <rect x="20" y="20" width="400" height="252" fill="#ffc95c"/><rect x="20" y="20" width="400" height="252" fill="url(#dots)"/>
+  <use href="#user" x="104" y="196"/>
+  <circle cx="94" cy="205" r="4.5"/><circle cx="124" cy="205" r="4.5"/>
+  <path d="M78 183l16-5M116 178l16 5M94 227q5-6 10 0t10 0" fill="none" stroke="#211c3b" stroke-width="4"/>
+  <path d="M160 172q9 13 0 18-9-5 0-18z" fill="#6fd0ff" stroke="#211c3b" stroke-width="3"/>
+  <use href="#robot" x="330" y="194"/>
+  <g fill="none" stroke="#7dffdc" stroke-width="5"><path d="M307 193q7-10 14 0M338 193q7-10 14 0M322 203q7 7 14 0"/></g>
+  <g fill="none"><path d="M302 250q-36 6-54-20" stroke="#211c3b" stroke-width="18"/><path d="M302 250q-36 6-54-20" stroke="#4db5ff" stroke-width="10"/></g><g fill="none"><path d="M234 227q12 9 26-4" stroke="#211c3b" stroke-width="13"/><path d="M234 227q12 9 26-4" stroke="#fff" stroke-width="6"/></g>
+
+  <path d="M270 34h124a14 14 0 0 1 14 14v52a14 14 0 0 1-14 14h-40l-16 22-8-22h-60a14 14 0 0 1-14-14V48a14 14 0 0 1 14-14z" fill="#fff" stroke="#211c3b" stroke-width="4"/>
+  <text x="332" y="67" text-anchor="middle">VM 비밀번호<tspan x="332" dy="28">주실래요?</tspan></text>
+  <path transform="translate(-17 -132) scale(1.27 1.15)" d="M52 200c-26-4-24-38 2-38 2-26 38-32 50-16 14-16 46-14 52 2 24-8 50 8 42 28 20 12 6 38-16 34-12 16-40 14-50 4-16 12-38 10-46-2-16 6-34 2-34-12z" fill="#fff" stroke="#211c3b" stroke-width="3.4"/>
+  <circle cx="54" cy="130" r="7" fill="#fff" stroke="#211c3b" stroke-width="3.5"/><circle cx="62" cy="146" r="4.5" fill="#fff" stroke="#211c3b" stroke-width="3"/>
+  <text x="137" y="70" text-anchor="middle">대화 기록에<tspan x="137" dy="27">남을 텐데…</tspan></text>
+</g>
+
+<!-- PANEL 2 -->
+<g clip-path="url(#c2)">
+  <rect x="20" y="288" width="400" height="252" fill="#b9adff"/><rect x="20" y="288" width="400" height="252" fill="url(#dots)"/>
+  <path d="M20 508h400v40H20z" fill="#7c6be0" stroke="#211c3b" stroke-width="4"/>
+  <use href="#user" x="94" y="408"/>
+  <circle cx="82" cy="418" r="4.5"/><circle cx="112" cy="418" r="4.5"/>
+  <path d="M70 393h14M104 393h14M84 436q10 9 20 0" fill="none" stroke="#211c3b" stroke-width="4"/>
+  <g stroke="#211c3b" stroke-width="4"><path d="M50 466h88l6 54H44z" fill="#eef0ff"/><path d="M34 520h120v6q0 6-8 6H42q-8 0-8-6z" fill="#c9cde6"/></g><circle cx="94" cy="493" r="7"/>
+  <path d="M164 478h42m-11-11l11 11-11 11" fill="none" stroke="#211c3b" stroke-width="14"/><path d="M164 478h42m-11-11l11 11-11 11" fill="none" stroke="#fff3a0" stroke-width="6"/>
+  <g stroke="#211c3b" stroke-width="4"><path d="M242 522h24v10h-24zM372 522h24v10h-24z" fill="#211c3b"/><rect x="222" y="418" width="186" height="106" rx="12" fill="#35c79a"/><rect x="228" y="424" width="174" height="94" rx="7" fill="#dcfff2" stroke-width="3"/></g>
+  <text x="315" y="450" text-anchor="middle">OS 자격 증명<tspan x="315" dy="26">저장소</tspan></text>
+  <text x="315" y="506" text-anchor="middle" fill="#0b7355">암호화됨</text>
+  <path d="M168 352h228a12 12 0 0 1 12 12v28a12 12 0 0 1-12 12H168l-20 8 8-20v-28a12 12 0 0 1 12-12z" fill="#211c3b" stroke="#fff" stroke-width="4"/>
+  <text x="170" y="385" fill="#fff">비밀번호:</text>
+  <g fill="#ffd23f"><circle cx="304" cy="379" r="5.5"/><circle cx="320" cy="379" r="5.5"/><circle cx="336" cy="379" r="5.5"/><circle cx="352" cy="379" r="5.5"/><circle cx="368" cy="379" r="5.5"/><circle cx="384" cy="379" r="5.5"/></g>
+  <rect x="34" y="300" width="372" height="40" rx="6" fill="#fff3a0" stroke="#211c3b" stroke-width="4"/>
+  <text x="220" y="328" text-anchor="middle">비밀번호는 셋업에 한 번만</text>
+</g>
+
+<!-- PANEL 3 -->
+<g clip-path="url(#c3)">
+  <rect x="436" y="20" width="744" height="520" fill="#7be0bd"/>
+  <path fill="#a9f0d6" d="M797 260L436 90V20h20zM797 260L540 20h100zM797 260L740 20h114zM797 260L954 20h100zM797 260L1140 20h40v70zM797 260L1180 190v110zM797 260L1180 410v130h-40zM797 260L436 190v110zM797 260L436 410v130h40z"/>
+  <path d="M436 486h744v60H436z" fill="#fff" stroke="#211c3b" stroke-width="4"/>
+
+  <!-- machine -->
+  <g stroke="#211c3b" stroke-width="4">
+    <path d="M664 508h34v16h-34zM898 508h34v16h-34z" fill="#211c3b"/>
+    <rect x="650" y="80" width="296" height="432" rx="12" fill="#ff5d7d"/>
+    <rect x="664" y="104" width="268" height="218" rx="10" fill="#1f6f9c"/>
+  </g>
+  <path d="M700 320L836 140h40L740 320zM760 320L896 140h14L774 320z" fill="#fff" opacity=".13"/>
+  <path d="M666 156h264" stroke="#c9cde6" stroke-width="7"/>
+  <g stroke="#211c3b" stroke-width="4"><g transform="translate(718 250)"><circle r="25" fill="#6fd0ff"/><path d="M-9-7l7 7-7 7M2 8h9" fill="none"/><path d="M-17-9q3-7 9-9" fill="none" stroke="#fff"/></g><g transform="translate(771 250)"><circle r="25" fill="#fff3a0"/><path d="M-8-11h10l7 7v15H-8zM-3 3h7" fill="none"/><path d="M-17-9q3-7 9-9" fill="none" stroke="#fff"/></g><g transform="translate(692 295)"><circle r="25" fill="#ffb454"/><path d="M-11-9h22v18h-22zM-11-3h22" fill="none"/><path d="M-17-9q3-7 9-9" fill="none" stroke="#fff"/></g><g transform="translate(745 295)"><circle r="25" fill="#35c79a"/><path d="M-10 1l7 7L10-8" fill="none"/><path d="M-17-9q3-7 9-9" fill="none" stroke="#fff"/></g><g transform="translate(798 295)"><circle r="25" fill="#ff8fb0"/><path d="M0-10V9M-8 2l8 8 8-8" fill="none"/><path d="M-17-9q3-7 9-9" fill="none" stroke="#fff"/></g><g transform="translate(851 295)"><circle r="25" fill="#b9adff"/><path d="M-9 9V2M0 9v-18M9 9V-3" fill="none"/><path d="M-17-9q3-7 9-9" fill="none" stroke="#fff"/></g><g transform="translate(904 295)"><circle r="25" fill="#ffd23f"/><path d="M-9-7l7 7-7 7M2 8h9" fill="none"/><path d="M-17-9q3-7 9-9" fill="none" stroke="#fff"/></g></g>
+  <!-- claw with a bug -->
+  <g stroke="#211c3b" stroke-width="4">
+    <path d="M872 160v24" stroke-width="11"/><path d="M872 160v24" stroke="#fff" stroke-width="4"/>
+    <rect x="850" y="149" width="44" height="16" rx="5" fill="#fff"/>
+    <path d="M858 216l-12-6M856 226h-13M886 216l12-6M888 226h13M866 206l-4-8M878 206l4-8" stroke-width="3.5"/>
+    <ellipse cx="872" cy="226" rx="16" ry="19" fill="#ff6b4a"/><path d="M857 218h30M872 218v26" stroke-width="3"/>
+  </g>
+  <g fill="none"><path d="M868 188l-28 20 4 30 12 8M876 188l28 20-4 30-12 8" stroke="#211c3b" stroke-width="12"/><path d="M868 188l-28 20 4 30 12 8M876 188l28 20-4 30-12 8" stroke="#fff" stroke-width="5"/></g>
+  <circle cx="872" cy="187" r="11" fill="#ffd23f" stroke="#211c3b" stroke-width="4"/>
+  <!-- title bar: the glass is the VM window -->
+  <path d="M664 140v-26q0-10 10-10h248q10 0 10 10v26z" fill="#8a78ff" stroke="#211c3b" stroke-width="4"/>
+  <g stroke="#211c3b" stroke-width="2.5"><circle cx="681" cy="122" r="5.5" fill="#ff6b4a"/><circle cx="697" cy="122" r="5.5" fill="#ffd23f"/><circle cx="713" cy="122" r="5.5" fill="#35c79a"/></g>
+  <text x="798" y="131" text-anchor="middle" font-size="25" fill="#fff">내 VM</text>
+  <!-- sign -->
+  <rect x="632" y="32" width="332" height="66" rx="14" fill="#211c3b" stroke="#211c3b" stroke-width="4"/><rect x="637" y="37" width="322" height="56" rx="10" fill="none" stroke="#ffd23f" stroke-width="4"/>
+  <path d="M653 44h292M653 87h292" stroke="#fff3a0" stroke-width="4.5" stroke-dasharray="0 14.6"/>
+  <text x="798" y="75" text-anchor="middle" font-size="31" font-weight="800" fill="#fff">vm-agent-bridge</text>
+
+  <!-- wrapper booth -->
+  <rect x="664" y="410" width="268" height="92" rx="12" fill="#fff3a0" stroke="#211c3b" stroke-width="4"/>
+  <g clip-path="url(#cw)"><rect x="660" y="408" width="98" height="100" fill="#8a78ff"/><g transform="translate(-277 196)" stroke="#211c3b" stroke-width="4">
+    <rect x="952" y="246" width="68" height="106" rx="22" fill="#8a4fe0"/><rect x="960" y="256" width="52" height="42" rx="14" fill="#ffe9cf"/>
+    <path d="M948 250q-4-26 38-26t38 26z" fill="#5a2bb0"/><path d="M944 250h84q0 10-12 10h-60q-12 0-12-10z" fill="#ffd23f"/><circle cx="986" cy="238" r="5" fill="#ffd23f"/>
+    <path d="M968 290q9-9 18-2 9-7 18 2-9 7-18 1-9 6-18-1z" fill="#211c3b" stroke-width="2"/><circle cx="975" cy="274" r="3" /><circle cx="997" cy="274" r="3"/></g></g>
+  <path d="M756 410v92" stroke="#211c3b" stroke-width="4"/>
+  <use href="#key" transform="translate(756 485) rotate(-6) scale(.85)"/>
+  <text x="772" y="437">로그인은<tspan x="772" dy="26">래퍼가 해요</tspan></text>
+
+  <!-- ticket -->
+  <g transform="translate(0 16)"><g stroke="#211c3b" stroke-width="4"><path d="M946 412h10v26h-10z" fill="#211c3b"/><path d="M952 418h92v74l-9-6-9 6-10-6-9 6-9-6-9 6-10-6-9 6-9-6-9 6z" fill="#fff"/><path d="M962 453h72" stroke-width="3" stroke-dasharray="1 8"/></g>
+  <text x="998" y="443" text-anchor="middle" fill="#0b7355">출력<tspan x="998" dy="33">exit 0</tspan></text></g>
+
+  <!-- control deck -->
+  <path d="M640 334h376q8 0 10 8l8 42q0 12-10 12H640q-8 0-8-8v-46q0-8 8-8z" fill="#ffd23f" stroke="#211c3b" stroke-width="4"/>
+  <rect x="648" y="346" width="56" height="34" rx="17" fill="#211c3b"/><rect x="710" y="346" width="70" height="34" rx="17" fill="#211c3b"/><rect x="786" y="346" width="60" height="34" rx="17" fill="#211c3b"/><rect x="852" y="346" width="88" height="34" rx="17" fill="#211c3b"/><g text-anchor="middle" fill="#7dffdc"><text x="676" y="371">run</text><text x="745" y="371">push</text><text x="816" y="371">pull</text><text x="896" y="371">status</text></g>
+  <ellipse cx="984" cy="366" rx="24" ry="9" fill="#211c3b"/>
+  <path d="M984 364l6-44" stroke="#211c3b" stroke-width="15"/><path d="M984 364l6-44" stroke="#fff" stroke-width="7"/>
+  <circle cx="991" cy="308" r="17" fill="#ff6b4a" stroke="#211c3b" stroke-width="4"/>
+
+  <!-- robot -->
+  <g transform="translate(1100 345) scale(1.28)"><use href="#robot"/>
+    <g fill="none" stroke="#7dffdc" stroke-width="5"><path d="M-22-1q7-10 14 0M8-1q7-10 14 0M-8 8q8 9 16 0"/></g>
+    <g fill="none"><path d="M-27 58C-52 66-68 30-74-10" stroke="#211c3b" stroke-width="18"/><path d="M-27 58C-52 66-68 30-74-10" stroke="#4db5ff" stroke-width="10"/></g><g fill="none"><path d="M-90-15q12 5 20-8" stroke="#211c3b" stroke-width="13"/><path d="M-90-15q12 5 20-8" stroke="#fff" stroke-width="6"/></g>
+    <g fill="none"><path d="M27 54q20 12 12 34" stroke="#211c3b" stroke-width="18"/><path d="M27 54q20 12 12 34" stroke="#4db5ff" stroke-width="10"/></g><g fill="none"><path d="M33 91q5 5 11 1" stroke="#211c3b" stroke-width="13"/><path d="M33 91q5 5 11 1" stroke="#fff" stroke-width="6"/></g>
+  </g>
+
+  <!-- user -->
+  <g transform="translate(540 302) scale(1.26)"><use href="#legs"/><use href="#user"/>
+    <circle cx="19" cy="7" r="4.5"/><circle cx="-11" cy="7" r="4.5"/>
+    <path d="M-26-16q8-6 16-2M8-22q9-5 17 2M-8 27q10 9 20-2" fill="none" stroke="#211c3b" stroke-width="4"/>
+    <g stroke="#211c3b" stroke-width="3.5"><path d="M20 78h24v16q0 8-8 8h-8q-8 0-8-8z" fill="#fff"/><path d="M27 70q-4-6 0-12M37 70q-4-6 0-12" fill="none"/></g>
+    <g fill="none"><path d="M-26 72q0 34 40 22" stroke="#211c3b" stroke-width="20"/><path d="M-26 72q0 34 40 22" stroke="#ff6b4a" stroke-width="12"/></g><circle cx="18" cy="93" r="9" fill="#ffd2b0" stroke="#211c3b" stroke-width="3.5"/>
+  </g>
+
+  <path d="M462 84h150a14 14 0 0 1 14 14v86a14 14 0 0 1-14 14h-44l-16 24-6-24h-84a14 14 0 0 1-14-14V98a14 14 0 0 1 14-14z" fill="#fff" stroke="#211c3b" stroke-width="4"/>
+  <text x="537" y="116" text-anchor="middle">아까 그<tspan x="537" dy="28">비밀번호가</tspan><tspan x="537" dy="28">뭐였지?</tspan></text>
+  <path d="M984 116h168a16 16 0 0 1 16 16v66a16 16 0 0 1-16 16h-48l-32 46-2-46h-86a16 16 0 0 1-16-16v-66a16 16 0 0 1 16-16z" fill="#fff" stroke="#211c3b" stroke-width="5"/>
+  <text x="1068" y="180" text-anchor="middle" font-size="40" font-weight="900" fill="#d93416">몰라요.</text>
+</g>
+<g fill="none" stroke="#fff" stroke-width="3"><rect x="20" y="20" width="400" height="252" rx="14"/><rect x="20" y="288" width="400" height="252" rx="14"/><rect x="436" y="20" width="744" height="520" rx="14"/></g>
+</svg>
