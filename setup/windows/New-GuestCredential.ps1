@@ -7,9 +7,9 @@
        absolute, local (no UNC), not inside a Git repository, not inside a cloud-synced folder,
        not under TEMP, owned by you. Creates it if missing and strips inherited permissions so
        only you and SYSTEM can read it.
-    2. Pops the standard Windows credential dialog and stores the result with Export-Clixml.
-       When the user name is known (-UserName, or the name stored earlier for this VM and
-       profile) it is filled in and locked; use -UserName to change it.
+    2. Asks for the guest password here in the terminal (shown as *) and stores it with
+       Export-Clixml. The user name is asked only when it is not known: -UserName wins, then
+       the name stored earlier for this VM and profile.
        The password is encrypted with DPAPI for your account on this machine only.
     3. Writes/updates the non-secret config.json (backend, VM, cred dir, profile -> username/ref).
     4. Verifies the stored credential with one harmless guest call through the backend wrapper.
@@ -172,21 +172,21 @@ Write-Host "Locked ACL on $CredDir (only $($me.Name) and SYSTEM)"
 
 # ---- 2. credential ------------------------------------------------------------------------
 $credFile = Join-Path $CredDir "guest-$Profile.cred"
-if (Test-Path -LiteralPath $credFile) { Write-Host "Replacing existing $credFile" -ForegroundColor Yellow }
 
 if (-not $UserName) { $UserName = Get-KnownUserName (Get-VabConfigPath) $Vm $Profile }
 if ($UserName) {
-    Write-Host "Guest user name: $UserName (to change it, run this again with -UserName <name>)"
-    # The dialog of Get-Credential, which itself cannot lock the name.
-    $cred = $Host.UI.PromptForCredential('vm-agent-bridge', "Guest account for '$Vm' (profile '$Profile'). Enter the GUEST password.",
-        $UserName, '', [System.Management.Automation.PSCredentialTypes]::Generic,
-        [System.Management.Automation.PSCredentialUIOptions]::ReadOnlyUserName)
+    Write-Host "GUEST user name: $UserName (to change it, press Ctrl+C and run this again with -UserName <name>)"
 } else {
-    $cred = Get-Credential -Message "Guest account for '$Vm' (profile '$Profile'). Enter the GUEST user name and password."
+    $UserName = "$(Read-Host "GUEST user name for profile '$Profile'")".Trim()
+    if (-not $UserName) { Write-Host 'Empty user name; nothing stored.' -ForegroundColor Red; exit 1 }
 }
-if (-not $cred) { Write-Host 'Cancelled.'; exit 1 }
-if ([string]::IsNullOrWhiteSpace($cred.UserName)) { Write-Host 'Empty user name; aborting.' -ForegroundColor Red; exit 1 }
+# Not the Windows credential dialog: it lists accounts of this PC, which mean nothing to the guest,
+# and it cannot show a fixed user name.
+$secure = Read-Host "GUEST password for '$UserName'" -AsSecureString
+if ($secure.Length -eq 0) { Write-Host 'Empty password; nothing stored.' -ForegroundColor Red; exit 1 }
+$cred = New-Object System.Management.Automation.PSCredential($UserName, $secure)
 
+if (Test-Path -LiteralPath $credFile) { Write-Host "Replacing existing $credFile" -ForegroundColor Yellow }
 $cred | Export-Clixml -LiteralPath $credFile
 Lock-Acl $credFile $false
 Set-PathOwner $credFile

@@ -45,7 +45,7 @@ Details and per-backend caveats: [docs/backends.md](docs/backends.md).
 ```powershell
 # 1. Run setup yourself (never let the agent run this step).
 #    It asks where to keep credentials, validates the directory, locks its ACL,
-#    pops the standard Windows credential dialog, stores the result with DPAPI,
+#    asks for the guest password in the terminal, stores it with DPAPI,
 #    writes a non-secret config.json, and verifies with one harmless guest call.
 .\setup\windows\New-GuestCredential.ps1 -Backend vmware `
     -Vm "C:\Virtual Machines\Win11\Win11.vmx" -Profile user

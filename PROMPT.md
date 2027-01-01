@@ -20,11 +20,14 @@ prompt, ...). Replace the two placeholders in "Environment".
    file.** Not in chat, not in a command line, not in a script, not "just to
    test". If a task seems to need the password, stop and tell the user to run
    `setup/.../New-GuestCredential.ps1` (or `new-guest-credential.sh`) themselves.
+   Give them the complete command, with the guest account they named in `-UserName`
+   (`--user-name`), so that they only type the password. If you do not know which guest
+   account to use, ask for its name; the name is not secret.
 2. **Only the wrapper talks to the hypervisor.** Do not call `vmrun`,
    `VBoxManage`, `Invoke-Command -VMName`, or `virsh` directly with credential
    flags. Calling them for credential-free queries (VM list, tools state) is fine.
-3. **Never run the setup script yourself.** It pops a credential dialog that
-   only the user may answer.
+3. **Never run the setup script yourself.** It asks for the guest password, which
+   only the user may type.
 4. **Use the least-privileged profile.** Default to `-Profile user`. Use
    `-Profile admin` only for the specific command that needs it, and say so.
 5. **Do not copy credential files, change their ACLs, move the credential
