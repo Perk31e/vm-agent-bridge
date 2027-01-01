@@ -18,6 +18,10 @@ foreach ($pattern in @('DefaultPassword', '-gp', '-vp', 'Get-Credential', 'Impor
 if ($text.IndexOf('Register-ScheduledTask') -gt $text.IndexOf("-Value '0'")) {
     throw 'The flag is written before the restore task is registered.'
 }
+# The ScheduledTasks cmdlets do not follow the script's $ErrorActionPreference.
+foreach ($pattern in '(?s)\bRegister-ScheduledTask -TaskName[^|]*-ErrorAction Stop', '\n\s+Unregister-ScheduledTask [^\r\n]*-ErrorAction Stop') {
+    if ($text -notmatch $pattern) { throw "A failed scheduled task call would not stop the script: $pattern" }
+}
 Write-Host 'PASS: syntax, credential boundary and restore-task-first order.'
 
 $key = "HKCU:\Software\vm-agent-bridge-selftest-$([guid]::NewGuid().ToString('N'))"

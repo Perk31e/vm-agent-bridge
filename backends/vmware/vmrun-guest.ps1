@@ -68,53 +68,6 @@ $vmEncryptionCred = Get-VabVmEncryptionCredential $cfg
 $script:rc = 0
 $script:timedOut = $false
 
-function ConvertTo-VabNativeArgument([string]$Arg) {
-    # CommandLineToArgvW quoting, so a secret containing spaces, quotes or trailing
-    # backslashes reaches vmrun intact when the command line is built by hand.
-    if ($Arg -ne '' -and $Arg -notmatch '[\s"]') { return $Arg }
-    $sb = New-Object System.Text.StringBuilder
-    [void]$sb.Append('"')
-    $bs = 0
-    foreach ($ch in $Arg.ToCharArray()) {
-        if ($ch -eq '\') { $bs++; continue }
-        if ($ch -eq '"') { [void]$sb.Append('\' * ($bs * 2 + 1)); [void]$sb.Append('"'); $bs = 0; continue }
-        if ($bs) { [void]$sb.Append('\' * $bs); $bs = 0 }
-        [void]$sb.Append($ch)
-    }
-    if ($bs) { [void]$sb.Append('\' * ($bs * 2)) }
-    [void]$sb.Append('"')
-    return $sb.ToString()
-}
-
-function Invoke-VmrunTimed([string[]]$VmArgs, [int]$TimeoutSec) {
-    # Same call as "& $vmrun @VmArgs", but bounded. vmrun guest operations block for minutes
-    # when the guest agent cannot answer (WinRE, BSOD, guest halted in a kernel debugger).
-    $psi = New-Object System.Diagnostics.ProcessStartInfo
-    $psi.FileName = $vmrun
-    $psi.Arguments = (($VmArgs | ForEach-Object { ConvertTo-VabNativeArgument $_ }) -join ' ')
-    $psi.UseShellExecute = $false
-    $psi.RedirectStandardOutput = $true
-    $psi.RedirectStandardError = $true
-    $psi.CreateNoWindow = $true
-    $p = [System.Diagnostics.Process]::Start($psi)
-    $psi.Arguments = ''
-    try {
-        $stdout = $p.StandardOutput.ReadToEndAsync()
-        $stderr = $p.StandardError.ReadToEndAsync()
-        if (-not $p.WaitForExit($TimeoutSec * 1000)) {
-            try { $p.Kill() } catch { }
-            $script:rc = 124
-            $script:timedOut = $true
-            return @("vmrun did not answer within ${TimeoutSec}s")
-        }
-        $p.WaitForExit()
-        $script:rc = $p.ExitCode
-        return @(($stdout.Result + $stderr.Result) -split "`r?`n" | Where-Object { $_ -ne '' })
-    } finally {
-        $p.Dispose()
-    }
-}
-
 function Invoke-VmrunProcess([string[]]$Arguments, [string]$GuestUser, [string]$GuestPassword, [int]$TimeoutSec = 0) {
     # Supports either or both credential types without printing their values. The optional
     # -vp secret unlocks the VMware image; -gu/-gp remains for use inside the guest.
@@ -127,22 +80,13 @@ function Invoke-VmrunProcess([string[]]$Arguments, [string]$GuestUser, [string]$
         if ($encryptionPw) { $vmArgs += @('-vp', $encryptionPw) }
         if ($GuestUser) { $vmArgs += @('-gu', $GuestUser, '-gp', $GuestPassword) }
         $vmArgs += $Arguments
-        if ($TimeoutSec -gt 0) {
-            $out = Invoke-VmrunTimed $vmArgs $TimeoutSec
-        } else {
-            # Windows PowerShell 5.1 turns redirected stderr into error records, and with 'Stop' the
-            # first one would end the script before the exit code is read.
-            $ErrorActionPreference = 'Continue'
-            # catch/throw: a vmrun that cannot be started must still stop the script. Without it
-            # "reboot" reported success and "status" a VM that is off.
-            try { $out = & $vmrun @vmArgs 2>&1 } catch { throw }
-            $script:rc = $LASTEXITCODE
-        }
+        $r = Invoke-VabTimed $vmrun $vmArgs $TimeoutSec
+        $script:rc = $r.Code; $script:timedOut = $r.TimedOut; $out = $r.Lines
     } finally {
         $encryptionPw = $null
         $vmArgs = $null
     }
-    return @($out | ForEach-Object { "$_" })
+    return @($out | ConvertTo-VabLine)
 }
 
 function Invoke-VmrunPlain([string[]]$Arguments, [int]$TimeoutSec = 0) {
@@ -159,12 +103,8 @@ function Invoke-VmrunAuth([string[]]$Arguments, [int]$TimeoutSec = 0) {
     }
 }
 
-function Get-VabStatusTimeout {
-    # Seconds the status probes may take. Override with VM_AGENT_BRIDGE_STATUS_TIMEOUT.
-    $v = 0
-    if ($env:VM_AGENT_BRIDGE_STATUS_TIMEOUT -and [int]::TryParse($env:VM_AGENT_BRIDGE_STATUS_TIMEOUT, [ref]$v) -and $v -gt 0) { return $v }
-    return 45
-}
+# vmrun's texts for a refused guest login, then those for a wrong or missing image password.
+$loginRefused = 'Invalid user name or password|Incorrect password|password is required|Authentication for encrypted virtual machine failed'
 
 function Fail([string]$What, [string[]]$Output) {
     $text = ($Output -join "`n").Trim()
@@ -172,8 +112,23 @@ function Fail([string]$What, [string[]]$Output) {
     Write-Error "$What failed (vmrun exit $script:rc)$(if ($text) { ": $text" })" -ErrorAction Continue
     $code = 1
     if ($script:rc) { $code = $script:rc }
+    if ($text -match $loginRefused) { $code = 11 }
     exit $code
 }
+
+function Test-VmRunning {
+    # vmrun prints full paths with backslashes; config.json may hold "C:/VMs/x.vmx" or "..\x.vmx".
+    $want = $vmx
+    try { $want = [IO.Path]::GetFullPath($vmx) } catch { }
+    return @(Invoke-VmrunPlain @('list') | Where-Object { $_ -ieq $vmx -or $_ -ieq $want }).Count -gt 0
+}
+
+function Assert-VmxExists {
+    # For a VM that is not running: a mistyped path must not look like a VM that is off.
+    if (-not (Test-Path -LiteralPath $vmx)) { throw "The VM file '$vmx' does not exist. Check 'vm' in $($cfg._path)" }
+}
+
+function Assert-VmRunning { if (-not (Test-VmRunning)) { Assert-VmxExists;  Exit-VabNotRunning $vmx 'not in "vmrun list"' } }
 
 function Ensure-GuestWorkDir {
     $out = Invoke-VmrunAuth @('directoryExistsInGuest', $vmx, $cfg.guestWorkDir)
@@ -182,7 +137,7 @@ function Ensure-GuestWorkDir {
     if ($script:rc -ne 0 -and $text -notmatch 'not exist') {
         # Stop at the first refused login: every further call would be one more failed login and
         # could lock the guest account. Same codes as vmrun-guest.sh.
-        if ($text -match 'Invalid user name or password') { $script:rc = 11 }
+        if ($text -match $loginRefused) { $script:rc = 11 }
         elseif ($text -match 'Tools are not running') { $script:rc = 13 }
         Write-Error "The first guest call failed; the job was not started and no further login was tried: $text" -ErrorAction Continue
         exit $script:rc
@@ -202,11 +157,10 @@ function Get-GuestInterpreterArgs([string]$GuestScript) {
 switch ($Command) {
 
     'status' {
-        $running = Invoke-VmrunPlain @('list')
-        $isRunning = @($running | Where-Object { $_ -ieq $vmx }).Count -gt 0
+        $isRunning = Test-VmRunning
         Write-Host ("VM        : {0}" -f $vmx)
         Write-Host ("Power     : {0}" -f $(if ($isRunning) { 'running' } else { 'not running' }))
-        if (-not $isRunning) { exit 10 }
+        if (-not $isRunning) { Assert-VmxExists; exit 10 }
         $limit = Get-VabStatusTimeout
         $tools = Invoke-VmrunPlain @('checkToolsState', $vmx) $limit
         $toolsText = (($tools -join ' ').Trim())
@@ -250,8 +204,13 @@ switch ($Command) {
                 Write-Host ("Auth ({0}) : UNREACHABLE - {1} (guest agent down, guest rebooting or crashed, or too slow for the process-list probe; a working 'job' proves the guest is usable)" -f $Profile, $probeText)
                 exit 13
             }
-            Write-Host ("Auth ({0}) : FAILED - {1}" -f $Profile, $probeText)
-            exit 11
+            # 11 tells the caller not to try again, so only a refused login gives it.
+            if ($probeText -match "$loginRefused|Authentication failure") {
+                Write-Host ("Auth ({0}) : FAILED - {1}" -f $Profile, $probeText)
+                exit 11
+            }
+            Write-Host ("Auth ({0}) : UNKNOWN - vmrun exit {1}: {2}" -f $Profile, $script:rc, $probeText)
+            exit 1
         }
         $count = ($procs | Select-Object -First 1)
         Write-Host ("Auth ({0}) : OK ({1})" -f $Profile, $count)
@@ -263,16 +222,20 @@ switch ($Command) {
     'push' {
         if ($Rest.Count -ne 2) { throw 'usage: push <hostPath> <guestPath>' }
         $hostPath = (Resolve-Path -LiteralPath $Rest[0]).Path
+        Assert-VmRunning
         if ($hostPath.Length -gt 200) { Write-Warning 'Host path is very long; vmrun copies have been seen to fail on long paths.' }
-        $out = Invoke-VmrunAuth @('copyFileFromHostToGuest', $vmx, $hostPath, $Rest[1])
-        if ($script:rc -ne 0) { Fail "push $hostPath -> $($Rest[1])" $out }
-        Write-Host "pushed $hostPath -> $($Rest[1])"
+        $dest = Join-VabCopyDest $hostPath $Rest[1] $(if ($cfg.guestOS -eq 'windows') { '\' } else { '/' }) $false
+        $out = Invoke-VmrunAuth @('copyFileFromHostToGuest', $vmx, $hostPath, $dest)
+        if ($script:rc -ne 0) { Fail "push $hostPath -> $dest" $out }
+        Write-Host "pushed $hostPath -> $dest"
         exit 0
     }
 
     'pull' {
         if ($Rest.Count -ne 2) { throw 'usage: pull <guestPath> <hostPath>' }
-        $hostPath = [IO.Path]::GetFullPath($Rest[1])
+        $hostPath = Resolve-VabHostPath $Rest[1]
+        $hostPath = Join-VabCopyDest $Rest[0] $hostPath ([string][IO.Path]::DirectorySeparatorChar) (Test-Path -LiteralPath $hostPath -PathType Container)
+        Assert-VmRunning
         $out = Invoke-VmrunAuth @('copyFileFromGuestToHost', $vmx, $Rest[0], $hostPath)
         if ($script:rc -ne 0) { Fail "pull $($Rest[0]) -> $hostPath" $out }
         Write-Host "pulled $($Rest[0]) -> $hostPath"
@@ -282,6 +245,7 @@ switch ($Command) {
     'run' {
         if ($Rest.Count -ne 1) { throw 'usage: run <guestScriptPath> [-NoWait]' }
         $interp = Get-GuestInterpreterArgs $Rest[0]
+        Assert-VmRunning
         $vmArgs = @('runProgramInGuest', $vmx)
         if ($NoWait) { $vmArgs += '-noWait' }
         $vmArgs += $interp
@@ -292,6 +256,7 @@ switch ($Command) {
     }
 
     'reboot' {
+        Assert-VmRunning
         $out = Invoke-VmrunPlain @('reset', $vmx, 'soft')
         if ($script:rc -ne 0) { Fail 'reboot (reset soft)' $out }
         Write-Host 'reboot requested (graceful, via VMware Tools). Poll "status" until Tools is running again.'
@@ -313,13 +278,17 @@ switch ($Command) {
         $hostLauncher = Join-Path $jobDir ($base + (Get-VabLauncherExtension $cfg))
         $hostLog = Join-Path $jobDir "$base.log"
 
-        Ensure-GuestWorkDir
         Write-VabTextFile $hostLauncher (New-VabLauncherText $cfg $guestScript $guestLog) -Unix:($cfg.guestOS -ne 'windows')
+        Assert-VmRunning
+        Ensure-GuestWorkDir
 
         $out = Invoke-VmrunAuth @('copyFileFromHostToGuest', $vmx, $hostScript, $guestScript)
         if ($script:rc -ne 0) { Fail "push $hostScript" $out }
         $out = Invoke-VmrunAuth @('copyFileFromHostToGuest', $vmx, $hostLauncher, $guestLauncher)
         if ($script:rc -ne 0) { Fail "push $hostLauncher" $out }
+        Write-VabJobMarker $hostLog
+        $out = Invoke-VmrunAuth @('copyFileFromHostToGuest', $vmx, $hostLog, $guestLog)
+        if ($script:rc -ne 0) { Fail "push $hostLog" $out }
 
         $interp = Get-GuestInterpreterArgs $guestLauncher
         $out = Invoke-VmrunAuth (@('runProgramInGuest', $vmx) + $interp)
@@ -329,18 +298,14 @@ switch ($Command) {
         $out = Invoke-VmrunAuth @('copyFileFromGuestToHost', $vmx, $guestLog, $hostLog)
         if ($script:rc -ne 0) { Fail "pull $guestLog" $out }
 
-        $log = Get-Content -LiteralPath $hostLog -Raw -Encoding UTF8
-        Write-Host "---- $leaf (guest log: $guestLog, host copy: $hostLog) ----"
-        Write-Host $log.TrimEnd()
-        Write-Host '----'
-        $code = Get-VabExitCodeFromLog $log
-        if ($null -eq $code) { Write-Warning 'No RC= line in log; the launcher did not finish normally.'; exit 1 }
-        exit $code
+        Complete-VabJob $leaf $guestLog $hostLog
     }
 
     'raw' {
         if ($Rest.Count -lt 1) { throw 'usage: raw <vmrunCommand> [args...]  (vmx path is inserted after the command)' }
         $vmArgs = @($Rest[0], $vmx)
+        # PowerShell takes vmrun's own -noWait for the switch of this script; hand it on.
+        if ($NoWait) { $vmArgs += '-noWait' }
         if ($Rest.Count -gt 1) { $vmArgs += $Rest[1..($Rest.Count - 1)] }
         $out = Invoke-VmrunAuth $vmArgs
         # Copy the exit code: $script:rc is the same variable in script scope, and the guard's
@@ -351,8 +316,7 @@ switch ($Command) {
             (($out -join ' ') -match 'Authentication for encrypted virtual machine failed')) {
             # Known issue: snapshotting a RUNNING encrypted VM fails with this message even
             # with a correct -vp. Do not blame the password; check power state instead.
-            $running = @(Invoke-VmrunPlain @('list') | Where-Object { $_ -ieq $vmx }).Count -gt 0
-            if ($running) {
+            if (Test-VmRunning) {
                 # Write-Host (not Write-Warning): the localized "WARNING:" prefix is mojibake in
                 # non-UTF8 consoles, which is exactly where an agent reads this message.
                 Write-Host 'WARN: snapshot of a RUNNING encrypted VM fails with an authentication error even when -vp is correct.'

@@ -50,9 +50,13 @@ guest_exec() {  # guest_exec <path> [args...]
   case "$pid" in ''|*[!0-9]*) echo "vm-agent-bridge: guest-exec returned no pid: $reply" >&2; return 13 ;; esac
   [ "$no_wait" = 1 ] && { echo "started pid $pid"; return 0; }
   while :; do
-    st="$(qga "$(jq -nc --argjson pid "$pid" '{execute:"guest-exec-status",arguments:{pid:$pid}}')" 2>&1)" \
-      || { echo "vm-agent-bridge: guest agent stopped answering while waiting for pid $pid: $st" >&2; return 13; }
-    [ "$(printf '%s' "$st" | jq -r '.return.exited')" = "true" ] && break
+    st="$(qga "$(jq -nc --argjson pid "$pid" '{execute:"guest-exec-status",arguments:{pid:$pid}}')")" \
+      || { echo "vm-agent-bridge: guest agent stopped answering while waiting for pid $pid" >&2; return 13; }
+    case "$(printf '%s' "$st" | jq -r '.return.exited' 2>/dev/null)" in
+      true) break ;;
+      false) ;;
+      *) echo "vm-agent-bridge: unreadable answer while waiting for pid $pid" >&2; return 13 ;;
+    esac
     sleep 1
   done
   printf '%s' "$st" | jq -r '.return."out-data" // empty' | base64 -d || true
@@ -88,7 +92,7 @@ guest_write_file() {  # guest_write_file <hostPath> <guestPath>
 }
 guest_read_file() {  # guest_read_file <guestPath> <hostPath>
   local h r
-  h="$(qga "$(jq -nc --arg p "$1" '{execute:"guest-file-open",arguments:{path:$p,mode:"r"}}')" | jq -r '.return')" \
+  h="$(qga "$(jq -nc --arg p "$1" '{execute:"guest-file-open",arguments:{path:$p,mode:"rb"}}')" | jq -r '.return')" \
     || { file_failed "opening '$1'"; return; }
   : > "$2" || return 1
   while :; do
@@ -114,10 +118,14 @@ case "$cmd" in
     # Seen live for about 10 s while the guest reboots.
     if out="$(qga '{"execute":"guest-ping"}' 2>&1)"; then echo "Agent     : responding"; else echo "Agent     : NOT responding - $out"; exit 13; fi
     echo "Auth      : n/a (guest agent runs as root; access controlled by libvirt policy)" ;;
-  push)  [ ${#args[@]} -eq 2 ] || vab_die "usage: push <hostPath> <guestPath>"; require_running; guest_write_file "${args[0]}" "${args[1]}"; echo "pushed ${args[0]} -> ${args[1]}" ;;
-  pull)  [ ${#args[@]} -eq 2 ] || vab_die "usage: pull <guestPath> <hostPath>"; require_running; guest_read_file "${args[0]}" "${args[1]}"; echo "pulled ${args[0]} -> ${args[1]}" ;;
+  push)  [ ${#args[@]} -eq 2 ] || vab_die "usage: push <hostPath> <guestPath>"; require_running; 
+         sep=/; [ "$VAB_GUEST_OS" != "windows" ] || sep='\'
+         dest="$(vab_copy_dest "${args[0]}" "${args[1]}" "$sep" 0)"; guest_write_file "${args[0]}" "$dest"; echo "pushed ${args[0]} -> $dest" ;;
+  pull)  [ ${#args[@]} -eq 2 ] || vab_die "usage: pull <guestPath> <hostPath>"; require_running; 
+         is_dir=0; [ ! -d "${args[1]}" ] || is_dir=1
+         dest="$(vab_copy_dest "${args[0]}" "${args[1]}" / "$is_dir")"; guest_read_file "${args[0]}" "$dest"; echo "pulled ${args[0]} -> $dest" ;;
   run)   [ ${#args[@]} -eq 1 ] || vab_die "usage: run <guestScript> [--no-wait]"; require_running; interp "${args[0]}"; guest_exec "${ia[@]}" ;;
-  reboot) virsh reboot "$VAB_VM" --mode agent && echo 'reboot requested via guest agent. Poll "status": it exits 13 while the guest is down, then 0 again.' ;;
+  reboot) require_running; virsh reboot "$VAB_VM" --mode agent && echo 'reboot requested via guest agent. Poll "status": it exits 13 while the guest is down, then 0 again.' ;;
   job)
     [ ${#args[@]} -eq 1 ] || vab_die "usage: job <hostScript>"
     vab_check_job_script "${args[0]}"

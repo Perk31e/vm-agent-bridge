@@ -34,7 +34,7 @@ dozens of commands *inside* the guest. See
 | Backend | Host | Credential path | Status |
 |---|---|---|---|
 | VMware Workstation / Fusion (`vmrun`) | Windows, macOS, Linux | wrapper → `vmrun -gu/-gp` | **Verified** (Windows host with a Windows 11 guest; Linux host with a Linux guest) |
-| VirtualBox (`VBoxManage guestcontrol`) | Windows, macOS, Linux | wrapper → `--passwordfile` (a pipe in `.sh`, a temp file in your locked-down cred dir in `.ps1`) | Reference implementation, not yet verified |
+| VirtualBox (`VBoxManage guestcontrol`) | Windows, macOS, Linux | wrapper → `--passwordfile` (a pipe in `.sh`, a temp file in your locked-down cred dir in `.ps1`) | **Verified** (Windows host; Windows 11 and Ubuntu 26.04 guests, VirtualBox 7.2); the `.sh` wrapper only against a fake `VBoxManage` |
 | Hyper-V (PowerShell Direct) | Windows | `Invoke-Command -VMName -Credential` (no plaintext at all) | **Verified** (Windows 11 Pro host, Windows 11 guest; wrapper must run elevated) |
 | libvirt / QEMU (`virsh` + qemu-guest-agent) | Linux | none needed (guest agent runs as root) | **Verified** (Ubuntu 26.04 host with KVM, Ubuntu 24.04 guest); Windows guest not tried |
 
@@ -98,12 +98,16 @@ setup) picks another stored credential.
 | `11` | VM could not be opened / authentication failed (including `Incorrect password` and a rejected `-vp` on an encrypted VM) |
 | `13` | Guest agent not running, or did not answer within the time limit |
 
+`push`, `pull`, `run`, `reboot` and `job` also exit with `10` when the VM is not running, and with
+`11` when the guest refuses the login. `11` means: do not try again, every try is one more failed
+login of that account. `13` means: wait and ask again. Any other problem gives `1`.
+
 `13` is not a credential problem: the guest may be in recovery, on a bugcheck screen, halted in a
 kernel debugger, or the host may be thrashing for memory. Look at the VM console first.
 The limit defaults to 45 s and can be changed with `VM_AGENT_BRIDGE_STATUS_TIMEOUT` (seconds).
-The limit applies only to `status`, in `vmrun-guest.ps1`, `vmrun-guest.sh` and `vbox-guest.sh`
-(the two `.sh` wrappers need `timeout` or `gtimeout` on the host; macOS ships neither, and without one the
-probe is unbounded; the PowerShell wrappers for VirtualBox and Hyper-V have no limit). `job`/`push`/`pull`/`run`/`reboot` are still unbounded. `virsh-guest.sh status` also exits `13`
+The limit applies only to `status`, in the VMware and VirtualBox wrappers (the two `.sh` wrappers need
+`timeout` or `gtimeout` on the host; macOS ships neither, and without one the probe is unbounded).
+Hyper-V has its own limit of about 30 s. `job`/`push`/`pull`/`run`/`reboot` are still unbounded. `virsh-guest.sh status` also exits `13`
 for a silent agent, after virsh's own 30 s timeout.
 
 ## Where things live
@@ -140,40 +144,37 @@ docs/                     credential model, backends, known issues, case study
 ## Honest limitations
 
 - `vmrun` and `VBoxManage` take the password on their own command line or in a
-  file. While the wrapper runs, a local administrator could read it from the
-  process list. The pattern protects you from the **agent and its transcript**,
+  file. While the wrapper runs, a local administrator (on Linux and macOS: any
+  local user) could read a password on the command line from the process list. The pattern protects you from the **agent and its transcript**,
   not from a compromised host. Hyper-V PowerShell Direct has no such exposure.
 - The agent still has full control of the guest through the wrapper. Scope the
   guest account accordingly (a non-admin profile for routine work, an admin
   profile only when needed).
-- Exercised end to end: the VMware and Hyper-V wrappers on a Windows host (Windows 11 guest),
-  and the libvirt wrapper on a Linux host (Linux guest). `vmrun-guest.sh` and both VirtualBox
-  wrappers are written against the documented CLIs and marked as such; please open an issue or
-  PR when you verify one. The two shell wrappers among them are tested against a fake `vmrun`
-  and a fake `VBoxManage` (`tests/test-vmrun-stub.sh`, `tests/test-vbox-stub.sh`). That shows
-  which path the wrapper takes, not how the real tool answers.
+- Exercised end to end: the VMware, Hyper-V and VirtualBox wrappers on a Windows host, and
+  `vmrun-guest.sh` and the libvirt wrapper on a Linux host. Not run against a real VM:
+  `vbox-guest.sh`, and anything on macOS. `vbox-guest.sh` is tested against a fake `VBoxManage`
+  (`tests/test-vbox-stub.sh`), which shows the path the wrapper takes, not how the real tool
+  answers. Please open an issue or PR when you verify one.
+- The self-tests run on GitHub's Windows (PowerShell 5.1 and 7), Linux and macOS machines for every
+  change. They need no VM.
 
 ## TODO and open decisions
 
 Things that are provisional or not verified yet. Revisit them as testing goes on.
 
-- [ ] **Verify `examples/autologon-test-toggle.ps1` on a real guest.** Only its logic was
-      tested, against a scratch registry key on a host. The scheduled restore task and a real
-      boot have not been exercised.
+- [x] **Verify `examples/autologon-test-toggle.ps1` on a real guest.** Done on a Windows 11 guest:
+      switching off, a boot without a logon, the task that restores it, and the logon after it.
+      `-Action Restore` was tested against a scratch registry key only.
 - [ ] **S4U route on the first guest.** Registering the task was refused there (`0x80070005`),
       so it is unknown whether WSL works through S4U on that VM, and why the two guests fail
       differently from `job` (`E_ACCESSDENIED` versus `WSL_E_DISTRO_NOT_FOUND`).
-- [ ] **See the `Session` line of `status` on a live VMware and VirtualBox guest.** `status`
-      now reports whether `explorer.exe` runs (VMware: from the process list it already fetches,
-      with the owner; VirtualBox: `tasklist`, with the session name; Hyper-V: a second PowerShell
-      Direct call, with the owner). Seen live on Hyper-V with an administrator account (Windows 11
-      guest: the owner when logged on, `none` after a restart before logon). VMware and VirtualBox
-      were tried only with fakes, and a standard account on Hyper-V not at all.
-      `virsh-guest.sh` has no such line. `examples/check-interactive-session.ps1` still gives
-      the fuller picture.
-- [ ] **See exit code 13 on a live VirtualBox and Hyper-V guest.** Every wrapper has it now, but
-      in these two it was only tried with fakes. VirtualBox: by the error texts in the 7.1
-      source. Hyper-V: a failed login counts as `13` when the VM has no heartbeat.
+- [ ] **See the `Session` line of `status` on a live VMware guest.** Seen live on VirtualBox (session
+      name; `none` after a boot without a logon) and on Hyper-V (owner). `virsh-guest.sh` has no such
+      line. `examples/check-interactive-session.ps1` still gives the fuller picture.
+- [x] **See exit code 13 on a live VirtualBox and Hyper-V guest.** Seen on both: VirtualBox while the
+      VM starts, before the Guest Additions answer and during a restart; Hyper-V during a restart.
+- [ ] **`vbox-guest.sh` with a real VM.** It makes the same calls as the `.ps1` wrapper, which was
+      checked on Windows 11 and Ubuntu 26.04 guests, but it has never met a real `VBoxManage`.
 - [x] **`vmrun-guest.sh run`: which exit code does `vmrun` on Linux return for a failing guest
       program?** The guest program's own code: a script that ends with 7 gave
       `Guest program exited with non-zero exit code: 7` and exit 7 (Workstation 26.5). macOS with

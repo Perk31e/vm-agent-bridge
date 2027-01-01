@@ -28,7 +28,7 @@ vm-agent-bridge는 그 문제를 푸는 작고 단순한 패턴입니다.
 | 백엔드 | 호스트 | 자격 증명 전달 경로 | 상태 |
 |---|---|---|---|
 | VMware Workstation / Fusion (`vmrun`) | Windows, macOS, Linux | 래퍼 → `vmrun -gu/-gp` | **검증됨** (Windows 호스트와 Windows 11 게스트, Linux 호스트와 Linux 게스트) |
-| VirtualBox (`VBoxManage guestcontrol`) | Windows, macOS, Linux | 래퍼 → `--passwordfile` (`.sh`는 파이프, `.ps1`은 잠긴 cred 디렉토리의 임시 파일) | 참조 구현, 미검증 |
+| VirtualBox (`VBoxManage guestcontrol`) | Windows, macOS, Linux | 래퍼 → `--passwordfile` (`.sh`는 파이프, `.ps1`은 잠긴 cred 디렉토리의 임시 파일) | **검증됨** (Windows 호스트, Windows 11과 Ubuntu 26.04 게스트, VirtualBox 7.2); `.sh` 래퍼는 가짜 `VBoxManage`로만 시험 |
 | Hyper-V (PowerShell Direct) | Windows | `Invoke-Command -VMName -Credential` (평문 노출 없음) | **검증됨** (Windows 11 Pro 호스트, Windows 11 게스트; 래퍼는 관리자 권한으로 실행) |
 | libvirt / QEMU (`virsh` + qemu-guest-agent) | Linux | 불필요 (게스트 에이전트가 root로 실행) | **검증됨** (KVM을 쓰는 Ubuntu 26.04 호스트, Ubuntu 24.04 게스트); Windows 게스트는 미확인 |
 
@@ -90,12 +90,16 @@ vm-agent-bridge는 그 문제를 푸는 작고 단순한 패턴입니다.
 | `11` | VM을 열 수 없음 / 자격 증명 실패 (`Incorrect password`, 암호화 `-vp` 거부 포함) |
 | `13` | 게스트 에이전트가 없거나 제한 시간 안에 응답하지 않음 |
 
+VM이 꺼져 있으면 `push`, `pull`, `run`, `reboot`, `job`도 `10`을 반환하고, 게스트가
+로그인을 거절하면 `11`을 반환합니다. `11`이 나오면 다시 시도하지 마세요. 시도할 때마다 그 계정의 로그인
+실패가 한 번씩 쌓입니다. `13`이 나오면 잠시 기다렸다가 다시 확인하세요. 그 밖의 문제는 `1`입니다.
+
 `13`은 자격 증명 문제가 아닙니다. 게스트가 복구 모드/블루스크린/커널 디버거 break 상태이거나,
 호스트가 메모리 부족으로 스래싱 중일 수 있습니다. 먼저 VM 콘솔을 보세요.
 제한 시간은 기본 45초이고 `VM_AGENT_BRIDGE_STATUS_TIMEOUT`(초)로 조정합니다.
-이 제한은 `vmrun-guest.ps1`, `vmrun-guest.sh`, `vbox-guest.sh`의 `status`에만 적용됩니다(`.sh` 두 개는
-호스트에 `timeout`이나 `gtimeout`이 있어야 합니다. macOS에는 둘 다 없습니다). VirtualBox와 Hyper-V의
-PowerShell 래퍼에는 제한이 없고, `job`/`push`/`pull`/`run`/`reboot`도 여전히 무제한입니다.
+이 제한은 VMware와 VirtualBox 래퍼의 `status`에만 적용됩니다(`.sh` 두 개는 호스트에 `timeout`이나
+`gtimeout`이 있어야 합니다. macOS에는 둘 다 없습니다). Hyper-V에는 약 30초의 자체 제한이 있고,
+`job`/`push`/`pull`/`run`/`reboot`는 여전히 무제한입니다.
 `virsh-guest.sh status`는 virsh 자체의 30초 제한이 지나면 `13`을 반환합니다.
 
 ## 파일 위치
@@ -113,36 +117,34 @@ PowerShell 래퍼에는 제한이 없고, `job`/`push`/`pull`/`run`/`reboot`도 
 ## 솔직한 한계
 
 - `vmrun`과 `VBoxManage`는 비밀번호를 자기 명령줄이나 파일로 받습니다. 래퍼가 실행되는 동안
-  로컬 관리자는 프로세스 목록에서 그것을 읽을 수 있습니다. 이 패턴은 **에이전트와 그 대화 기록**으로부터
+  로컬 관리자(Linux와 macOS에서는 모든 로컬 사용자)는 프로세스 목록에서 명령줄의 비밀번호를 읽을 수 있습니다. 이 패턴은 **에이전트와 그 대화 기록**으로부터
   보호하는 것이고, 침해된 호스트로부터 보호하는 것이 아닙니다. Hyper-V PowerShell Direct에는 이런 노출이 없습니다.
 - 에이전트는 래퍼를 통해 게스트를 완전히 제어합니다. 게스트 계정 권한을 그에 맞게 설계하세요
   (일상 작업은 비관리자 프로필, 관리자 프로필은 필요할 때만).
-- 끝까지 실제로 실행해 본 것은 Windows 호스트의 VMware와 Hyper-V 래퍼(Windows 11 게스트), 그리고
-  Linux 호스트의 libvirt 래퍼(Linux 게스트)입니다. `vmrun-guest.sh`와 VirtualBox 래퍼 두 개는 공식 CLI
-  문서를 기준으로 작성했고 그렇게 표시했습니다. 검증하셨다면 이슈나 PR을 열어 주세요. 이 중 셸 래퍼
-  두 개는 가짜 `vmrun`과 가짜 `VBoxManage`로 시험합니다(`tests/test-vmrun-stub.sh`,
-  `tests/test-vbox-stub.sh`). 래퍼가 어떤 경로를 타는지 보여 줄 뿐, 실제 도구의 응답을 보여 주지는
-  않습니다.
+- 끝까지 실제로 실행해 본 것은 Windows 호스트의 VMware, Hyper-V, VirtualBox 래퍼와 Linux 호스트의
+  `vmrun-guest.sh`, libvirt 래퍼입니다. `vbox-guest.sh`와 macOS는 실제 VM으로 실행해 보지 않았습니다.
+  `vbox-guest.sh`는 가짜 `VBoxManage`로 시험합니다(`tests/test-vbox-stub.sh`). 래퍼가 어떤 경로를
+  타는지 보여 줄 뿐, 실제 도구의 응답을 보여 주지는 않습니다. 검증하셨다면 이슈나 PR을 열어 주세요.
+- 자체 시험은 변경할 때마다 GitHub의 Windows(PowerShell 5.1과 7), Linux, macOS에서 실행됩니다. VM은
+  필요 없습니다.
 
 ## TODO와 미결정 사항
 
 잠정적이거나 아직 검증되지 않은 항목입니다. 테스트를 계속하면서 다시 판단합니다.
 
-- [ ] **`examples/autologon-test-toggle.ps1`의 실제 게스트 검증.** 호스트의 임시 레지스트리
-      키로 논리만 시험했습니다. 복구 예약 작업과 실제 부팅은 실행해 보지 않았습니다.
+- [x] **`examples/autologon-test-toggle.ps1`의 실제 게스트 검증.** Windows 11 게스트에서 끄기, 로그온 없는
+      부팅, 값을 되돌리는 예약 작업, 그다음 부팅의 로그온까지 확인했습니다. `-Action Restore`는 임시
+      레지스트리 키로만 시험했습니다.
 - [ ] **첫 번째 게스트의 S4U 경로.** 작업 등록이 거부돼(`0x80070005`) 그 VM에서 S4U로 WSL이
       되는지 모릅니다. 두 게스트가 `job`에서 서로 다른 오류(`E_ACCESSDENIED`,
       `WSL_E_DISTRO_NOT_FOUND`)로 실패하는 이유도 모릅니다.
-- [ ] **`status`의 `Session` 줄을 실제 VMware와 VirtualBox 게스트에서 확인.** 이제 `status`가
-      `explorer.exe`가 실행 중인지 알려 줍니다(VMware: 이미 가져오는 프로세스 목록에서 소유자와 함께,
-      VirtualBox: `tasklist`로 세션 이름과 함께, Hyper-V: PowerShell Direct 호출을 한 번 더 해서
-      소유자와 함께). Hyper-V에서는 관리자 계정으로 실제 확인했습니다(Windows 11 게스트: 로그인
-      상태에서는 소유자, 재시작 후 로그인 전에는 `none`). VMware와 VirtualBox는 가짜 도구로만
-      시험했고, Hyper-V의 일반 계정은 시험하지 않았습니다. `virsh-guest.sh`에는 이 줄이 없습니다.
-      더 자세한 내용은 여전히 `examples/check-interactive-session.ps1`로 확인합니다.
-- [ ] **실제 VirtualBox와 Hyper-V 게스트에서 종료 코드 13 확인.** 이제 모든 래퍼에 있지만, 이 둘은
-      가짜로만 시험했습니다. VirtualBox는 7.1 소스에 있는 오류 문구로, Hyper-V는 로그인이 실패했을
-      때 VM의 heartbeat가 없는지로 판단합니다.
+- [ ] **`status`의 `Session` 줄을 실제 VMware 게스트에서 확인.** VirtualBox(세션 이름, 로그온 없이 부팅하면
+      `none`)와 Hyper-V(소유자)에서는 실제로 확인했습니다. `virsh-guest.sh`에는 이 줄이 없습니다. 더 자세한
+      내용은 여전히 `examples/check-interactive-session.ps1`로 확인합니다.
+- [x] **실제 VirtualBox와 Hyper-V 게스트에서 종료 코드 13 확인.** 둘 다 확인했습니다. VirtualBox는 VM이
+      켜지는 중, Guest Additions가 응답하기 전, 재시작 중에, Hyper-V는 재시작 중에 나왔습니다.
+- [ ] **실제 VM에서 `vbox-guest.sh` 확인.** Windows 11과 Ubuntu 26.04 게스트에서 확인한 `.ps1` 래퍼와 같은
+      호출을 하지만, 실제 `VBoxManage`로 실행해 본 적은 없습니다.
 - [x] **`vmrun-guest.sh run`: 게스트 프로그램이 실패하면 Linux의 `vmrun`은 어떤 종료 코드를
       돌려주는가.** 게스트 프로그램의 코드를 그대로 돌려줍니다. 7로 끝나는 스크립트에서
       `Guest program exited with non-zero exit code: 7`과 종료 코드 7이 나왔습니다(Workstation 26.5).

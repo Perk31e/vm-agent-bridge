@@ -97,16 +97,16 @@ function Get-CredDirProblems([string]$Dir) {
 
 function Lock-Acl([string]$Path, [bool]$IsDir) {
     $inherit = if ($IsDir) { '(OI)(CI)' } else { '' }
-    $icaclsArgs = @("`"$Path`"", '/inheritance:r', '/grant:r', "*${mySid}:${inherit}F", '/grant:r', "*S-1-5-18:${inherit}F", '/q')
-    $out = & icacls.exe @icaclsArgs 2>&1
-    if ($LASTEXITCODE -ne 0) { throw "icacls failed on '$Path': $out" }
+    $icaclsArgs = @($Path, '/inheritance:r', '/grant:r', "*${mySid}:${inherit}F", '/grant:r', "*S-1-5-18:${inherit}F", '/q')
+    $r = Invoke-VabTimed 'icacls.exe' $icaclsArgs
+    if ($r.Code -ne 0) { throw "icacls failed on '$Path' (exit $($r.Code))" }
 }
 
 function Set-PathOwner([string]$Path) {
     # An elevated shell creates new objects owned by BUILTIN\Administrators, not by the user.
     # The credential directory/file must be owned by the user, so claim ownership explicitly.
-    $out = & icacls.exe "`"$Path`"" /setowner "*$mySid" /q 2>&1
-    if ($LASTEXITCODE -ne 0) { throw "icacls /setowner failed on '$Path': $out" }
+    $r = Invoke-VabTimed 'icacls.exe' @($Path, '/setowner', "*$mySid", '/q')
+    if ($r.Code -ne 0) { throw "icacls /setowner failed on '$Path' (exit $($r.Code))" }
 }
 
 function Repair-ElevatedOwner([string]$Path) {
@@ -126,7 +126,7 @@ function Repair-ElevatedOwner([string]$Path) {
     if (-not $mine) { return }
     Write-Host "Note: '$Path' is owned by BUILTIN\Administrators (it was created from an elevated shell)." -ForegroundColor Yellow
     Write-Host "      Taking ownership as $($me.Name); the ACL already grants only you and SYSTEM." -ForegroundColor Yellow
-    & icacls.exe "`"$Path`"" /setowner "*$mySid" /q | Out-Null
+    [void](Invoke-VabTimed 'icacls.exe' @($Path, '/setowner', "*$mySid", '/q'))
 }
 
 function Get-KnownUserName([string]$Path, [string]$ForVm, [string]$ForProfile) {
@@ -138,6 +138,19 @@ function Get-KnownUserName([string]$Path, [string]$ForVm, [string]$ForProfile) {
     $p = $old.profiles.PSObject.Properties[$ForProfile]
     if (-not $p -or -not ($p.Value.PSObject.Properties.Name -contains 'username')) { return '' }
     return [string]$p.Value.username
+}
+
+function Reset-ForeignSettings($Config, [string]$NewVm, [string]$NewGuestOS) {
+    # Drop what belongs to another VM: its image password must not be passed on for this one, and a
+    # work folder of the other guest OS does not exist here.
+    $names = $Config.PSObject.Properties.Name
+    if ($names -contains 'vm' -and $names -contains 'vmEncryption' -and $Config.vm -ne $NewVm) {
+        $Config.PSObject.Properties.Remove('vmEncryption')
+        Write-Host "Note: the VM encryption password of '$($Config.vm)' is no longer used. If '$NewVm' is encrypted, run New-VmEncryptionCredential.ps1." -ForegroundColor Yellow
+    }
+    if ($names -contains 'guestOS' -and $names -contains 'guestWorkDir' -and $Config.guestOS -ne $NewGuestOS) {
+        $Config.PSObject.Properties.Remove('guestWorkDir')
+    }
 }
 
 # ---- 1. credential directory ------------------------------------------------------------
@@ -214,6 +227,7 @@ if (Test-Path -LiteralPath $cfgPath) {
 } else {
     $cfg = [pscustomobject]@{ profiles = [pscustomobject]@{} }
 }
+Reset-ForeignSettings $cfg $Vm $GuestOS
 foreach ($pair in @{ backend = $Backend; vm = $Vm; guestOS = $GuestOS; credDir = $CredDir }.GetEnumerator()) {
     $cfg | Add-Member -NotePropertyName $pair.Key -NotePropertyValue $pair.Value -Force
 }

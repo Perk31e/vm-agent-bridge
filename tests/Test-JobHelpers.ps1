@@ -14,6 +14,8 @@ foreach ($n in "it's.sh", 'a%b.cmd', 'x.log') {
     $threw = $false; try { Assert-VabJobScriptName $n } catch { $threw = $true }
     Check "script name refused: $n" $threw
 }
+$r = Invoke-VabTimed (Get-Process -Id $PID).Path @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'echo-args.ps1'), 'a"b c', 'd\', '', 'e f\', '"')
+Check 'arguments with quotes, spaces and backslashes reach a program unchanged' (($r.Lines -join '|') -ceq '[a"b c]|[d\]|[]|[e f\]|["]')
 $threw = $false; try { Assert-VabJobScriptName 'job-1.launcher.ps1' } catch { $threw = $true }
 Check 'an ordinary script name is accepted' (-not $threw)
 $cmd = New-VabLauncherText @{ guestOS = 'windows' } 'C:\w\a.ps1' 'C:\w\a.log'

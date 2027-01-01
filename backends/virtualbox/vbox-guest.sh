@@ -44,72 +44,151 @@ vbox_guest() {  # vbox_guest <sub> [args...]
   vab_require_auth || return 1
   ${bound[@]+"${bound[@]}"} "$vbox" guestcontrol "$VAB_VM" "$sub" --username "$VAB_AUTH_USER" --passwordfile stdin "$@" < <(printf '%s' "$VAB_AUTH_PW")
 }
+# VirtualBox's texts for a login that the guest refused (GuestSessionImpl.cpp; the first one seen on
+# 7.2.24).
+login_refused='not able to logon|used to logon|VERR_AUTHENTICATION|VERR_ACCOUNT|VERR_PASSWORD'
 # make_guest_dir <dir>: the first login of push and job. Its failure is ignored (the directory may
 # exist), except a refused login: every further call would be one more failed login and could lock
 # the guest account.
 make_guest_dir() {
   local out
   out="$(vbox_guest mkdir --parents "$1" 2>&1)" && return 0
-  if grep -Eqi 'not able to logon|used to logon|VERR_AUTHENTICATION|VERR_ACCOUNT|VERR_PASSWORD' <<<"$out"; then
+  if grep -Eqi "$login_refused" <<<"$out"; then
     printf '%s\n' "$out" >&2
     echo "vm-agent-bridge: the guest refused the login of profile '$profile'; stopped after one attempt" >&2; exit 11
   fi
+}
+# copy_file <copyto|copyfrom> <source> <destination file>. VBoxManage 7.2 takes the destination as a
+# file name and refuses an existing folder, so a folder is never passed. 11 for a refused login.
+copy_out=""
+copy_file() {
+  local rc=0
+  copy_out="$(vbox_guest "$1" --target-directory "$3" "$2" 2>&1)" || rc=$?
+  [ "$rc" = 0 ] && return 0
+  if grep -Eqi "$login_refused" <<<"$copy_out"; then return 11; fi
+  return "$rc"
+}
+copy_or_die() { local rc=0; copy_file "$@" || rc=$?; [ "$rc" = 0 ] || { echo "$copy_out" >&2; echo "vm-agent-bridge: $1 $2 -> $3 failed" >&2; exit "$rc"; }; }
+# copy_dest <source> <destination> <separator> <is_dir 0|1>: prints the full file name to copy to. A folder is: an
+# existing one, a name that ends with a separator, or a last part without an extension that is not
+# the name of the source. Everything else is a file name. Same rule in vbox-guest.ps1.
+copy_dest() {
+  local leaf="${1##*[/\\]}" last="${2##*[/\\]}" d="$2" folder="$4"
+  [ -n "$last" ] || folder=1
+  if [ "$last" != "$leaf" ]; then case "$last" in *.?*) ;; *) folder=1 ;; esac; fi
+  [ "$folder" = 1 ] || { printf '%s\n' "$d"; return; }
+  while :; do case "$d" in *[/\\]) d="${d%?}" ;; *) break ;; esac; done
+  printf '%s%s%s\n' "$d" "$3" "$leaf"
+}
+parent_dir() {  # parent_dir <path> <separator>
+  local d="${1%"${1##*[/\\]}"}"
+  while :; do case "$d" in *[/\\]) d="${d%?}" ;; *) break ;; esac; done
+  case "$d" in ''|[A-Za-z]:) d="$d$2" ;; esac
+  printf '%s\n' "$d"
 }
 vm_state() { "$vbox" showvminfo "$VAB_VM" --machinereadable 2>/dev/null | sed -n 's/^VMState="\(.*\)"$/\1/p'; }
 require_running() {
   local s; s="$(vm_state || true)"
   [ "$s" = "running" ] || { echo "vm-agent-bridge: VM '$VAB_VM' is not running (state: ${s:-unknown})" >&2; exit 10; }
 }
+# run_code <code>: "guestcontrol run" returns the guest's exit code plus 32, and 126 for every code
+# above 93.
+run_code() {
+  [ "$1" != 126 ] || echo 'vm-agent-bridge: the guest exit code is above 93; VBoxManage does not tell which one. "job" does.' >&2
+  if [ "$1" -gt 32 ] && [ "$1" -lt 126 ]; then echo "$(($1 - 32))"; else echo "$1"; fi
+}
 # Sets the array "ra" (no mapfile: macOS ships bash 3.2).
 run_args() {
-  if [ "$VAB_GUEST_OS" = "windows" ]; then ra=(--exe 'C:\Windows\System32\cmd.exe' -- cmd.exe /c "$1")
-  else ra=(--exe /bin/sh -- sh "$1"); fi
+  if [ "$VAB_GUEST_OS" = "windows" ]; then ra=(-- 'C:\Windows\System32\cmd.exe' /c "$1")
+  else ra=(-- /bin/sh "$1"); fi
 }
 
 case "$cmd" in
   status)
-    info="$("$vbox" showvminfo "$VAB_VM" --machinereadable)" || vab_die "showvminfo failed"
+    rc=0; info="$("$vbox" showvminfo "$VAB_VM" --machinereadable 2>&1)" || rc=$?
+    if [ "$rc" != 0 ]; then
+      # While startvm prepares the VM, showvminfo itself is refused with this text (seen on 7.2.24).
+      if grep -q 'only the process started by LaunchVMProcess' <<<"$info"; then
+        echo "VM        : $VAB_VM"; echo "Auth ($profile) : UNREACHABLE - the VM is starting"; exit 13
+      fi
+      echo "$info" >&2; vab_die "showvminfo failed"
+    fi
     state="$(echo "$info" | sed -n 's/^VMState="\(.*\)"$/\1/p')"
     ga="$(echo "$info" | sed -n 's/^GuestAdditionsRunLevel=\(.*\)$/\1/p')"
     echo "VM        : $VAB_VM"; echo "Power     : $state"; echo "Additions : run level $ga"
+    # Starting up is not off: 13 tells a polling caller to wait, 10 to start the VM.
+    case "$state" in starting|restoring) echo "Auth ($profile) : UNREACHABLE - the VM is $state"; exit 13 ;; esac
+    # Between the start and "starting", 7.2.24 says "poweroff" for up to 30 s, with a SessionName.
+    session="$(echo "$info" | sed -n 's/^SessionName="\(.*\)"$/\1/p')"
+    case "$state:$session" in *:) ;; poweroff:*|saved:*|aborted:*) echo "Auth ($profile) : UNREACHABLE - the VM is starting, or open in VirtualBox ($session)"; exit 13 ;; esac
     [ "$state" = "running" ] || exit 10
     # Before the first login. A secret that cannot be read ends the script here with 1; it is
     # not reported as a failed login (11).
     vab_load_auth "$profile"
-    if [ "$VAB_GUEST_OS" = "windows" ]; then who=(--exe 'C:\Windows\System32\whoami.exe' --wait-stdout -- whoami); else who=(--exe /usr/bin/id --wait-stdout -- id -un); fi
+    if [ "$VAB_GUEST_OS" = "windows" ]; then who=(--wait-stdout -- 'C:\Windows\System32\whoami.exe'); else who=(--wait-stdout -- /usr/bin/id -un); fi
     vab_status_limit
     rc=0; out="$(vbox_guest run "${who[@]}" 2>&1)" || rc=$?
     # The texts are those of GuestSessionImpl.cpp, GuestProcessImpl.cpp and GuestCtrlImpl.cpp (7.1).
+    # The last two for 13 were seen on 7.2.24 while the guest shuts down; -1073741502 is 0xC0000142.
     if [ "$rc" = 0 ]; then
       echo "Auth ($profile) : OK ($out)"
       if [ "$VAB_GUEST_OS" = "windows" ]; then
         # One more guest call, after the login has worked. Whatever it returns, status stays 0.
-        rc=0; out="$(vbox_guest run --exe 'C:\Windows\System32\tasklist.exe' --wait-stdout -- tasklist /fo csv /nh /fi 'IMAGENAME eq explorer.exe' 2>&1)" || rc=$?
+        rc=0; out="$(vbox_guest run --wait-stdout -- 'C:\Windows\System32\tasklist.exe' /fo csv /nh /fi 'IMAGENAME eq explorer.exe' 2>&1)" || rc=$?
         if [ "$rc" = 0 ]; then echo "Session   : $(printf '%s\n' "$out" | vab_session_from_tasklist)"
         elif vab_timed_out "$rc"; then echo "Session   : unknown (tasklist in the guest did not answer within $limit s)"
         else echo "Session   : unknown (tasklist in the guest failed: $(printf '%s' "$out" | tr '\n' ' '))"; fi
       fi
     elif vab_timed_out "$rc"; then
       echo "Auth ($profile) : UNREACHABLE - guest did not answer within $limit s (VM_AGENT_BRIDGE_STATUS_TIMEOUT)"; exit 13
-    elif grep -Eqi 'execution service is not (ready|available)|Guest Additions are not installed or not ready|did not respond within time' <<<"$out"; then
+    elif grep -Eqi 'execution service is not (ready|available)|Guest Additions are not installed or not ready|did not respond within time|Error starting guest session \(current status is|Waiting for guest process failed: (-1073741502|VERR_DUPLICATE)' <<<"$out"; then
       echo "Auth ($profile) : UNREACHABLE - $out"; exit 13
-    else echo "Auth ($profile) : FAILED - $out"; exit 11; fi ;;
-  push)  [ ${#args[@]} -eq 2 ] || vab_die "usage: push <hostPath> <guestDir>"
+    # 11 tells the caller not to try again, so only a refused login gives it.
+    elif grep -Eqi "$login_refused" <<<"$out"; then echo "Auth ($profile) : FAILED - $out"; exit 11
+    else echo "Auth ($profile) : UNKNOWN - VBoxManage exit $rc: $out"; exit 1; fi ;;
+  push)  [ ${#args[@]} -eq 2 ] || vab_die "usage: push <hostPath> <guestPath>"
          require_running; vab_load_auth "$profile"
-         make_guest_dir "${args[1]}"
-         vbox_guest copyto --target-directory "${args[1]}" "${args[0]}" && echo "pushed ${args[0]} -> ${args[1]}" ;;
-  pull)  [ ${#args[@]} -eq 2 ] || vab_die "usage: pull <guestPath> <hostDir>"
+         sep=/; [ "$VAB_GUEST_OS" != "windows" ] || sep='\'
+         dest="$(copy_dest "${args[0]}" "${args[1]}" "$sep" 0)"
+         make_guest_dir "$(parent_dir "$dest" "$sep")"
+         rc=0; copy_file copyto "${args[0]}" "$dest" || rc=$?
+         if [ "$rc" != 0 ] && grep -q 'already exists and is a directory' <<<"$copy_out"; then
+           dest="$(copy_dest "${args[0]}" "$dest" "$sep" 1)"; copy_or_die copyto "${args[0]}" "$dest"   # a folder such as /srv/my.dir
+         elif [ "$rc" != 0 ]; then echo "$copy_out" >&2; echo "vm-agent-bridge: push ${args[0]} -> $dest failed" >&2; exit "$rc"; fi
+         echo "pushed ${args[0]} -> $dest" ;;
+  pull)  [ ${#args[@]} -eq 2 ] || vab_die "usage: pull <guestPath> <hostPath>"
          require_running; vab_load_auth "$profile"
-         mkdir -p "${args[1]}"; vbox_guest copyfrom --target-directory "${args[1]}" "${args[0]}" && echo "pulled ${args[0]} -> ${args[1]}" ;;
+         is_dir=0; [ ! -d "${args[1]}" ] || is_dir=1
+         dest="$(copy_dest "${args[0]}" "${args[1]}" / "$is_dir")"
+         mkdir -p "$(dirname "$dest")"
+         copy_or_die copyfrom "${args[0]}" "$dest"; echo "pulled ${args[0]} -> $dest" ;;
   run)   [ ${#args[@]} -eq 1 ] || vab_die "usage: run <guestScript> [--no-wait]"
          require_running; vab_load_auth "$profile"
          run_args "${args[0]}"
-         if [ "$no_wait" = 1 ]; then vbox_guest run "${ra[@]}"; else vbox_guest run --wait-stdout --wait-stderr "${ra[@]}"; fi ;;
+         # Only "start" returns at once; "run" waits for the end of the program even without --wait-*.
+         if [ "$no_wait" = 1 ]; then ra=(start "${ra[@]}"); else ra=(run --wait-stdout --wait-stderr "${ra[@]}"); fi
+         # stdout goes straight through (fd 3). stderr does too (fd 4), and is kept to look for a
+         # refused login.
+         rc=0; { err="$( { vbox_guest "${ra[@]}" 2>&1 1>&3 3>&- 4>&- | while IFS= read -r l || [ -n "$l" ]; do printf '%s\n' "$l" >&4; printf '%s\n' "$l"; done; exit "${PIPESTATUS[0]}"; } )" || rc=$?; } 3>&1 4>&2
+         # 1 is VBoxManage's own error: a guest code of 1 arrives as 33.
+         if [ "$rc" = 1 ] && grep -Eqi "$login_refused" <<<"$err"; then exit 11; fi
+         exit "$(run_code "$rc")" ;;
   reboot)
-    require_running; vab_load_auth "$profile"
-    if [ "$VAB_GUEST_OS" = "windows" ]; then vbox_guest run --exe 'C:\Windows\System32\shutdown.exe' -- shutdown /r /t 0
-    else vbox_guest run --exe /bin/sh -- sh -c 'systemctl reboot || reboot'; fi
-    echo 'reboot requested. Poll "status" until Additions run level is back.' ;;
+    require_running
+    # Through the Guest Additions, without a login, and the guest shuts down cleanly. Not every
+    # version has it; then a program in the guest does it, with the rights of the profile.
+    if ! plain="$("$vbox" controlvm "$VAB_VM" reboot 2>&1)"; then
+      vab_load_auth "$profile"
+      if [ "$VAB_GUEST_OS" = "windows" ]; then ra=(-- 'C:\Windows\System32\shutdown.exe' /r /t 5)   # time for "run" to report its exit code
+      else ra=(-- /bin/sh -c 'systemctl reboot || reboot'); fi
+      rc=0; out="$(vbox_guest run "${ra[@]}" 2>&1)" || rc=$?
+      if [ "$rc" != 0 ]; then
+        printf '%s\n' "$plain" "$out" >&2; echo "vm-agent-bridge: reboot failed" >&2
+        if grep -Eqi "$login_refused" <<<"$out"; then exit 11; fi
+        exit 1
+      fi
+    fi
+    echo 'reboot requested. Poll "status": it exits 13 while the guest is down, then 0 again.' ;;
   job)
     [ ${#args[@]} -eq 1 ] || vab_die "usage: job <hostScript> [--profile p]"
     vab_check_job_script "${args[0]}"
@@ -121,15 +200,17 @@ case "$cmd" in
     require_running; vab_load_auth "$profile"
     make_guest_dir "$VAB_GUEST_WORK_DIR"
     vab_launcher_text "$guest_script" "$guest_log" > "$host_launcher"
-    # The third file replaces any log of an earlier job with this name. If the copy fails,
-    # "set -e" stops the job here, before anything runs.
+    # The third file replaces any log of an earlier job with this name. If the copy fails, the job
+    # stops here, before anything runs.
     vab_job_marker "$host_log"
-    vbox_guest copyto --target-directory "$VAB_GUEST_WORK_DIR" "$host_script" "$host_launcher" "$host_log"
+    copy_or_die copyto "$host_script" "$guest_script"
+    copy_or_die copyto "$host_launcher" "$guest_launcher"
+    copy_or_die copyto "$host_log" "$guest_log"
     run_args "$guest_launcher"
     # The launcher ends with "echo RC=...", so it returns 0 whatever the script returned.
     run_rc=0; vbox_guest run --wait-stdout --wait-stderr "${ra[@]}" || run_rc=$?
     rm -f "$host_log"
-    vbox_guest copyfrom --target-directory "$job_dir" "$guest_log"
+    copy_or_die copyfrom "$guest_log" "$host_log"
     echo "---- $leaf (guest log: $guest_log, host copy: $host_log) ----"
     vab_job_result "$host_log" "$run_rc" ;;
   raw)   [ ${#args[@]} -ge 1 ] || vab_die "usage: raw <guestcontrol-subcommand> [args...]"

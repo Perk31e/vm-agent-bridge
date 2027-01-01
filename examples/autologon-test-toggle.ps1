@@ -45,7 +45,12 @@ function Test-RestoreTask {
 
 switch ($Action) {
     'Status' {
-        if (-not $SkipRestoreTask) { "restore_task=$(Test-RestoreTask)" }
+        if (-not $SkipRestoreTask) {
+            $task = Test-RestoreTask
+            $elevated = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+            # Without elevation a task of SYSTEM is not listed, so "False" would be wrong.
+            if (-not $task -and -not $elevated) { 'restore_task=unknown (needs elevation)' } else { "restore_task=$task" }
+        }
         exit 0
     }
 
@@ -75,8 +80,13 @@ switch ($Action) {
                 $trigger = New-ScheduledTaskTrigger -AtStartup
                 $trigger.Delay = "PT${RestoreDelayMinutes}M"
                 $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+                # By default a task does not start on battery power, and a guest on a laptop can see one.
+                $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+                # These cmdlets do not follow $ErrorActionPreference: without -ErrorAction Stop a
+                # refused registration would go on to switch the value off.
                 Register-ScheduledTask -TaskName $taskName -Action $taskAction -Trigger $trigger `
-                    -Principal $principal -Force | Out-Null
+                    -Principal $principal -Settings $settings -Force -ErrorAction Stop | Out-Null
+                if (-not (Test-RestoreTask)) { throw 'the task is missing after registering it' }
             } catch {
                 "restore_task=failed: $($_.Exception.Message)"
                 'result=unchanged, the restore task could not be registered (admin rights needed)'
@@ -106,7 +116,7 @@ switch ($Action) {
         # and Restore can simply be run again.
         if (-not $SkipRestoreTask -and (Test-RestoreTask)) {
             try {
-                Unregister-ScheduledTask -TaskName $taskName -Confirm:$false
+                Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction Stop
             } catch {
                 "restore_task=could not be removed: $($_.Exception.Message)"
                 'result=value restored, but the restore task is still registered; run Restore again'

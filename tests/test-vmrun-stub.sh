@@ -64,7 +64,7 @@ S
 chmod +x "$T"/bin/*
 export PATH="$T/bin:$PATH" VMRUN="$T/bin/vmrun" STUB_LOG="$T/log" STUB_VM="$T/vm.vmx" STUB_MODE=on
 export VM_AGENT_BRIDGE_CONFIG="$T/cfg/config.json"
-g="$T/guest work"
+g="$T/guest work"; : > "$STUB_VM"
 jq -n --arg vm "$STUB_VM" --arg wd "$g" --arg cd "$T/cfg" \
   '{backend:"vmware",vm:$vm,guestOS:"linux",guestWorkDir:$wd,credDir:$cd,profiles:{user:{username:"labuser",store:"secret-tool",ref:"user"}}}' > "$VM_AGENT_BRIDGE_CONFIG"
 
@@ -80,6 +80,8 @@ check "status: 0, and the Auth line shows vmrun's answer, not the [AppLoader] no
   '[ $rc = 0 ] && grep -q "^Auth (user) : OK (Process list: 2)$" <<<"$out"'
 check "status: no -vp for a VM without vmEncryption in the config" '! grep -q "vp=set" "$STUB_LOG"'
 STUB_MODE=off call "$w" status;        check "status: 10 when the VM is off" '[ $rc = 10 ] && no_login'
+mv "$STUB_VM" "$STUB_VM.x"; STUB_MODE=off call "$w" status; mv "$STUB_VM.x" "$STUB_VM"
+check "status: 1, not 10, when the .vmx does not exist" '[ $rc = 1 ] && grep -q "does not exist" <<<"$out"'
 STUB_MODE=tools_down call "$w" status; check "status: 13 when VMware Tools are not running" '[ $rc = 13 ]'
 STUB_SECRET=wrong call "$w" status;    check "status: 11 for a wrong password" '[ $rc = 11 ]'
 VM_AGENT_BRIDGE_STATUS_TIMEOUT=2 STUB_MODE=hang call "$w" status
@@ -148,6 +150,12 @@ call "$w" job "$T/nl.sh"; check "job: output without a final newline still retur
 head -c 100000 /dev/urandom > "$T/b"
 call "$w" push "$T/b" "$g/b"; r1=$rc; call "$w" pull "$g/b" "$T/b2"
 check "push and pull round-trip" '[ $r1 = 0 ] && [ $rc = 0 ] && cmp -s "$T/b" "$T/b2"'
+for v in "push $T/b $T/gx" "pull $T/gx $T/b2" "run $T/gx"; do
+  # shellcheck disable=SC2086
+  STUB_SECRET=wrong call "$w" $v; check "$v: 11 after one refused login" '[ $rc = 11 ] && [ "$(grep -c pw=set "$STUB_LOG")" = 1 ] && grep -q "Invalid user name" <<<"$out"'
+done
+mkdir -p "$g/d" "$T/hd"; call "$w" push "$T/b" "$g/d/"; check "push to a folder with a final slash" '[ $rc = 0 ] && cmp -s "$T/b" "$g/d/b"'
+call "$w" pull "$g/d/b" "$T/hd"; check "pull into an existing folder" '[ $rc = 0 ] && cmp -s "$T/b" "$T/hd/b" && grep -q "^pulled .* -> $T/hd/b\$" <<<"$out"'
 STUB_MODE=off call "$w" push "$T/b" "$g/b"; check "push: 10 when the VM is off" '[ $rc = 10 ] && no_login'
 printf 'exit 4\n' > "$g/r.sh"; call "$w" run "$g/r.sh"; check "run: passes vmrun's exit code through (4)" '[ $rc = 4 ]'
 printf 'sleep 1; echo x > "%s/nw"\n' "$g" > "$g/nw.sh"; call "$w" run "$g/nw.sh" --no-wait; sleep 2

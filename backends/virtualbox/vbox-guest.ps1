@@ -64,23 +64,32 @@ function Invoke-VBoxPlain([string[]]$Arguments) {
     # catch/throw: a VBoxManage that cannot be started must still stop the script.
     try { $out = & $vbox @Arguments 2>&1 } catch { throw }
     $script:rc = $LASTEXITCODE
-    return @($out | ForEach-Object { "$_" })
+    return @($out | ConvertTo-VabLine)
 }
 
-function Invoke-VBoxGuest([string]$Sub, [string[]]$Arguments) {
+function Invoke-VBoxGuest([string]$Sub, [string[]]$Arguments, [int]$TimeoutSec = 0) {
     # guestcontrol <vm> <sub> --username u --passwordfile <tmp> <args>
     $cred = Get-VabCredential $cfg $Profile
     $tmp = Join-Path $cfg.credDir (".tmp-{0}-{1}.passwordfile" -f $PID, [Guid]::NewGuid().ToString('N').Substring(0, 8))
     try {
         [IO.File]::WriteAllText($tmp, $cred.GetNetworkCredential().Password, (New-Object System.Text.UTF8Encoding($false)))
-        $ErrorActionPreference = 'Continue'   # only now: a failure above must still stop the script
-        try { $out = & $vbox 'guestcontrol' $vm $Sub '--username' $cred.UserName '--passwordfile' $tmp @Arguments 2>&1 } catch { throw }
-        $script:rc = $LASTEXITCODE
+        $vbArgs = @('guestcontrol', $vm, $Sub, '--username', $cred.UserName, '--passwordfile', $tmp) + $Arguments
+        if ($TimeoutSec -gt 0) {
+            $r = Invoke-VabTimed $vbox $vbArgs $TimeoutSec
+            $script:rc = $r.Code; $out = $r.Lines
+        } else {
+            $ErrorActionPreference = 'Continue'   # only now: a failure above must still stop the script
+            try { $out = & $vbox @vbArgs 2>&1 } catch { throw }
+            $script:rc = $LASTEXITCODE
+        }
     } finally {
         if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force }
     }
-    return @($out | ForEach-Object { "$_" })
+    return @($out | ConvertTo-VabLine)
 }
+
+# VirtualBox's texts for a login that the guest refused (GuestSessionImpl.cpp; the first one seen on 7.2.24).
+$loginRefused = 'not able to logon|used to logon|VERR_AUTHENTICATION|VERR_ACCOUNT|VERR_PASSWORD'
 
 function Fail([string]$What, [string[]]$Output) {
     $text = ($Output -join "`n").Trim()
@@ -88,40 +97,73 @@ function Fail([string]$What, [string[]]$Output) {
     Write-Error "$What failed (VBoxManage exit $script:rc)$(if ($text) { ": $text" })" -ErrorAction Continue
     $code = 1
     if ($script:rc) { $code = $script:rc }
+    if ($text -match $loginRefused) { $code = 11 }
     exit $code
 }
+
+function ConvertFrom-VBoxRunCode([int]$Code) {
+    # "guestcontrol run" returns the guest's exit code plus 32, and 126 for every code above 93.
+    if ($Code -eq 126) { Write-Warning 'The guest exit code is above 93; VBoxManage does not tell which one. "job" does.' }
+    if ($Code -gt 32 -and $Code -lt 126) { return $Code - 32 }
+    return $Code
+}
+
+function Get-VmState {
+    $info = Invoke-VBoxPlain @('showvminfo', $vm, '--machinereadable')
+    if ($script:rc -ne 0) { Fail "showvminfo $vm" $info }
+    return "$(($info | Where-Object { $_ -like 'VMState=*' }) -replace '^VMState=', '' -replace '"', '')"
+}
+
+function Assert-VmRunning { $s = Get-VmState; if ($s -ne 'running') { Exit-VabNotRunning $vm $s } }
 
 function New-GuestDir([string]$Dir) {
     # The first login of push and job. Its failure is ignored (the directory may exist), except a
     # refused login: every further call would be one more failed login and could lock the account.
     $out = Invoke-VBoxGuest 'mkdir' @('--parents', $Dir)
-    if ($script:rc -ne 0 -and ($out -join ' ') -match 'not able to logon|used to logon|VERR_AUTHENTICATION|VERR_ACCOUNT|VERR_PASSWORD') {
+    if ($script:rc -ne 0 -and ($out -join ' ') -match $loginRefused) {
         Write-Error "The guest refused the login of profile '$Profile'; stopped after one attempt: $(($out -join ' ').Trim())" -ErrorAction Continue
         exit 11
     }
 }
 
 function Get-RunArgs([string]$GuestScript) {
-    if ($cfg.guestOS -eq 'windows') { return @('--exe', 'C:\Windows\System32\cmd.exe', '--', 'cmd.exe', '/c', $GuestScript) }
-    return @('--exe', '/bin/sh', '--', 'sh', $GuestScript)
+    if ($cfg.guestOS -eq 'windows') { return @('--', 'C:\Windows\System32\cmd.exe', '/c', $GuestScript) }
+    return @('--', '/bin/sh', $GuestScript)
 }
 
-function Split-Dest([string]$Source, [string]$Dest) {
-    # VBoxManage keeps the file name; return the directory part of $Dest, validating the leaf.
-    $srcLeaf = [IO.Path]::GetFileName($Source)
-    $destLeaf = if ($cfg.guestOS -eq 'windows') { $Dest.Split('\')[-1] } else { $Dest.Split('/')[-1] }
-    if ($destLeaf -eq $srcLeaf) {
-        $dir = $Dest.Substring(0, $Dest.Length - $destLeaf.Length).TrimEnd('\', '/')
-        return $dir
+function Resolve-CopyDest([string]$Source, [string]$Dest, [string]$Sep, [bool]$IsDir) {
+    # The full file name to copy to. VBoxManage 7.2 takes its destination as a file name and refuses
+    # an existing folder, so the wrapper never passes a folder. A folder is: an existing one
+    # ($IsDir), a name that ends with a separator, or a last part without an extension that is not
+    # the name of the source. Everything else is a file name.
+    $leaf = ($Source -split '[\\/]')[-1]
+    $last = ($Dest -split '[\\/]')[-1]
+    if ($IsDir -or $last -eq '' -or ($last -ne $leaf -and -not [IO.Path]::HasExtension($last))) {
+        return $Dest.TrimEnd('\', '/') + $Sep + $leaf
     }
-    if (-not [IO.Path]::HasExtension($destLeaf)) { return $Dest }  # treat as directory
-    throw "VirtualBox copies keep the file name; destination must end with '$srcLeaf' or be a directory (got '$Dest')"
+    return $Dest
+}
+
+function Get-ParentDir([string]$Path, [string]$Sep) {
+    $dir = ($Path -replace '[^\\/]+$', '').TrimEnd('\', '/')
+    if ($dir -eq '' -or $dir -match '^[A-Za-z]:$') { $dir += $Sep }
+    return $dir
+}
+
+function Copy-ToGuest([string]$Source, [string]$GuestFile) {
+    $out = Invoke-VBoxGuest 'copyto' @('--target-directory', $GuestFile, $Source)
+    if ($script:rc -ne 0) { Fail "push $Source -> $GuestFile" $out }
 }
 
 switch ($Command) {
 
     'status' {
         $info = Invoke-VBoxPlain @('showvminfo', $vm, '--machinereadable')
+        # While startvm prepares the VM, showvminfo itself is refused with this text (seen on 7.2.24).
+        if ($script:rc -ne 0 -and ($info -join ' ') -match 'only the process started by LaunchVMProcess') {
+            Write-Host ("VM        : {0}" -f $vm)
+            Write-Host ("Auth ({0}) : UNREACHABLE - the VM is starting" -f $Profile); exit 13
+        }
         if ($script:rc -ne 0) { Fail "showvminfo $vm" $info }
         $state = ($info | Where-Object { $_ -like 'VMState=*' }) -replace '^VMState=', '' -replace '"', ''
         # In quotes: VBoxManage leaves the line out for a VM that is off, and -f fails on an empty list.
@@ -129,18 +171,27 @@ switch ($Command) {
         Write-Host ("VM        : {0}" -f $vm)
         Write-Host ("Power     : {0}" -f $state)
         Write-Host ("Additions : run level {0} (2 = userland ready, 3 = desktop)" -f $ga)
+        # Starting up is not off: 13 tells a polling caller to wait, 10 to start the VM.
+        if ($state -in 'starting', 'restoring') { Write-Host ("Auth ({0}) : UNREACHABLE - the VM is {1}" -f $Profile, $state); exit 13 }
+        # Between the start and "starting", 7.2.24 says "poweroff" for up to 30 s, with a SessionName.
+        $session = "$(($info | Where-Object { $_ -like 'SessionName=*' }) -replace '^SessionName=', '' -replace '"', '')"
+        if ($state -in 'poweroff', 'saved', 'aborted' -and $session) { Write-Host ("Auth ({0}) : UNREACHABLE - the VM is starting, or open in VirtualBox ({1})" -f $Profile, $session); exit 13 }
         if ($state -ne 'running') { exit 10 }
-        $who = if ($cfg.guestOS -eq 'windows') { @('--exe', 'C:\Windows\System32\whoami.exe', '--wait-stdout', '--', 'whoami') } else { @('--exe', '/usr/bin/id', '--wait-stdout', '--', 'id', '-un') }
-        $out = Invoke-VBoxGuest 'run' $who
-        # 13: the Guest Additions are not ready or do not answer. Same texts as in vbox-guest.sh.
-        if ($script:rc -ne 0 -and ($out -join ' ') -match 'execution service is not (ready|available)|Guest Additions are not installed or not ready|did not respond within time') {
+        $who = if ($cfg.guestOS -eq 'windows') { @('--wait-stdout', '--', 'C:\Windows\System32\whoami.exe') } else { @('--wait-stdout', '--', '/usr/bin/id', '-un') }
+        $limit = Get-VabStatusTimeout
+        $out = Invoke-VBoxGuest 'run' $who $limit
+        # 13: the Guest Additions are not ready or do not answer. Same texts as in vbox-guest.sh. The
+        # last two were seen on 7.2.24 while the guest shuts down; -1073741502 is 0xC0000142.
+        if ($script:rc -ne 0 -and ($out -join ' ') -match '^no answer within|execution service is not (ready|available)|Guest Additions are not installed or not ready|did not respond within time|Error starting guest session \(current status is|Waiting for guest process failed: (-1073741502|VERR_DUPLICATE)') {
             Write-Host ("Auth ({0}) : UNREACHABLE - {1}" -f $Profile, (($out -join ' ').Trim())); exit 13
         }
-        if ($script:rc -ne 0) { Write-Host ("Auth ({0}) : FAILED - {1}" -f $Profile, (($out -join ' ').Trim())); exit 11 }
+        # 11 tells the caller not to try again, so only a refused login gives it.
+        if ($script:rc -ne 0 -and ($out -join ' ') -match $loginRefused) { Write-Host ("Auth ({0}) : FAILED - {1}" -f $Profile, (($out -join ' ').Trim())); exit 11 }
+        if ($script:rc -ne 0) { Write-Host ("Auth ({0}) : UNKNOWN - VBoxManage exit {1}: {2}" -f $Profile, $script:rc, (($out -join ' ').Trim())); exit 1 }
         Write-Host ("Auth ({0}) : OK ({1})" -f $Profile, (($out -join ' ').Trim()))
         if ($cfg.guestOS -eq 'windows') {
             # One more guest call, after the login has worked. Whatever it returns, status stays 0.
-            $out = Invoke-VBoxGuest 'run' @('--exe', 'C:\Windows\System32\tasklist.exe', '--wait-stdout', '--', 'tasklist', '/fo', 'csv', '/nh', '/fi', 'IMAGENAME eq explorer.exe')
+            $out = Invoke-VBoxGuest 'run' @('--wait-stdout', '--', 'C:\Windows\System32\tasklist.exe', '/fo', 'csv', '/nh', '/fi', 'IMAGENAME eq explorer.exe') $limit
             if ($script:rc -eq 0) { Write-Host ("Session   : {0}" -f (Get-VabSessionFromTasklist $out)) }
             else { Write-Host ("Session   : unknown (tasklist in the guest failed: {0})" -f (($out -join ' ').Trim())) }
         }
@@ -150,39 +201,60 @@ switch ($Command) {
     'push' {
         if ($Rest.Count -ne 2) { throw 'usage: push <hostPath> <guestPath>' }
         $hostPath = (Resolve-Path -LiteralPath $Rest[0]).Path
-        $dir = Split-Dest $hostPath $Rest[1]
-        New-GuestDir $dir
-        $out = Invoke-VBoxGuest 'copyto' @('--target-directory', $dir, $hostPath)
-        if ($script:rc -ne 0) { Fail "push $hostPath -> $dir" $out }
-        Write-Host "pushed $hostPath -> $dir"
+        $sep = if ($cfg.guestOS -eq 'windows') { '\' } else { '/' }
+        $dest = Resolve-CopyDest $hostPath $Rest[1] $sep $false
+        Assert-VmRunning
+        New-GuestDir (Get-ParentDir $dest $sep)
+        $out = Invoke-VBoxGuest 'copyto' @('--target-directory', $dest, $hostPath)
+        if ($script:rc -ne 0 -and ($out -join ' ') -match 'already exists and is a directory') {
+            $dest = Resolve-CopyDest $hostPath $dest $sep $true   # a folder such as C:\my.dir
+            $out = Invoke-VBoxGuest 'copyto' @('--target-directory', $dest, $hostPath)
+        }
+        if ($script:rc -ne 0) { Fail "push $hostPath -> $dest" $out }
+        Write-Host "pushed $hostPath -> $dest"
         exit 0
     }
 
     'pull' {
         if ($Rest.Count -ne 2) { throw 'usage: pull <guestPath> <hostPath>' }
-        $hostDest = [IO.Path]::GetFullPath($Rest[1])
-        $dir = if ([IO.Path]::GetFileName($hostDest) -eq ($Rest[0].Split('\', '/')[-1])) { Split-Path -Parent $hostDest } else { $hostDest }
+        $hostDest = Resolve-VabHostPath $Rest[1]
+        $dest = Resolve-CopyDest $Rest[0] $hostDest ([string][IO.Path]::DirectorySeparatorChar) (Test-Path -LiteralPath $hostDest -PathType Container)
+        $dir = Split-Path -Parent $dest
         if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
-        $out = Invoke-VBoxGuest 'copyfrom' @('--target-directory', $dir, $Rest[0])
-        if ($script:rc -ne 0) { Fail "pull $($Rest[0]) -> $dir" $out }
-        Write-Host "pulled $($Rest[0]) -> $dir"
+        Assert-VmRunning
+        $out = Invoke-VBoxGuest 'copyfrom' @('--target-directory', $dest, $Rest[0])
+        if ($script:rc -ne 0) { Fail "pull $($Rest[0]) -> $dest" $out }
+        Write-Host "pulled $($Rest[0]) -> $dest"
         exit 0
     }
 
     'run' {
         if ($Rest.Count -ne 1) { throw 'usage: run <guestScriptPath> [-NoWait]' }
         $runArgs = Get-RunArgs $Rest[0]
-        if (-not $NoWait) { $runArgs = @('--wait-stdout', '--wait-stderr') + $runArgs }
-        $out = Invoke-VBoxGuest 'run' $runArgs
+        Assert-VmRunning
+        # Only "start" returns at once; "run" waits for the end of the program even without --wait-*.
+        if ($NoWait) { $out = Invoke-VBoxGuest 'start' $runArgs }
+        else { $out = Invoke-VBoxGuest 'run' (@('--wait-stdout', '--wait-stderr') + $runArgs) }
         if ($out) { $out | ForEach-Object { Write-Host $_ } }
-        exit $script:rc
+        # 1 is VBoxManage's own error: a guest code of 1 arrives as 33.
+        if ($script:rc -eq 1 -and ($out -join ' ') -match $loginRefused) { exit 11 }
+        exit (ConvertFrom-VBoxRunCode $script:rc)
     }
 
     'reboot' {
-        $rebootArgs = if ($cfg.guestOS -eq 'windows') { @('--exe', 'C:\Windows\System32\shutdown.exe', '--', 'shutdown', '/r', '/t', '0') } else { @('--exe', '/bin/sh', '--', 'sh', '-c', 'systemctl reboot || reboot') }
+        Assert-VmRunning
+        # Through the Guest Additions, without a login, and the guest shuts down cleanly. Not every
+        # version has it; then a program in the guest does it, with the rights of the profile.
+        $plain = Invoke-VBoxPlain @('controlvm', $vm, 'reboot')
+        if ($script:rc -eq 0) { Write-Host 'reboot requested. Poll "status": it exits 13 while the guest is down, then 0 again.'; exit 0 }
+        # 5 s: "run" still has to report the exit code of shutdown.exe.
+        $rebootArgs = if ($cfg.guestOS -eq 'windows') { @('--', 'C:\Windows\System32\shutdown.exe', '/r', '/t', '5') } else { @('--', '/bin/sh', '-c', 'systemctl reboot || reboot') }
         $out = Invoke-VBoxGuest 'run' $rebootArgs
-        if ($script:rc -ne 0) { Fail 'reboot' $out }
-        Write-Host 'reboot requested. Poll "status" until Additions run level is back to 2 or 3.'
+        if ($script:rc -ne 0) {
+            if ($script:rc -gt 32) { $script:rc = 1 }   # the code of the guest program means nothing here
+            Fail 'reboot' (@($plain) + $out)
+        }
+        Write-Host 'reboot requested. Poll "status": it exits 13 while the guest is down, then 0 again.'
         exit 0
     }
 
@@ -200,25 +272,19 @@ switch ($Command) {
         $hostLauncher = Join-Path $jobDir ($base + (Get-VabLauncherExtension $cfg))
         $hostLog = Join-Path $jobDir "$base.log"
 
-        New-GuestDir $cfg.guestWorkDir
         Write-VabTextFile $hostLauncher (New-VabLauncherText $cfg $guestScript $guestLog) -Unix:($cfg.guestOS -ne 'windows')
-        # The third file replaces the log of an earlier job with this name. Without it a launcher
-        # that never starts would hand back that old log as this run's result.
-        Write-VabTextFile $hostLog "vm-agent-bridge: job submitted, the launcher has not written this log yet`n"
-        $out = Invoke-VBoxGuest 'copyto' @('--target-directory', $cfg.guestWorkDir, $hostScript, $hostLauncher, $hostLog)
-        if ($script:rc -ne 0) { Fail 'push job files' $out }
+        Assert-VmRunning
+        New-GuestDir $cfg.guestWorkDir
+        Write-VabJobMarker $hostLog
+        Copy-ToGuest $hostScript $guestScript
+        Copy-ToGuest $hostLauncher $guestLauncher
+        Copy-ToGuest $hostLog $guestLog
         $out = Invoke-VBoxGuest 'run' (@('--wait-stdout', '--wait-stderr') + (Get-RunArgs $guestLauncher))
         if ($script:rc -ne 0) { Write-Warning "The launcher call returned $($script:rc): $(($out -join ' ').Trim())" }
         if (Test-Path -LiteralPath $hostLog) { Remove-Item -LiteralPath $hostLog -Force }
-        $out = Invoke-VBoxGuest 'copyfrom' @('--target-directory', $jobDir, $guestLog)
+        $out = Invoke-VBoxGuest 'copyfrom' @('--target-directory', $hostLog, $guestLog)
         if ($script:rc -ne 0) { Fail "pull $guestLog" $out }
-        $log = Get-Content -LiteralPath $hostLog -Raw -Encoding UTF8
-        Write-Host "---- $leaf (guest log: $guestLog, host copy: $hostLog) ----"
-        Write-Host $log.TrimEnd()
-        Write-Host '----'
-        $code = Get-VabExitCodeFromLog $log
-        if ($null -eq $code) { Write-Warning 'No RC= line in log; the launcher did not finish normally.'; exit 1 }
-        exit $code
+        Complete-VabJob $leaf $guestLog $hostLog
     }
 
     'raw' {

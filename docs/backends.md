@@ -7,7 +7,7 @@ shaped the wrapper.
 | Backend | Script | Verified |
 |---|---|---|
 | VMware Workstation / Fusion / Player | `backends/vmware/vmrun-guest.ps1`, `vmrun-guest.sh` | **ps1: yes** (Win11 host, WS 26, Win11 guest); **sh: yes**, Linux host and Linux guest (WS 26.5 on Ubuntu 26.04, Ubuntu 24.04 guest, plain and encrypted image); macOS and Windows guest: no |
-| VirtualBox | `backends/virtualbox/vbox-guest.ps1`, `vbox-guest.sh` | no (sh: fake `VBoxManage` only) |
+| VirtualBox | `backends/virtualbox/vbox-guest.ps1`, `vbox-guest.sh` | **ps1: yes** (Win11 host, VirtualBox 7.2.24, Windows 11 and Ubuntu 26.04 guests, admin and standard accounts); sh: fake `VBoxManage` only |
 | Hyper-V | `backends/hyperv/hyperv-guest.ps1` | **yes** (Win11 Pro host, Win11 26H2 guest, admin and standard guest accounts) |
 | libvirt / QEMU | `backends/libvirt/virsh-guest.sh` | **yes**, Linux guest (Ubuntu 26.04 host with KVM, Ubuntu 24.04 guest); Windows guest: no |
 
@@ -18,8 +18,8 @@ and will probably need small fixes on first contact. Please send them.
 
 - **Host:** the `.sh` wrappers start with `#!/usr/bin/env bash`, so it does not matter whether
   you call them from bash, zsh or fish. They avoid bash 4 features (`mapfile`, associative
-  arrays), because macOS ships bash 3.2. The shell tests pass under bash 3.2.57 on Linux (with
-  the fake tools); no run on macOS has been made.
+  arrays), because macOS ships bash 3.2. The shell tests pass on macOS in CI (with
+  the fake tools); no real VM has been driven from macOS.
 - **Linux guest:** the launcher runs a `job` script with the interpreter named on its first
   line and falls back to `/bin/sh` when there is none. The interpreter is called explicitly, so
   the script needs no execute bit and a `noexec` work folder does not matter. Earlier versions
@@ -31,8 +31,8 @@ and will probably need small fixes on first contact. Please send them.
 Everything the scripts print is English. The PowerShell scripts also switch the messages of
 PowerShell and .NET to English for their own run, so a Windows set to another language gives the
 same text. Two things stay as they are: what a guest program or `vmrun`/`VBoxManage` prints, and the
-error for a parameter without its value (`-Profile` at the end of the line), because Windows reports
-that before the script starts.
+error for a parameter without its value (`-Profile` at the end of the line) or, in a setup script, for
+a parameter that does not exist, because Windows reports those before the script starts.
 
 ## VMware (`vmrun`)
 
@@ -89,21 +89,48 @@ that before the script starts.
   password through a pipe. The manual names it only for `unattended`. It is in the source of 7.1,
   and a real VBoxManage 7.0.16 was seen reading the password from stdin for `run`, `mkdir`,
   `copyto`, `copyfrom` and `stat` (no VM was running). Nothing on the command line.
-- **Refused login:** in `vbox-guest.sh`, `job` and `push` stop with `11` after the first refused
-  login, so a wrong password costs one attempt per call and not several. This rests on the text
-  of VBoxManage's error message and was only tried with a fake `VBoxManage`. `vmrun-guest.sh job`
-  does the same.
+- **Refused login:** `status`, `push`, `pull`, `run` and `job` give `11` after one refused login, so a
+  wrong password costs one attempt per call and not several. This rests on VBoxManage's text
+  ("The specified user was not able to logon on guest", seen on 7.2.24 for a wrong or empty
+  password and for an unknown user). `status` gives `1` for an error it does not know, not `11`.
+  The VMware wrappers use the same rule for `status`, `push`, `pull`, `run` and `job`; there a wrong
+  or missing image password also gives `11`.
+- **Administrator accounts get no elevation.** With UAC on, a program started for a member of
+  `Administrators` runs with the filtered token (medium integrity): `net session` and
+  `New-LocalUser` were refused. A `-Profile admin` job that needs elevation fails for that reason,
+  not because of the credential. Hyper-V (PowerShell Direct) does not have this limit.
 - **Quirks:**
   - `status` tells `13` from `11` by VirtualBox's English messages. VirtualBox 7.x translates them
     into Russian and Turkish only (7.1 source), and it takes the language from its own setting or
     from the already running VBoxSVC, so `LC_ALL=C` on the wrapper would not be enough. With
-    those two languages an unreachable guest shows as `11`.
-  - `copyto`/`copyfrom` keep the source file name and take `--target-directory`. `push`/`pull`
-    therefore require the destination to end with the same file name or to be a directory.
-  - `run` needs `--exe <absolute path>` plus the argv after `--` (argv[0] repeated by convention).
-  - `--wait-stdout --wait-stderr` streams output; without them `run` returns immediately.
-  - Reboot is done inside the guest (`shutdown /r /t 0` or `systemctl reboot`); on Linux that
-    needs a privileged profile.
+    those two languages an unreachable guest or a refused login shows as `1`.
+  - `reboot` uses `VBoxManage controlvm <vm> reboot`: no guest login, and a clean shutdown (seen in
+    the Windows 11 event log and the journal of an Ubuntu 26.04 guest, 7.2.24). If VBoxManage refuses it, the wrapper starts
+    `shutdown.exe` or `systemctl reboot` in the guest instead; on Linux that needs an account that
+    may restart the system.
+  - After `reboot`, `status` gives `13` until the guest is back (53 s on the tested Windows 11 guest,
+    29 s on Ubuntu). It can still give `0` right after the call: wait for the `13` first, or wait
+    about 15 s before polling.
+  - While the VM is starting or its saved state is being restored, `status` gives `13`, not `10`.
+    Early in a start 7.2.24 still says `VMState="poweroff"`, for up to 30 s, but with a
+    `SessionName`; that gives `13` too. An open settings window of a VM that is off may look the
+    same (not tested). The other verbs give `10` until the VM runs.
+  - `copyto`/`copyfrom` of 7.2.24 take `--target-directory` as the name of the new file and refuse
+    an existing folder. The wrappers therefore always pass a full file name. In `push` and `pull` a
+    destination is a folder when it exists as one, ends with a separator, or has a last part
+    without an extension that is not the name of the source; otherwise it is the new file name.
+    (VMware and libvirt: `push` takes the destination as the file name unless it ends with a
+    separator; `pull` also accepts an existing folder on the host.)
+  - Give the absolute path as the first word after `--` and leave `--exe` out. With `--exe`, 7.2.24
+    hands every word after `--` to the program as an argument, so a repeated program name arrives
+    as an extra one (`whoami whoami` fails).
+  - `--wait-stdout --wait-stderr` streams output. `guestcontrol run` always waits for the program;
+    only `start` returns at once, so `run --no-wait` uses that.
+  - `powershell.exe -File vbox-guest.ps1 raw run ... -- prog` stops with "parameter name '' is
+    ambiguous": PowerShell takes the `--` for itself. Leave it out, or call the script from a
+    PowerShell session.
+  - `guestcontrol run` returns the guest's exit code plus 32, and 126 for every code above 93. The
+    wrappers subtract the 32. `job` reads the code from the log and has no such limit.
 
 ## Hyper-V (PowerShell Direct)
 
@@ -128,6 +155,14 @@ that before the script starts.
     `OkApplicationsHealthy`. Seen live: 13 s after `reboot`, `status` still reported `Auth OK`
     because the guest had not gone down yet. Wait until the `Uptime` line of `status` has
     dropped and `Auth` is OK.
+  - Every verb gives `11` for a refused login and `13` when the guest goes away during the call.
+    PowerShell Direct reports a correct password as invalid while the guest shuts down, so after a
+    refusal the wrapper watches the VM for 10 s, without a second login, before it says `11`.
+  - `push` and `pull` create missing folders and accept a folder as the destination. PowerShell
+    cannot pull a file with `[` or `]` in its name; the wrapper copies it to a plain name in the
+    guest's temp folder first.
+  - `raw` exits with the exit code of the last program it ran, or `1` when a PowerShell command
+    reported an error. Text that a program writes to stderr does not count as a failure.
   - `raw` takes PowerShell text. A trailing option such as `-ErrorAction SilentlyContinue` is
     bound by the wrapper itself (it is a common parameter of the wrapper script) and never
     reaches the guest. Pass the whole command as one quoted string:
@@ -199,7 +234,7 @@ Five rules for a wrapper, all learned from bugs:
   Inside `if`, `||`, `&&` or `$( )` bash switches `set -e` off, and a failed read of the secret
   once went on to a login attempt with an empty password. The login function must refuse to call
   the hypervisor when nothing is loaded (`vab_require_auth`).
-- In `job`, replace the guest log before the launcher runs (`vab_job_marker`), stop if that
+- In `job`, replace the guest log before the launcher runs (`vab_job_marker`, `Write-VabJobMarker`), stop if that
   fails, and keep the launcher's exit code (`vab_job_result`). Otherwise a launcher that never
   starts hands back the log of an earlier job with the same name.
 - Do not write the password to a file, not even briefly. An `EXIT` trap does not always delete

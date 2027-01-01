@@ -272,8 +272,16 @@ reboots leaves the VM booting without a logon, with nothing to show why. Use
 - `-Action Status` and `examples/check-interactive-session.ps1` both print the current value
   and whether a test is pending.
 
-Not verified on a guest yet: the logic was tested against a scratch registry key on a host
-(`tests/Test-AutologonToggleExample.ps1`); the scheduled-task part and a real boot were not.
+`-Action Disable` needs an elevated process. On VirtualBox `job -Profile admin` gives none (see
+[backends.md](backends.md)), so it stops with exit code 4 and changes nothing there. `job` passes no
+arguments: push the script first and use a small calling script as the job.
+
+Verified on a disposable Windows 11 26H2 guest (VirtualBox 7.2.24), with `Disable` started from an
+elevated process in the guest and a delay of 1 minute: the next boot had no desktop session
+(`status` printed `Session : none`, while `status` and `job` still logged in), the task set the
+value back about 2 minutes after the reboot request and removed itself, and the boot after that
+logged on again. Without elevation `Disable` changed nothing (exit 4), and `Status` cannot see the
+task (`restore_task=unknown`). `Restore` was only tested against a scratch registry key.
 
 Limits of automatic logon:
 
@@ -347,3 +355,27 @@ same Ubuntu VM uses Hyper-V's Enlightened VMCS and booted a like guest in 16 s.
 Do not rely on this arrangement: it is slow, unsupported, and the reset takes the whole Linux VM
 with it, including unsaved work. On a Linux VM under Hyper-V use KVM (`virsh-guest.sh`); for
 VMware use a Linux host on bare metal.
+
+## 10. VirtualBox on a Windows host with Hyper-V on: slow, or the VM does not start
+
+Seen with VirtualBox 7.2.24 on a Windows 11 host with Hyper-V on and an i7-13700HX (fast and
+efficiency cores), Balanced power plan.
+
+**Very slow guest.** With Hyper-V on, VirtualBox cannot use VT-x itself and runs on the Windows
+Hypervisor Platform (`VBox.log`: "VT-x is not available"). A VM started with `--type headless`
+ran almost only on the efficiency cores, at about half clock, while the fast cores were idle; a
+Windows installation barely moved. After `controlvm <vm> savestate` and
+`startvm <vm> --type gui` the same VM ran on the fast cores and the installation went on at a
+normal pace. The move between the cores was measured; how much of the gain comes from it was
+not. Setting `--vm-process-priority high` made no visible difference. So if a headless guest is
+very slow on such a host, start it with a window. While VirtualBox saves the state, `status`
+gives `10`.
+
+**More than one virtual CPU.** On the same host the UEFI firmware of a Windows 11 guest hung for
+minutes while waking the second CPU (4 CPUs: 2 minutes; 2 CPUs: not through after 3.5 minutes),
+and the installer hung with 4 CPUs, apparently at its restart. With 1 CPU the firmware was
+through in about a second. If a guest hangs before Windows loads, try 1 CPU.
+
+**"Not signed with the build certificate" when a VM starts.** Drivers of an older VirtualBox
+(7.0.20 here) were still loaded after the upgrade. The installer replaces them at the next
+restart of the host; restart the host before the first VM is started.
