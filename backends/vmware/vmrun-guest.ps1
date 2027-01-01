@@ -156,8 +156,9 @@ function Ensure-GuestWorkDir {
 function Get-GuestInterpreterArgs([string]$GuestScript) {
     if ($cfg.guestOS -eq 'windows') {
         if ($GuestScript -match '\s') { throw "Guest script path must not contain spaces ('$GuestScript'); vmrun mangles quoted arguments." }
-        # cmd.exe does not run a .ps1: it asks Windows to open it.
-        if ($GuestScript -match '\.ps1$') { return @('C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe', "-NoProfile -ExecutionPolicy Bypass -File $GuestScript") }
+        # cmd.exe does not run a .ps1: it asks Windows to open it. Through cmd.exe and not directly:
+        # vmrun puts quotes around each argument, and powershell.exe then takes them for one word.
+        if ($GuestScript -match '\.ps1$') { $GuestScript = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File $GuestScript" }
         return @('C:\Windows\System32\cmd.exe', "/c $GuestScript")
     }
     return @('/bin/sh', $GuestScript)

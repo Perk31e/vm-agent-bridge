@@ -118,7 +118,7 @@ try {
     Invoke-Case 'vmrun status: 11 for a refused login' 11 1 $w @('status') @{ FAKE_TOOLS = 'installed'; FAKE_ERR = 'Error: Invalid user name or password for the guest OS'; FAKE_RC = '255' }
     Invoke-Case 'vmrun status: 13 without a login when the Tools state is unknown' 13 0 $w @('status') @{ FAKE_TOOLS = 'unknown' }
     Invoke-Case 'vmrun run: a .ps1' 0 1 $w @('run', 'C:\w\a.ps1') @{ FAKE_STATE = 'running' }
-    Test-Logged 'vmrun run: a .ps1 goes to powershell.exe' 'powershell\.exe "?-NoProfile -ExecutionPolicy Bypass -File C:\\w\\a\.ps1'
+    Test-Logged 'vmrun run: a .ps1 goes to powershell.exe' 'cmd\.exe "?/c powershell\.exe -NoProfile -ExecutionPolicy Bypass -File C:\\w\\a\.ps1'
     Invoke-Case 'vmrun run: a .cmd' 0 1 $w @('run', 'C:\w\a.cmd') @{ FAKE_STATE = 'running' }
     Test-Logged 'vmrun run: a .cmd goes to cmd.exe' 'cmd\.exe "?/c C:\\w\\a\.cmd'
     Invoke-Case "vmrun job: the script's code" 9 -1 $w @('job', $job)
