@@ -230,19 +230,39 @@ for the worker once, start it with `job` (`Start-ScheduledTask`), and read its l
 
 What this does not show:
 
-- The first guest was only half tested. On a boot without logon the direct `wsl` calls from
-  `job` failed again with `Wsl/E_ACCESSDENIED`, but registering the S4U task was refused there
-  (`Register-ScheduledTask`, `0x80070005`), so whether S4U works on that guest is unknown.
-  Registering such a task can need administrative rights; set it up beforehand.
-- The two guests fail differently from `job` (`WSL_E_DISTRO_NOT_FOUND` versus
-  `E_ACCESSDENIED`). The reason was not found.
+- The first guest was only half tested: registering the S4U task was refused there
+  (`Register-ScheduledTask`, `0x80070005`). That VM no longer has the account, so it cannot be
+  repeated. The third test below explains the refusal and both errors, but on another VM.
 - S4U tokens carry no network credentials, and these were short runs, not a campaign.
+
+Third test, 2027-01-01, a disposable Hyper-V guest (Windows 11 26H2, WSL 3.0.5.0, a WSL 1
+distribution), nobody logged on in any run:
+
+- **Registering an S4U task needs an elevated process.** An elevated administrator could register
+  one for the own account. An administrator with a filtered token and a standard user were refused
+  with `Access is denied.`, `0x80070005`; `Interactive` tasks were accepted from the same accounts.
+  For a standard account it worked only when an elevated administrator registered the task and
+  passed the password of that account, and it started only after the account had the right "Log on
+  as a batch job". Do not do that through the bridge: it puts a password into a script.
+- `-RunLevel Limited` did not lower the rights: the S4U task of an administrator ran elevated.
+- `wsl -l -v` and `uname -a` in the distribution ended with 0 through the S4U task, and on Hyper-V
+  also directly from `job`.
+- **Both errors come from a profile that is not loaded.** The distributions are registered under
+  `HKCU\Software\Microsoft\Windows\CurrentVersion\Lxss`. A process started without loading the
+  registry hive of the account gave `E_ACCESSDENIED` without elevation and
+  `WSL_E_DISTRO_NOT_FOUND` with it. With the hive loaded, the same call ended with 0 (tried with
+  the standard account). Task Scheduler loads the hive for an S4U task.
+
+So the first guest fits a `job` that was not elevated and had no profile loaded. That is a
+conclusion, not something seen there. Not tested: whether `job` on VMware and VirtualBox really
+leaves the hive unloaded, WSL 2 distributions, and long runs.
 
 `status` prints a `Session` line for a Windows guest (VMware, VirtualBox, Hyper-V):
 `explorer.exe runs as <user>` or `in session <name>`, `none`, or `unknown`. It is judged by
-`explorer.exe` alone, it is information only (the exit code stays 0), and it has been seen on a
-live guest only on Hyper-V so far. For the logon sessions, the automatic-logon value and a WSL probe,
-run `examples/check-interactive-session.ps1` through `job` before such a workload. If no
+`explorer.exe` alone, and it is information only (the exit code stays 0). It has been seen on
+live VirtualBox, Hyper-V and VMware guests (on VMware only `none`, with nobody logged on).
+For the logon sessions, the automatic-logon value and a WSL probe, run
+`examples/check-interactive-session.ps1` through `job` before such a workload. If no
 interactive session exists, stop and report it; do not try to log on through the wrapper or
 repeatedly reboot. A user can configure Autologon inside a disposable guest if reboots
 should recover the session automatically. The agent only checks and reports the result.

@@ -126,9 +126,10 @@ under the guest work folder**. Then `pull` the extra files if any.
 - A direct `wsl` call from a `job` script can fail although the user and the
   credential are right (seen: `WSL_E_DISTRO_NOT_FOUND`, `E_ACCESSDENIED`). On one VM
   an S4U scheduled task started from `job` ran WSL and the workload with nobody
-  logged on; on another, registering the task was refused (`0x80070005`). Try it
-  once, remove a test task afterwards, and report a failure instead of working
-  around it. S4U has no network credentials, and the session check above does not
+  logged on; on another, registering the task was refused (`0x80070005`). Registering
+  needs an elevated process: an administrator profile, and on VirtualBox `job` is never
+  elevated. Try it once, remove a test task afterwards, and report a failure instead of
+  working around it. S4U has no network credentials, and the session check above does not
   predict whether this route works.
 - Autologon is the user's decision: the user sets it up inside the guest and types
   the password there. Never ask for, set, read or export the password or its LSA
