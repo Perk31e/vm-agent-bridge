@@ -151,7 +151,7 @@ VM이 꺼져 있으면 `push`, `pull`, `run`, `reboot`, `job`도 `10`을 반환�
 - 에이전트는 래퍼를 통해 게스트를 완전히 제어합니다. 게스트 계정 권한을 그에 맞게 설계하세요
   (일상 작업은 비관리자 프로필, 관리자 프로필은 필요할 때만).
 - 끝까지 실제로 실행해 본 것은 Windows 호스트의 VMware, Hyper-V, VirtualBox 래퍼와 Linux 호스트의
-  `vmrun-guest.sh`, libvirt 래퍼입니다. `vbox-guest.sh`는 실제 Ubuntu 게스트로
+  `vmrun-guest.sh`, libvirt 래퍼입니다. `vbox-guest.sh`는 실제 Ubuntu와 Windows 11 게스트로
   실행했지만, 호스트가 Linux나 macOS가 아니라 Windows의 Git Bash였습니다. macOS에서 실제 VM을
   다뤄 본 적은 없습니다. 검증하셨다면 이슈나 PR을 열어 주세요.
 - 코드를 바꿀 때마다 GitHub의 Windows(PowerShell 5.1과 7), Linux, macOS 컴퓨터에서 자동 시험이 돌아갑니다.
@@ -164,12 +164,12 @@ VM이 꺼져 있으면 `push`, `pull`, `run`, `reboot`, `job`도 `10`을 반환�
 
 ### 남은 것
 
-- [ ] **`vmrun-guest.sh`에서 아직 확인하지 못한 것.** Windows 게스트. 암호화 게스트의 재시작: 호스트
+- [ ] **`vmrun-guest.sh`에서 아직 확인하지 못한 것.** 암호화 게스트의 재시작: 호스트
       자체가 VM인 Linux에서 해 봤지만, 게스트가 요청을 받고도 24분 안에 재시작하지 않았습니다. 실제
       Linux 컴퓨터가 필요합니다. macOS의 VMware Fusion: Mac이 없어 확인하지 못하니
       [테스트 결과](https://github.com/Perk31e/vm-agent-bridge/issues/new?template=2-test-report.yml)를
       알려 주시면 도움이 됩니다. (그사이 확인한 것: 틀린 비밀번호는 `11`이고, 호출마다 한 번만
-      시도합니다.)
+      시도합니다. Windows 11 게스트는 Windows 호스트의 Git Bash에서 모든 명령을 확인했습니다.)
 
 <details>
 <summary><b>해결한 것 (8)</b></summary>
@@ -182,7 +182,7 @@ VM이 꺼져 있으면 `push`, `pull`, `run`, `reboot`, `job`도 `10`을 반환�
       `0x80070005`로 거부됩니다. `E_ACCESSDENIED`와 `WSL_E_DISTRO_NOT_FOUND`는 둘 다 계정의 프로필이
       로드되지 않았을 때 나옵니다. 첫 번째 게스트에서 다시 해 볼 수는 없었습니다.
 - [x] **`status`의 `Session` 줄을 실제 게스트에서 확인.** VirtualBox(세션 이름, 로그온 없이 부팅하면
-      `none`), Hyper-V(소유자, `none`), VMware(`none`, 로그온한 상태는 아직)에서 확인했습니다.
+      `none`), Hyper-V(소유자, `none`), VMware(소유자, `none`)에서 확인했습니다.
       `virsh-guest.sh`에는 이 줄이 없습니다. 더 자세한
       내용은 여전히 `examples/check-interactive-session.ps1`로 확인합니다.
 - [x] **실제 VirtualBox와 Hyper-V 게스트에서 종료 코드 13 확인.** 둘 다 확인했습니다. VirtualBox는 VM이
@@ -202,7 +202,8 @@ VM이 꺼져 있으면 `push`, `pull`, `run`, `reboot`, `job`도 `10`을 반환�
 - [x] **실제 VM에서 `vbox-guest.sh` 확인.** Ubuntu 20.04 게스트(VirtualBox 7.2.24)로 확인했습니다. 모든
       명령, 공백과 한글이 든 파일 이름, 틀린 비밀번호, 동시 호출 6개, 재시작입니다. 호스트는 Linux나
       macOS가 아니라 Windows의 Git Bash였고, 경로와 `secret-tool`을 대신하는 보조 스크립트를 썼습니다. Windows
-      게스트에서는 11이나 13으로 끝나는 호출만 확인했습니다.
+      11 게스트로도 같은 것을 확인했습니다. 다만 재시작할 때 Windows가 종료 마지막 단계에서 멈춰 VM을
+      리셋해야 했고, 원인은 모릅니다.
 
 해결한 것 중 앞의 세 항목의 배경: `docs/known-issues.md` 8번.
 

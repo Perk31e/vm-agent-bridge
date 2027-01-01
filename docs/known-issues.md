@@ -106,6 +106,10 @@ The two probe failures are kept apart: if `checkToolsState` itself fails (`Canno
 Other verbs (`job`, `push`, `pull`, `run`, `reboot`) are still unbounded: `reboot`
 (`vmrun reset soft`) in particular does not return until the guest agent is back, so it
 can block for minutes if the next boot fails. Run it in the background and poll `status`.
+With the Tools service stopped in a running Windows 11 guest (Workstation 26.5), `push`, `run` and
+`job` of `vmrun-guest.sh` did not return either, and `checkToolsState` still said `running`. A process list
+probe in front of each call would notice it, but that probe has also failed while `job` worked (5a), so
+the wrappers do not do it.
 
 ### 5a. Live observations (VMware Workstation 17.6.2, Windows 11 guest, 2026-12-02)
 

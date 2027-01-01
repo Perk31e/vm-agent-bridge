@@ -5,7 +5,8 @@
 #   reboot | job <hostScript> [--profile p] | raw <vmrunCommand> [args...]
 # Status: checked against a fake vmrun (tests/test-vmrun-stub.sh) and on a live Linux guest from a
 # Linux host (Workstation 26.5, Ubuntu 24.04 guest): status, push, pull, run, job, reboot, raw.
-# Not yet: macOS with Fusion, and a Windows guest. "run" exits with the guest program's own exit
+# The same on a live Windows 11 guest, from Git Bash on a Windows host with a stand-in for
+# secret-tool. Not yet: macOS with Fusion. "run" exits with the guest program's own exit
 # code (vmrun on Linux passes it through).
 # Exit codes of "status": 0 ok, 10 VM not running, 11 login failed, 13 VMware Tools not running
 # or not answering. push, pull, run and job also stop with 10 when the VM is not running, with 11
