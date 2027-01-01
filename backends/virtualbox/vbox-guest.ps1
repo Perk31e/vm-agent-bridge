@@ -173,6 +173,9 @@ switch ($Command) {
         Write-Host ("Additions : run level {0} (2 = userland ready, 3 = desktop)" -f $ga)
         # Starting up is not off: 13 tells a polling caller to wait, 10 to start the VM.
         if ($state -in 'starting', 'restoring') { Write-Host ("Auth ({0}) : UNREACHABLE - the VM is {1}" -f $Profile, $state); exit 13 }
+        # Between the start and "starting", 7.2.24 says "poweroff" for up to 30 s, with a SessionName.
+        $session = "$(($info | Where-Object { $_ -like 'SessionName=*' }) -replace '^SessionName=', '' -replace '"', '')"
+        if ($state -in 'poweroff', 'saved', 'aborted' -and $session) { Write-Host ("Auth ({0}) : UNREACHABLE - the VM is starting, or open in VirtualBox ({1})" -f $Profile, $session); exit 13 }
         if ($state -ne 'running') { exit 10 }
         $who = if ($cfg.guestOS -eq 'windows') { @('--wait-stdout', '--', 'C:\Windows\System32\whoami.exe') } else { @('--wait-stdout', '--', '/usr/bin/id', '-un') }
         $limit = Get-VabStatusTimeout

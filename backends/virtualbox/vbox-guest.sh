@@ -118,6 +118,9 @@ case "$cmd" in
     echo "VM        : $VAB_VM"; echo "Power     : $state"; echo "Additions : run level $ga"
     # Starting up is not off: 13 tells a polling caller to wait, 10 to start the VM.
     case "$state" in starting|restoring) echo "Auth ($profile) : UNREACHABLE - the VM is $state"; exit 13 ;; esac
+    # Between the start and "starting", 7.2.24 says "poweroff" for up to 30 s, with a SessionName.
+    session="$(echo "$info" | sed -n 's/^SessionName="\(.*\)"$/\1/p')"
+    case "$state:$session" in *:) ;; poweroff:*|saved:*|aborted:*) echo "Auth ($profile) : UNREACHABLE - the VM is starting, or open in VirtualBox ($session)"; exit 13 ;; esac
     [ "$state" = "running" ] || exit 10
     # Before the first login. A secret that cannot be read ends the script here with 1; it is
     # not reported as a failed login (11).

@@ -106,6 +106,9 @@ a parameter that does not exist, because Windows reports those before the script
   - After `reboot`, `status` still gives `0` for some seconds, then `13`, then `0` again (67 s in all
     on the tested Windows 11 guest). Wait for the `13` first, or wait about 15 s before polling.
   - While the VM is starting or its saved state is being restored, `status` gives `13`, not `10`.
+    Early in a start 7.2.24 still says `VMState="poweroff"`, for up to 30 s, but with a
+    `SessionName`; that gives `13` too. An open settings window of a VM that is off may look the
+    same (not tested). The other verbs give `10` until the VM runs.
   - `copyto`/`copyfrom` of 7.2.24 take `--target-directory` as the name of the new file and refuse
     an existing folder. The wrappers therefore always pass a full file name. In `push` and `pull` a
     destination is a folder when it exists as one, ends with a separator, or has a last part
