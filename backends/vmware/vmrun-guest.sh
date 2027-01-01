@@ -7,9 +7,9 @@
 # fake vmrun (tests/test-vmrun-stub.sh), not yet on a live guest from a Unix host.
 # Exit codes of "status": 0 ok, 10 VM not running, 11 login failed, 13 VMware Tools not running
 # or not answering. push, pull, run and job also stop with 10 when the VM is not running.
-# Not supported here: encrypted VM images. This script never passes -vp and ignores vmEncryption in
-# config.json, so vmrun stops with "A password is required for this operation". Only
-# vmrun-guest.ps1 on a Windows host handles them.
+# Encrypted VM images: when config.json has "vmEncryption" (written by
+# setup/unix/new-vm-encryption-credential.sh), every vmrun call gets -vp <image password>, as in
+# vmrun-guest.ps1. Tried only against the fake vmrun as well.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../../lib/common.sh
@@ -28,6 +28,8 @@ done
 
 vab_load_config
 [ "$VAB_BACKEND" = "vmware" ] || echo "warning: config backend is '$VAB_BACKEND', using vmware wrapper" >&2
+# Before the first vmrun call. A stored image password that cannot be read ends the script with 1.
+vab_load_vm_encryption
 
 if [ -n "${VMRUN:-}" ]; then vmrun="$VMRUN"
 elif command -v vmrun >/dev/null 2>&1; then vmrun="$(command -v vmrun)"
@@ -38,11 +40,13 @@ host_type="ws"; [ "$(uname -s)" = "Darwin" ] && host_type="fusion"
 # "status" puts a time limit in front of its probes when the host has one (coreutils timeout;
 # macOS ships none, "brew install coreutils" gives gtimeout). Empty for the other verbs.
 bound=()
-vmrun_plain() { ${bound[@]+"${bound[@]}"} "$vmrun" -T "$host_type" "$@"; }
+# -vp unlocks an encrypted image; empty array for an ordinary VM. It comes before -gu/-gp.
+vp=(); [ -z "$VAB_VM_PW" ] || vp=(-vp "$VAB_VM_PW")
+vmrun_plain() { ${bound[@]+"${bound[@]}"} "$vmrun" -T "$host_type" ${vp[@]+"${vp[@]}"} "$@"; }
 # Needs vab_load_auth first. Without a loaded password it does not call vmrun at all.
 vmrun_auth() {
   vab_require_auth || return 1
-  ${bound[@]+"${bound[@]}"} "$vmrun" -T "$host_type" -gu "$VAB_AUTH_USER" -gp "$VAB_AUTH_PW" "$@"
+  ${bound[@]+"${bound[@]}"} "$vmrun" -T "$host_type" ${vp[@]+"${vp[@]}"} -gu "$VAB_AUTH_USER" -gp "$VAB_AUTH_PW" "$@"
 }
 # The list is captured first: "vmrun list | grep -q" can end vmrun with SIGPIPE, and with
 # pipefail a running VM would then be reported as not running.

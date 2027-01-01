@@ -39,9 +39,11 @@ and will probably need small fixes on first contact. Please send them.
   the setup prompt never reveals either one to the agent. Like `-gp`, `-vp` is visible to a
   local administrator in the host process list during that call. Without this optional config,
   the original unencrypted-VM behavior is unchanged.
-  This is implemented in `vmrun-guest.ps1` only. `vmrun-guest.sh` never passes `-vp`, and there
-  is no setup script for the image password on macOS or Linux, so an encrypted image cannot be
-  used from a Unix host yet.
+  On macOS or Linux the script is `setup/unix/new-vm-encryption-credential.sh`. It checks the
+  password with `vmrun listSnapshots` before it stores anything, keeps it in the Keychain
+  (service `vm-agent-bridge-vm-encryption`) or the Secret Service (attribute `vm-encryption`),
+  and `vmrun-guest.sh` then passes `-vp` in the same way. Like the rest of `vmrun-guest.sh`,
+  this was tried only against a fake `vmrun`, not on a real encrypted image.
 - **Quirks that matter:**
   - `runProgramInGuest` mangles program arguments: inline commands grow stray empty arguments
     and lose quotes. This is why `job` exists. The wrapper passes exactly one argument string
