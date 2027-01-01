@@ -21,6 +21,10 @@ vm-agent-bridge is a small, boring pattern that fixes that:
    patterns that actually work (spoiler: hypervisor CLIs mangle inline
    arguments, so you copy a script in and run *that*).
 
+![You type the guest password once into the setup script. The OS credential store keeps it. The AI agent calls the wrapper, and only the wrapper reads the password.](docs/images/how-it-works.svg)
+
+*The agent sends commands and gets output and an exit code back. libvirt is simpler still: it needs no guest password.*
+
 It came out of a real debugging session: an agent could not get a Windows
 kernel debugger (KDNET) to connect to a VMware guest, and fixing it needed
 dozens of commands *inside* the guest. See
@@ -28,6 +32,25 @@ dozens of commands *inside* the guest. See
 
 > Scope: your own lab/test VMs on your own machine. This is not a remote
 > management product and it does not try to be one.
+
+## What it looks like
+
+Real captures: VirtualBox 7.2 on a Windows host, with a disposable Windows 11 guest. These are the
+commands an agent runs. The password was stored beforehand and appears nowhere.
+
+**Is the VM ready, and does the login work?**
+
+![status prints the VM name, power state, Guest Additions level, login result and desktop session, and ends with exit code 0](docs/images/status.png)
+
+**Run a script in the guest and read its output.** Left: the host. Right: the same log inside the
+guest, opened in Notepad.
+
+![Left, job runs collect-nic-info.ps1 and prints the network adapters of the guest. Right, the log file on the desktop of the guest](docs/images/job-host-and-guest.png)
+
+**Copy a file in, run a check, copy a file out.** The script found too little free space and ended
+with 7, and the wrapper passes that exit code on.
+
+![push copies notes.txt into the guest, job runs check-free-space.ps1 and returns exit code 7, pull copies the file back](docs/images/push-job-pull.png)
 
 ## Supported backends
 
