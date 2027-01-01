@@ -30,6 +30,8 @@ while :; do case "${1:-}" in --username) shift 2;; --passwordfile) if [ "$2" = s
 if [ "$pw" = UNSET ]; then p=none; elif [ -z "$pw" ]; then p=EMPTY; else p=set; fi
 echo "$sub pw=$p from=${pwf:-none} args=$*" >> "$STUB_LOG"
 [ -z "${STUB_ERR:-}" ] || { echo "VBoxManage: error: $STUB_ERR" >&2; exit 1; }
+[ "$sub" != closesession ] || exit 0
+echo "$$" > "$STUB_LOG.pid"
 [ "${STUB_MODE:-}" = hang ] && exec sleep 5
 [ "${STUB_MODE:-}" = stubborn ] && { trap '' TERM; exec sleep 8; }
 [ "$pw" = dummy ] || { echo 'VBoxManage: error: The specified user was not able to logon on guest' >&2; exit 1; }
@@ -125,6 +127,15 @@ VM_AGENT_BRIDGE_STATUS_TIMEOUT=1 STUB_MODE=hang call "$w" status
 check "status: 13 when the guest does not answer within the limit" '[ $rc = 13 ] && grep -q UNREACHABLE <<<"$out"'
 s=$SECONDS; VM_AGENT_BRIDGE_STATUS_TIMEOUT=1 STUB_MODE=stubborn call "$w" status
 check "status: 13 when the probe also ignores SIGTERM" '[ $rc = 13 ] && [ $((SECONDS-s)) -lt 6 ]'
+check "status: the session of the ended VBoxManage is closed, by its process id and without a login" \
+  'grep -qxF "closesession pw=none from=none args=--session-name [$(cat "$STUB_LOG.pid")] VBoxManage*" "$STUB_LOG"'
+call "$w" status; check "status: no session is closed after a normal answer" '[ $rc = 0 ] && ! grep -q closesession "$STUB_LOG"'
+e='Maximum number of concurrent guest sessions (32) reached'
+printf 'exit 0\n' > "$T/m.sh"
+for v in status "push $T/m.sh $T/m2.sh" "run $T/m.sh"; do
+  # shellcheck disable=SC2086
+  STUB_ERR="$e" call "$w" $v; check "${v%% *}: 1 and a hint when all guest sessions are in use" '[ $rc = 1 ] && grep -q "closesession --all" <<<"$out"'
+done
 for l in abc 0 -5 1.5; do
   VM_AGENT_BRIDGE_STATUS_TIMEOUT="$l" call "$w" status
   check "status: a limit of \"$l\" is replaced by 45" '[ $rc = 0 ] && grep -q "using 45" <<<"$out"'

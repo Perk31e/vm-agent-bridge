@@ -42,7 +42,24 @@ bound=()
 vbox_guest() {  # vbox_guest <sub> [args...]
   local sub="$1"; shift
   vab_require_auth || return 1
-  ${bound[@]+"${bound[@]}"} "$vbox" guestcontrol "$VAB_VM" "$sub" --username "$VAB_AUTH_USER" --passwordfile stdin "$@" < <(printf '%s' "$VAB_AUTH_PW")
+  if [ ${#bound[@]} = 0 ]; then
+    "$vbox" guestcontrol "$VAB_VM" "$sub" --username "$VAB_AUTH_USER" --passwordfile stdin "$@" < <(printf '%s' "$VAB_AUTH_PW")
+    return
+  fi
+  # An ended VBoxManage can leave its guest session open, and a VM takes only 32 of them: after some
+  # status calls during a slow start every guest call failed (seen on 7.2.24). Each session name
+  # starts with the process id, which "sh" writes down before it becomes VBoxManage. Closing needs no
+  # login; whatever it returns does not matter.
+  local rc=0 pidfile pid
+  pidfile="$(mktemp)"
+  # shellcheck disable=SC2016
+  "${bound[@]}" sh -c 'echo $$ > "$0"; exec "$@"' "$pidfile" \
+    "$vbox" guestcontrol "$VAB_VM" "$sub" --username "$VAB_AUTH_USER" --passwordfile stdin "$@" < <(printf '%s' "$VAB_AUTH_PW") || rc=$?
+  pid="$(cat "$pidfile")"; rm -f "$pidfile"
+  if vab_timed_out "$rc" && [ -n "$pid" ]; then
+    "${bound[@]:0:4}" 10 "$vbox" guestcontrol "$VAB_VM" closesession --session-name "[$pid] VBoxManage*" </dev/null >/dev/null 2>&1 || true
+  fi
+  return "$rc"
 }
 # VirtualBox's texts for a login that the guest refused (GuestSessionImpl.cpp; the first one seen on
 # 7.2.24).
@@ -51,6 +68,13 @@ login_refused='not able to logon|used to logon|VERR_AUTHENTICATION|VERR_ACCOUNT|
 # GuestCtrlImpl.cpp, 7.1). The last two were seen on 7.2.24 while the guest shuts down or starts;
 # -1073741502 is 0xC0000142.
 not_ready='execution service is not (ready|available)|Guest Additions are not installed or not ready|did not respond within time|Error starting guest session \(current status is|Waiting for guest process failed: (-1073741502|VERR_DUPLICATE)'
+# full_hint <text>: what to do when earlier calls left too many guest sessions. Waiting does not help,
+# so this is not 13. Not closed here: one of them may still run a program.
+full_hint() {
+  if grep -q 'Maximum number of concurrent guest sessions' <<<"$1"; then
+    echo "vm-agent-bridge: all guest sessions of this VM are in use. To close them, which ends the programs they still run: VBoxManage guestcontrol \"$VAB_VM\" closesession --all (again while it reports an error)" >&2
+  fi
+}
 # make_guest_dir <dir>: the first login of push and job. Its failure is ignored (the directory may
 # exist), except a refused login: every further call would be one more failed login and could lock
 # the guest account.
@@ -71,6 +95,7 @@ copy_file() {
   local rc=0
   copy_out="$(vbox_guest "$1" --target-directory "$3" "$2" 2>&1)" || rc=$?
   [ "$rc" = 0 ] && return 0
+  full_hint "$copy_out"
   if grep -Eqi "$login_refused" <<<"$copy_out"; then return 11; fi
   if grep -Eqi "$not_ready" <<<"$copy_out"; then return 13; fi
   return "$rc"
@@ -186,7 +211,7 @@ case "$cmd" in
     elif [ "$rc" = 1 ] && [ -z "$out" ]; then echo "Auth ($profile) : UNREACHABLE - VBoxManage ended with 1 and gave no reason"; exit 13
     # 11 tells the caller not to try again, so only a refused login gives it.
     elif grep -Eqi "$login_refused" <<<"$out"; then echo "Auth ($profile) : FAILED - $out"; exit 11
-    else echo "Auth ($profile) : UNKNOWN - VBoxManage exit $rc: $out"; exit 1; fi ;;
+    else echo "Auth ($profile) : UNKNOWN - VBoxManage exit $rc: $out"; full_hint "$out"; exit 1; fi ;;
   push)  [ ${#args[@]} -eq 2 ] || vab_die "usage: push <hostPath> <guestPath>"
          require_running; vab_load_auth "$profile"
          sep=/; [ "$VAB_GUEST_OS" != "windows" ] || sep='\'
@@ -209,6 +234,7 @@ case "$cmd" in
          # Only "start" returns at once; "run" waits for the end of the program even without --wait-*.
          if [ "$no_wait" = 1 ]; then ra=(start "${ra[@]}"); else ra=(run --wait-stdout --wait-stderr "${ra[@]}"); fi
          rc=0; guest_stream "${ra[@]}" || rc=$?
+         [ "$rc" = 0 ] || full_hint "$err"
          # 1 is VBoxManage's own error: a guest code of 1 arrives as 33.
          if [ "$rc" = 1 ] && grep -Eqi "$login_refused" <<<"$err"; then exit 11; fi
          if [ "$rc" = 1 ] && grep -Eqi "$not_ready" <<<"$err"; then exit 13; fi
