@@ -3,8 +3,8 @@
 # Verbs: status [--profile p] | push <host> <guest> | pull <guest> <host> | run <guestScript> [--no-wait]
 #        reboot | job <hostScript> [--profile p] | raw <guestcontrol-subcommand> [args...]
 # Password goes to VBoxManage through a pipe (--passwordfile stdin), never argv and never a file.
-# Status: reference implementation (VBoxManage 7.x manual). Exercised only against a fake
-# VBoxManage (tests/test-vbox-stub.sh), not yet on a live guest.
+# Status: every verb was run on a live Ubuntu 20.04 guest (VirtualBox 7.2.24), from Git Bash on a
+# Windows host with helpers for the paths and for secret-tool. Not yet: a Linux or macOS host.
 # Exit codes of "status": 0 ok, 10 VM not running, 11 login failed, 13 Guest Additions not ready
 # or not answering. push, pull, run, reboot and job also stop with 10 when the VM is not running.
 set -euo pipefail

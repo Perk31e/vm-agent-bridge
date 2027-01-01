@@ -7,7 +7,7 @@ shaped the wrapper.
 | Backend | Script | Verified |
 |---|---|---|
 | VMware Workstation / Fusion / Player | `backends/vmware/vmrun-guest.ps1`, `vmrun-guest.sh` | **ps1: yes** (Win11 host, WS 26, Win11 guest); **sh: yes**, Linux host and Linux guest (WS 26.5 on Ubuntu 26.04, Ubuntu 24.04 guest, plain and encrypted image); macOS and Windows guest: no |
-| VirtualBox | `backends/virtualbox/vbox-guest.ps1`, `vbox-guest.sh` | **ps1: yes** (Win11 host, VirtualBox 7.2.24, Windows 11 and Ubuntu 26.04 guests, admin and standard accounts); sh: fake `VBoxManage` only |
+| VirtualBox | `backends/virtualbox/vbox-guest.ps1`, `vbox-guest.sh` | **ps1: yes** (Win11 host, VirtualBox 7.2.24, Windows 11 and Ubuntu 26.04 guests, admin and standard accounts); **sh: Ubuntu 20.04 guest**, from Git Bash on a Windows host; Linux and macOS hosts: no |
 | Hyper-V | `backends/hyperv/hyperv-guest.ps1` | **yes** (Win11 Pro host, Win11 26H2 guest, admin and standard guest accounts) |
 | libvirt / QEMU | `backends/libvirt/virsh-guest.sh` | **yes**, Linux guest (Ubuntu 26.04 host with KVM, Ubuntu 24.04 guest); Windows guest: no |
 
