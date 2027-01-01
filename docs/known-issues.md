@@ -272,6 +272,10 @@ reboots leaves the VM booting without a logon, with nothing to show why. Use
 - `-Action Status` and `examples/check-interactive-session.ps1` both print the current value
   and whether a test is pending.
 
+`-Action Disable` needs an elevated process. On VirtualBox `job -Profile admin` gives none (see
+[backends.md](backends.md)), so it stops with exit code 4 and changes nothing there. `job` passes no
+arguments: push the script first and use a small calling script as the job.
+
 Not verified on a guest yet: the logic was tested against a scratch registry key on a host
 (`tests/Test-AutologonToggleExample.ps1`); the scheduled-task part and a real boot were not.
 
