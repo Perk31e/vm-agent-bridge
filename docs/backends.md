@@ -7,7 +7,7 @@ shaped the wrapper.
 | Backend | Script | Verified |
 |---|---|---|
 | VMware Workstation / Fusion / Player | `backends/vmware/vmrun-guest.ps1`, `vmrun-guest.sh` | **ps1: yes** (Win11 host, WS 26, Win11 guest); **sh: yes**, Linux host and Linux guest (WS 26.5 on Ubuntu 26.04, Ubuntu 24.04 guest, plain and encrypted image); macOS and Windows guest: no |
-| VirtualBox | `backends/virtualbox/vbox-guest.ps1`, `vbox-guest.sh` | no (sh: fake `VBoxManage` only) |
+| VirtualBox | `backends/virtualbox/vbox-guest.ps1`, `vbox-guest.sh` | **ps1: yes** (Win11 host, VirtualBox 7.2.24, Windows 11 and Ubuntu 26.04 guests, admin and standard accounts); sh: fake `VBoxManage` only |
 | Hyper-V | `backends/hyperv/hyperv-guest.ps1` | **yes** (Win11 Pro host, Win11 26H2 guest, admin and standard guest accounts) |
 | libvirt / QEMU | `backends/libvirt/virsh-guest.sh` | **yes**, Linux guest (Ubuntu 26.04 host with KVM, Ubuntu 24.04 guest); Windows guest: no |
 
@@ -18,8 +18,8 @@ and will probably need small fixes on first contact. Please send them.
 
 - **Host:** the `.sh` wrappers start with `#!/usr/bin/env bash`, so it does not matter whether
   you call them from bash, zsh or fish. They avoid bash 4 features (`mapfile`, associative
-  arrays), because macOS ships bash 3.2. The shell tests pass under bash 3.2.57 on Linux (with
-  the fake tools); no run on macOS has been made.
+  arrays), because macOS ships bash 3.2. The shell tests pass on macOS in CI (with
+  the fake tools); no real VM has been driven from macOS.
 - **Linux guest:** the launcher runs a `job` script with the interpreter named on its first
   line and falls back to `/bin/sh` when there is none. The interpreter is called explicitly, so
   the script needs no execute bit and a `noexec` work folder does not matter. Earlier versions
