@@ -174,10 +174,21 @@ case "$cmd" in
          if [ "$rc" = 1 ] && grep -Eqi "$login_refused" <<<"$err"; then exit 11; fi
          exit "$(run_code "$rc")" ;;
   reboot)
-    require_running; vab_load_auth "$profile"
-    if [ "$VAB_GUEST_OS" = "windows" ]; then vbox_guest run -- 'C:\Windows\System32\shutdown.exe' /r /t 5   # time for "run" to report its exit code
-    else vbox_guest run -- /bin/sh -c 'systemctl reboot || reboot'; fi
-    echo 'reboot requested. Poll "status" until Additions run level is back.' ;;
+    require_running
+    # Through the Guest Additions, without a login, and the guest shuts down cleanly. Not every
+    # version has it; then a program in the guest does it, with the rights of the profile.
+    if ! plain="$("$vbox" controlvm "$VAB_VM" reboot 2>&1)"; then
+      vab_load_auth "$profile"
+      if [ "$VAB_GUEST_OS" = "windows" ]; then ra=(-- 'C:\Windows\System32\shutdown.exe' /r /t 5)   # time for "run" to report its exit code
+      else ra=(-- /bin/sh -c 'systemctl reboot || reboot'); fi
+      rc=0; out="$(vbox_guest run "${ra[@]}" 2>&1)" || rc=$?
+      if [ "$rc" != 0 ]; then
+        printf '%s\n' "$plain" "$out" >&2; echo "vm-agent-bridge: reboot failed" >&2
+        if grep -Eqi "$login_refused" <<<"$out"; then exit 11; fi
+        exit 1
+      fi
+    fi
+    echo 'reboot requested. Poll "status": it exits 13 while the guest is down, then 0 again.' ;;
   job)
     [ ${#args[@]} -eq 1 ] || vab_die "usage: job <hostScript> [--profile p]"
     vab_check_job_script "${args[0]}"

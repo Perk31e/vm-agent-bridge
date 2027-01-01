@@ -104,6 +104,10 @@ a parameter that does not exist, because Windows reports those before the script
     into Russian and Turkish only (7.1 source), and it takes the language from its own setting or
     from the already running VBoxSVC, so `LC_ALL=C` on the wrapper would not be enough. With
     those two languages an unreachable guest or a refused login shows as `1`.
+  - `reboot` uses `VBoxManage controlvm <vm> reboot`: no guest login, and a clean shutdown (seen in
+    the journal of an Ubuntu 26.04 guest, 7.2.24). If VBoxManage refuses it, the wrapper starts
+    `shutdown.exe` or `systemctl reboot` in the guest instead; on Linux that needs an account that
+    may restart the system.
   - After `reboot`, `status` still gives `0` for some seconds, then `13`, then `0` again (67 s in all
     on the tested Windows 11 guest). Wait for the `13` first, or wait about 15 s before polling.
   - While the VM is starting or its saved state is being restored, `status` gives `13`, not `10`.
@@ -126,8 +130,6 @@ a parameter that does not exist, because Windows reports those before the script
     PowerShell session.
   - `guestcontrol run` returns the guest's exit code plus 32, and 126 for every code above 93. The
     wrappers subtract the 32. `job` reads the code from the log and has no such limit.
-  - Reboot is done inside the guest (`shutdown /r /t 0` or `systemctl reboot`); on Linux that
-    needs a privileged profile.
 
 ## Hyper-V (PowerShell Direct)
 

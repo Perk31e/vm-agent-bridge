@@ -242,12 +242,19 @@ switch ($Command) {
     }
 
     'reboot' {
+        Assert-VmRunning
+        # Through the Guest Additions, without a login, and the guest shuts down cleanly. Not every
+        # version has it; then a program in the guest does it, with the rights of the profile.
+        $plain = Invoke-VBoxPlain @('controlvm', $vm, 'reboot')
+        if ($script:rc -eq 0) { Write-Host 'reboot requested. Poll "status": it exits 13 while the guest is down, then 0 again.'; exit 0 }
         # 5 s: "run" still has to report the exit code of shutdown.exe.
         $rebootArgs = if ($cfg.guestOS -eq 'windows') { @('--', 'C:\Windows\System32\shutdown.exe', '/r', '/t', '5') } else { @('--', '/bin/sh', '-c', 'systemctl reboot || reboot') }
-        Assert-VmRunning
         $out = Invoke-VBoxGuest 'run' $rebootArgs
-        if ($script:rc -ne 0) { Fail 'reboot' $out }
-        Write-Host 'reboot requested. Poll "status" until Additions run level is back to 2 or 3.'
+        if ($script:rc -ne 0) {
+            if ($script:rc -gt 32) { $script:rc = 1 }   # the code of the guest program means nothing here
+            Fail 'reboot' (@($plain) + $out)
+        }
+        Write-Host 'reboot requested. Poll "status": it exits 13 while the guest is down, then 0 again.'
         exit 0
     }
 

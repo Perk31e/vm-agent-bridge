@@ -17,6 +17,7 @@ if [ "$1" = showvminfo ]; then
   if [ "$STUB_MODE" = off ]; then echo 'VMState="poweroff"'; elif [ "$STUB_MODE" = starting ]; then echo 'VMState="starting"'; elif [ "$STUB_MODE" = gap ]; then echo 'VMState="poweroff"'; echo 'SessionName="GUI/Qt"'; else echo 'VMState="running"'; fi
   echo 'GuestAdditionsRunLevel=2'; exit 0
 fi
+if [ "$1 $3" = "controlvm reboot" ]; then [ "${STUB_CONTROLVM:-ok}" = ok ] || { echo "stub: unknown controlvm command" >&2; exit 2; }; echo "controlvm reboot" >> "$STUB_LOG"; exit 0; fi
 [ "$1" = guestcontrol ] || { echo "stub: unsupported $1" >&2; exit 1; }
 sub="$3"; shift 3
 pw=UNSET
@@ -95,6 +96,9 @@ unset STUB_TASKLIST; printf '%s\n' "$linux_cfg" > "$VM_AGENT_BRIDGE_CONFIG"
 STUB_MODE=off call "$w" status;     check "status: 10 when the VM is off" '[ $rc = 10 ] && no_login'
 STUB_MODE=starting call "$w" status; check "status: 13 while the VM is starting" '[ $rc = 13 ] && no_login'
 STUB_MODE=gap call "$w" status; check "status: 13 for poweroff with a SessionName (the start has begun)" '[ $rc = 13 ] && no_login'
+call "$w" reboot; check "reboot: through the Guest Additions, no login" '[ $rc = 0 ] && grep -qx "controlvm reboot" "$STUB_LOG" && ! grep -q pw= "$STUB_LOG"'
+STUB_CONTROLVM=no STUB_SECRET=wrong call "$w" reboot; check "reboot: an older VBoxManage uses a login, 11 when it is refused" '[ $rc = 11 ]'
+STUB_MODE=off call "$w" reboot; check "reboot: 10 when the VM is off" '[ $rc = 10 ] && no_login'
 STUB_MODE=locked call "$w" status; check "status: 13 while showvminfo is refused during a start" '[ $rc = 13 ] && no_login'
 STUB_MODE=missing call "$w" status; check "status: 1 and the message for an unknown VM" '[ $rc = 1 ] && no_login && grep -q "registered machine" <<<"$out"'
 STUB_SECRET=wrong call "$w" status; check "status: 11 for a wrong password" '[ $rc = 11 ]'
@@ -121,7 +125,7 @@ check "job: a restricted account gives 11 after exactly one login" '[ $rc = 11 ]
 
 printf '#!/bin/bash\na=(1 2 3); echo "n=${#a[@]}"; exit 7\n' > "$T/a.sh"
 mkdir -p "$T/dl"
-for v in status "job $T/a.sh" "push $T/a.sh $g" "pull $g/a.sh $T/dl" "run $g/a.sh" reboot "raw stat $g"; do
+for v in status "job $T/a.sh" "push $T/a.sh $g" "pull $g/a.sh $T/dl" "run $g/a.sh" "raw stat $g"; do
   # shellcheck disable=SC2086
   STUB_SECRET=missing call "$w" $v; check "unreadable secret, $v: exit 1 and no VBoxManage login" '[ $rc = 1 ] && no_login && no_pwfile_left'
   # shellcheck disable=SC2086
