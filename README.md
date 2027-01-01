@@ -216,6 +216,10 @@ Things that are provisional or not verified yet. Revisit them as testing goes on
 
 Background for the first three: `docs/known-issues.md`, section 8.
 
+## Contributing
+
+Bug reports, test reports and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## License
 
 MIT. See [LICENSE](LICENSE).

@@ -1,0 +1,41 @@
+name: Bug report
+description: A script does not do what it should
+title: "bug: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: "**Remove every password and private name first.** English or Korean is fine. 한국어로 쓰셔도 됩니다."
+  - type: dropdown
+    id: area
+    attributes:
+      label: Hypervisor
+      options: [VMware, VirtualBox, Hyper-V, libvirt / QEMU, not specific to one]
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      value: |
+        - Host OS:
+        - PowerShell or bash version:
+        - Hypervisor version:
+        - Guest OS:
+        - Commit (git rev-parse --short HEAD):
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Command, full output and exit code
+      description: Exit code is $LASTEXITCODE in PowerShell and $? in bash.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true

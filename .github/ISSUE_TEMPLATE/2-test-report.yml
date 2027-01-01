@@ -1,0 +1,43 @@
+name: Test report
+description: You tried it on your setup, and it worked or did not
+title: "test report: "
+labels: ["test report"]
+body:
+  - type: markdown
+    attributes:
+      value: "**Remove every password and private name first.** English or Korean is fine. 한국어로 쓰셔도 됩니다."
+  - type: dropdown
+    id: area
+    attributes:
+      label: Hypervisor
+      options: [VMware, VirtualBox, Hyper-V, libvirt / QEMU, not specific to one]
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      value: |
+        - Host OS:
+        - PowerShell or bash version:
+        - Hypervisor version:
+        - Guest OS:
+        - Commit (git rev-parse --short HEAD):
+    validations:
+      required: true
+  - type: checkboxes
+    id: verbs
+    attributes:
+      label: What worked?
+      options:
+        - label: status
+        - label: push
+        - label: pull
+        - label: run
+        - label: job
+        - label: reboot
+  - type: textarea
+    id: notes
+    attributes:
+      label: What did not work, or looked odd?
+      description: Include the output and the exit code.
