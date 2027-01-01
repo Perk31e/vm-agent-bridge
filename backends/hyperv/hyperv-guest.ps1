@@ -61,7 +61,6 @@ switch ($Command) {
             $cred = Get-VabCredential $cfg $Profile
             $who = Invoke-Command -VMName $vmName -Credential $cred -ScriptBlock { whoami } -ErrorAction Stop
             Write-Host ("Auth ({0}) : OK ({1})" -f $Profile, $who)
-            exit 0
         } catch {
             $reason = $_.Exception.Message
             # The message is translated by Windows, so the heartbeat decides: without one the guest
@@ -74,6 +73,19 @@ switch ($Command) {
             Write-Host ("Auth ({0}) : FAILED - {1}" -f $Profile, $reason)
             exit 11
         }
+        # One more guest call, after the login has worked. Whatever it returns, status stays 0.
+        try {
+            $owners = @(Invoke-Command -VMName $vmName -Credential $cred -ErrorAction Stop -ScriptBlock {
+                foreach ($p in @(Get-CimInstance Win32_Process -Filter "Name='explorer.exe'" -ErrorAction Stop)) {
+                    $o = Invoke-CimMethod -InputObject $p -MethodName GetOwner -ErrorAction SilentlyContinue
+                    if ($null -ne $o -and $o.ReturnValue -eq 0) { "$($o.Domain)\$($o.User)" } else { '' }
+                }
+            })
+            Write-Host ("Session   : {0}" -f (Format-VabSession ([string[]]$owners)))
+        } catch {
+            Write-Host ("Session   : unknown ({0})" -f $_.Exception.Message)
+        }
+        exit 0
     }
 
     'push' {

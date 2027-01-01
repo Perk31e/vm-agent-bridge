@@ -172,5 +172,28 @@ vab_job_result() {
   exit "$(vab_shell_code "$rc")"
 }
 
+# ---- "Session" line of status (Windows guests): is somebody logged on to the desktop, judged by
+# explorer.exe. Information only; it never changes the exit code of status. Same texts as in
+# lib/common.ps1.
+# vab_session_from_process_list: stdin is the output of vmrun listProcessesInGuest,
+#   "pid=1234, owner=PC\bob, cmd=C:\Windows\Explorer.EXE"
+vab_session_from_process_list() {
+  local l hits owners
+  l="$(tr -d '\r')"
+  grep -q '^pid=[0-9]' <<<"$l" || { echo 'unknown (the process list has no "pid=" lines)'; return 0; }
+  hits="$(grep -Ei '^pid=[0-9]+, owner=.*, cmd="?([a-z]:\\windows\\)?explorer\.exe("|[[:space:]]|$)' <<<"$l" || true)"
+  [ -n "$hits" ] || { echo 'none (no explorer.exe: nobody is logged on to the desktop)'; return 0; }
+  owners="$(sed -E 's/^pid=[0-9]+, owner=(.*), cmd=.*$/\1/; s/^[[:space:]]+//; s/[[:space:]]+$//' <<<"$hits" | grep -v '^$' | sort -u | awk 'NR>1{printf ", "}{printf "%s",$0}' || true)"
+  if [ -n "$owners" ]; then echo "explorer.exe runs as $owners"; else echo 'explorer.exe runs (its owner is not shown to this account)'; fi
+}
+# vab_session_from_tasklist: stdin is the output of
+#   tasklist /fo csv /nh /fi "IMAGENAME eq explorer.exe"  ->  "explorer.exe","5012","Console","1","123,456 K"
+# Without a match tasklist prints one translated information line, so only the rows count.
+vab_session_from_tasklist() {
+  local s
+  s="$(tr -d '\r' | sed -nE 's/^"[Ee][Xx][Pp][Ll][Oo][Rr][Ee][Rr]\.[Ee][Xx][Ee]","[0-9]+","([^"]*)","([0-9]+)".*$/\1 (#\2)/p' | sort -u | awk 'NR>1{printf ", "}{printf "%s",$0}' || true)"
+  if [ -n "$s" ]; then echo "explorer.exe runs in session $s"; else echo 'none (no explorer.exe: nobody is logged on to the desktop)'; fi
+}
+
 # LC_ALL=C: BSD sed stops with "illegal byte sequence" when the output is not valid UTF-8.
 vab_exit_code_from_log() { LC_ALL=C sed -n 's/^RC=\(-\{0,1\}[0-9]\{1,\}\)[[:space:]]*$/\1/p' "$1" | tail -n 1; }

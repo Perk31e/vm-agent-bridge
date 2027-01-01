@@ -28,7 +28,8 @@ case "$c" in
   listProcessesInGuest)
     [ "$STUB_MODE" = hang ] && exec sleep 5
     [ "$STUB_MODE" = stubborn ] && { trap '' TERM; exec sleep 8; }
-    echo 'Process list: 2'; echo 'pid=1, owner=root, cmd=init' ;;
+    if [ -n "${STUB_PROCS:-}" ]; then printf '%s\r\n' 'Process list: 3'; cat "$STUB_PROCS"
+    else echo 'Process list: 2'; echo 'pid=1, owner=root, cmd=init'; fi ;;
   directoryExistsInGuest) if [ -d "$1" ]; then echo 'The directory exists.'; else echo 'The directory does not exist.'; fi ;;
   createDirectoryInGuest) mkdir -p "$1" ;;
   copyFileFromHostToGuest)
@@ -79,6 +80,29 @@ done
 # timeout -s INT stands in for Ctrl-C: it signals the process group of the wrapper.
 s=$SECONDS; VM_AGENT_BRIDGE_STATUS_TIMEOUT=20 STUB_MODE=hang call timeout -s INT 1 "$w" status
 check "status: Ctrl-C ends the probe at once" '[ $rc != 0 ] && [ $((SECONDS-s)) -lt 4 ]'
+
+call "$w" status; check "status: no Session line for a Linux guest" '! grep -q "^Session" <<<"$out"'
+# ---- Session line (Windows guest). The process lines are written in the form of the vmrun
+# manual; they were not captured from a real guest.
+linux_cfg="$(cat "$VM_AGENT_BRIDGE_CONFIG")"
+jq '.guestOS="windows"' <<<"$linux_cfg" > "$VM_AGENT_BRIDGE_CONFIG"
+export STUB_PROCS="$T/procs"
+session() { grep '^Session' <<<"$out"; }
+printf '%s\r\n' 'pid=4, owner=NT AUTHORITY\SYSTEM, cmd=System' 'pid=5012, owner=PC\bob, cmd=C:\Windows\Explorer.EXE' \
+  'pid=600, owner=PC\bob, cmd="C:\Windows\explorer.exe" /factory,{x}' 'pid=700, owner=PC\ann, cmd=explorer.exe' > "$STUB_PROCS"
+call "$w" status
+check "Session: the owners of explorer.exe, each once" '[ $rc = 0 ] && [ "$(session)" = "Session   : explorer.exe runs as PC\\ann, PC\\bob" ]'
+[ "$(grep -c . "$STUB_LOG")" = 3 ] && ok "Session: no vmrun call beyond list, checkToolsState and listProcessesInGuest" || bad "Session: extra vmrun calls"
+printf '%s\r\n' 'pid=4, owner=NT AUTHORITY\SYSTEM, cmd=System' 'pid=9, owner=PC\bob, cmd=C:\tools\notepad.exe C:\Windows\explorer.exe' \
+  'pid=10, owner=PC\bob, cmd=C:\Users\bob\explorer.exe' 'pid=11, owner=PC\bob, cmd=C:\Windows\explorer.exe.bak' > "$STUB_PROCS"
+call "$w" status
+check "Session: none without an explorer.exe from the Windows folder" '[ $rc = 0 ] && grep -q "^Session   : none " <<<"$out"'
+printf '%s\r\n' 'pid=5012, owner=, cmd=C:\Windows\explorer.exe' > "$STUB_PROCS"
+call "$w" status; check "Session: explorer.exe without an owner" '[ $rc = 0 ] && grep -q "^Session   : explorer.exe runs (its owner" <<<"$out"'
+: > "$STUB_PROCS"
+call "$w" status; check "Session: unknown when the list has no process lines, status still 0" '[ $rc = 0 ] && grep -q "^Session   : unknown " <<<"$out"'
+STUB_SECRET=wrong call "$w" status; check "Session: not printed when the login fails" '[ $rc = 11 ] && ! grep -q "^Session" <<<"$out"'
+unset STUB_PROCS; printf '%s\n' "$linux_cfg" > "$VM_AGENT_BRIDGE_CONFIG"
 
 # No path with a space here: $v is split into words on purpose.
 for v in status "job $T/a.sh" "push $T/a.sh $T/gx" "pull $T/gx $T/x" "run $T/gx" "raw listProcessesInGuest"; do

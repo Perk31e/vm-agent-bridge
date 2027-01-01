@@ -73,7 +73,7 @@ under the guest work folder**. Then `pull` the extra files if any.
 
 | Verb | Use |
 |---|---|
-| `status` | first thing to run; shows VM power, guest agent, and whether the profile authenticates |
+| `status` | first thing to run; shows VM power, guest agent, and whether the profile authenticates. For a Windows guest its `Session` line tells whether somebody is logged on to the desktop; that line never changes the exit code |
 | `push <host> <guest>` / `pull <guest> <host>` | move files; guest paths under the work folder are always writable, other locations may not be for a non-admin profile |
 | `run <guest-script>` | run something already inside the guest (a `.cmd`/`.ps1`/`.sh` you pushed) |
 | `reboot` | graceful restart; the guest agent needs ~30-60 s to come back; poll with `status`. On VMware the call itself can block until the agent is back (minutes if the boot fails), so run it in the background |

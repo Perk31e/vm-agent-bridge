@@ -78,7 +78,7 @@ Every backend script exposes the same five verbs (plus `job` and `raw`):
 
 | Verb | What it does |
 |---|---|
-| `status [-Profile p]` | Is the VM up, is the guest agent running, does the credential authenticate? |
+| `status [-Profile p]` | Is the VM up, is the guest agent running, does the credential authenticate? For a Windows guest (VMware, VirtualBox, Hyper-V) a `Session` line also tells whether somebody is logged on to the desktop. |
 | `push <host> <guest>` | Copy a file into the guest |
 | `pull <guest> <host>` | Copy a file out of the guest |
 | `run <guest-script> [-NoWait]` | Run a script that is already inside the guest |
@@ -163,9 +163,12 @@ Things that are provisional or not verified yet. Revisit them as testing goes on
 - [ ] **S4U route on the first guest.** Registering the task was refused there (`0x80070005`),
       so it is unknown whether WSL works through S4U on that VM, and why the two guests fail
       differently from `job` (`E_ACCESSDENIED` versus `WSL_E_DISTRO_NOT_FOUND`).
-- [ ] **Should `status` report whether a console session exists?** Suggested in review; needs a
-      code change and a check on a live guest. Until then use
-      `examples/check-interactive-session.ps1`.
+- [ ] **See the `Session` line of `status` on a live Windows guest.** `status` now reports
+      whether `explorer.exe` runs (VMware: from the process list it already fetches, with the
+      owner; VirtualBox: `tasklist`, with the session name; Hyper-V: a second PowerShell Direct
+      call, with the owner). All three were tried only with fakes, the Hyper-V one not at all.
+      `virsh-guest.sh` has no such line. `examples/check-interactive-session.ps1` still gives
+      the fuller picture.
 - [ ] **See exit code 13 on a live VirtualBox and Hyper-V guest.** Every wrapper has it now, but
       in these two it was only tried with fakes. VirtualBox: by the error texts in the 7.1
       source. Hyper-V: a failed login counts as `13` when the VM has no heartbeat.

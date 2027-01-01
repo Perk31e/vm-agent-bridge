@@ -87,7 +87,10 @@ case "$cmd" in
     # vmrun prints its errors on stdout and "[AppLoader] ..." notes on stderr (Linux host).
     rc=0; out="$(vmrun_auth listProcessesInGuest "$VAB_VM" 2>&1)" || rc=$?
     out="$(printf '%s\n' "$out" | grep -v '^\[AppLoader\]' || true)"
-    if [ "$rc" = 0 ]; then echo "Auth ($profile) : OK ($(printf '%s\n' "$out" | head -n1))"
+    if [ "$rc" = 0 ]; then
+      echo "Auth ($profile) : OK ($(printf '%s\n' "$out" | head -n1))"
+      # From the process list that the probe already returned: no further guest call.
+      [ "$VAB_GUEST_OS" != "windows" ] || echo "Session   : $(printf '%s\n' "$out" | vab_session_from_process_list)"
     elif vab_timed_out "$rc"; then
       echo "Auth ($profile) : UNREACHABLE - guest agent did not answer within $limit s (VM_AGENT_BRIDGE_STATUS_TIMEOUT)"; exit 13
     elif printf '%s' "$out" | grep -qi 'Tools are not running'; then
