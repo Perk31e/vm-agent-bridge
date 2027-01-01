@@ -1,0 +1,94 @@
+# Exit codes of vbox-guest.ps1 and vmrun-guest.ps1 with a fake VBoxManage and a fake vmrun.
+# No VM and no real credential is used. Run it with Windows PowerShell 5.1: that version turns
+# stderr of a program into terminating errors, which once made every failure exit with 1.
+$ErrorActionPreference = 'Stop'
+$isWin = $env:OS -eq 'Windows_NT'
+$dir = Join-Path ([IO.Path]::GetTempPath()) ('vab-exit-' + [Guid]::NewGuid().ToString('N'))
+$ps = (Get-Process -Id $PID).Path
+$vars = 'VM_AGENT_BRIDGE_CONFIG', 'VBOXMANAGE', 'VMRUN', 'FAKE_LOG', 'FAKE_STATE', 'FAKE_SUB', 'FAKE_ERR', 'FAKE_RC', 'FAKE_JOBLOG', 'FAKE_DEST'
+$old = @{}; foreach ($v in $vars) { $old[$v] = [Environment]::GetEnvironmentVariable($v) }
+$script:failed = 0
+
+function Invoke-Case([string]$Name, [int]$Expected, [int]$Calls, [string]$Wrapper, [string[]]$Arguments, [hashtable]$Fake = @{}) {
+    # Calls: expected number of calls that log in; -1 = do not check.
+    foreach ($v in 'FAKE_STATE', 'FAKE_SUB', 'FAKE_ERR', 'FAKE_RC') { [Environment]::SetEnvironmentVariable($v, $Fake[$v]) }
+    [IO.File]::WriteAllText($env:FAKE_LOG, '')
+    $ErrorActionPreference = 'Continue'
+    $out = & $ps -NoProfile -ExecutionPolicy Bypass -File $Wrapper @Arguments 2>&1 | Out-String
+    $code = $LASTEXITCODE
+    $n = @([IO.File]::ReadAllLines($env:FAKE_LOG) | Where-Object { $_.Trim() }).Count
+    if ($code -eq $Expected -and ($Calls -lt 0 -or $n -eq $Calls)) { Write-Host "PASS: $Name" }
+    else { Write-Host "FAIL: $Name - exit $code (expected $Expected), $n login call(s) (expected $Calls)`n$out"; $script:failed++ }
+}
+function Write-Config([string]$Backend, [string]$Vm) {
+    @{ backend = $Backend; vm = $Vm; guestOS = 'windows'; guestWorkDir = 'C:\w'; credDir = $dir
+       profiles = @{ user = @{ username = 'u'; store = 'dpapi'; ref = 'd.cred' } } } |
+        ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $env:VM_AGENT_BRIDGE_CONFIG -Encoding UTF8
+}
+
+try {
+    New-Item -ItemType Directory -Path $dir | Out-Null
+    New-Object System.Management.Automation.PSCredential('u', (ConvertTo-SecureString 'dummy' -AsPlainText -Force)) |
+        Export-Clixml -LiteralPath (Join-Path $dir 'd.cred')
+    $env:VM_AGENT_BRIDGE_CONFIG = Join-Path $dir 'config.json'
+    $env:FAKE_LOG = Join-Path $dir 'calls.txt'
+    $env:FAKE_JOBLOG = Join-Path $dir 'prepared.txt'
+    [IO.File]::WriteAllText($env:FAKE_JOBLOG, "hi`r`nRC=9 `r`n")
+    New-Item -ItemType Directory -Path (Join-Path $dir 'jobs') | Out-Null
+    $env:FAKE_DEST = Join-Path (Join-Path $dir 'jobs') 'a.log'
+    $job = Join-Path $dir 'a.cmd'; [IO.File]::WriteAllText($job, "@exit /b 9`r`n")
+
+    # Both fakes: the sub command named in FAKE_SUB (or any, when it is empty) fails with the text
+    # FAKE_ERR on stderr and the code FAKE_RC. The log of a job is always the prepared one.
+    $vbox = Join-Path $dir $(if ($isWin) { 'vbox.cmd' } else { 'vbox' })
+    $vmrun = Join-Path $dir $(if ($isWin) { 'vmrun.cmd' } else { 'vmrun' })
+    if ($isWin) {
+        $fail = "if not defined FAKE_ERR goto ok`r`nif not defined FAKE_SUB goto bad`r`nif not `"%FAKE_SUB%`"==`"%SUB%`" goto ok`r`n:bad`r`n>&2 echo %FAKE_ERR%`r`nexit /b %FAKE_RC%`r`n:ok`r`n"
+        $copy = 'copy /y "%FAKE_JOBLOG%" "%FAKE_DEST%" >nul'
+        [IO.File]::WriteAllText($vbox, "@echo off`r`nif not `"%1`"==`"showvminfo`" goto guest`r`necho VMState=`"%FAKE_STATE%`"`r`nif `"%FAKE_STATE%`"==`"running`" echo GuestAdditionsRunLevel=2`r`nexit /b 0`r`n:guest`r`nset `"SUB=%3`"`r`n>>`"%FAKE_LOG%`" echo %SUB%`r`n${fail}if `"%SUB%`"==`"copyfrom`" $copy`r`nexit /b 0`r`n")
+        # -T ws -gu u -gp pw <command> ...
+        [IO.File]::WriteAllText($vmrun, "@echo off`r`nset `"SUB=%7`"`r`n>>`"%FAKE_LOG%`" echo %SUB%`r`n${fail}if `"%SUB%`"==`"directoryExistsInGuest`" echo The directory exists.`r`nif `"%SUB%`"==`"copyFileFromGuestToHost`" $copy`r`nexit /b 0`r`n")
+    } else {
+        $fail = "if [ -n `"`$FAKE_ERR`" ] && { [ -z `"`$FAKE_SUB`" ] || [ `"`$FAKE_SUB`" = `"`$SUB`" ]; }; then echo `"`$FAKE_ERR`" >&2; exit `$FAKE_RC; fi`n"
+        $copy = 'cp "$FAKE_JOBLOG" "$FAKE_DEST"'
+        [IO.File]::WriteAllText($vbox, "#!/bin/sh`nif [ `"`$1`" = showvminfo ]; then echo `"VMState=\`"`$FAKE_STATE\`"`"; [ `"`$FAKE_STATE`" != running ] || echo GuestAdditionsRunLevel=2; exit 0; fi`nSUB=`$3; echo `$SUB >> `"`$FAKE_LOG`"`n${fail}[ `$SUB != copyfrom ] || $copy`n")
+        [IO.File]::WriteAllText($vmrun, "#!/bin/sh`nSUB=`$7; echo `$SUB >> `"`$FAKE_LOG`"`n${fail}[ `$SUB != directoryExistsInGuest ] || echo 'The directory exists.'`n[ `$SUB != copyFileFromGuestToHost ] || $copy`n")
+        & chmod +x $vbox $vmrun
+    }
+
+    $env:VBOXMANAGE = $vbox
+    $w = Join-Path $PSScriptRoot '../backends/virtualbox/vbox-guest.ps1'
+    Write-Config 'virtualbox' 'v'
+    $refused = @{ FAKE_STATE = 'running'; FAKE_ERR = 'VBoxManage: error: The specified user was not able to logon on guest'; FAKE_RC = '1' }
+    Invoke-Case 'vbox status: 0' 0 1 $w @('status') @{ FAKE_STATE = 'running' }
+    Invoke-Case 'vbox status: 10 when the VM is off' 10 0 $w @('status') @{ FAKE_STATE = 'poweroff' }
+    Invoke-Case 'vbox status: 11 for a refused login' 11 1 $w @('status') $refused
+    Invoke-Case 'vbox status: 13 when the guest service is not ready' 13 1 $w @('status') @{ FAKE_STATE = 'running'; FAKE_ERR = 'VBoxManage: error: The guest execution service is not ready yet'; FAKE_RC = '1' }
+    Invoke-Case 'vbox job: 11 after one refused login' 11 1 $w @('job', $job) $refused
+    Invoke-Case 'vbox push: 11 after one refused login' 11 1 $w @('push', $job, 'C:\w') $refused
+    Invoke-Case "vbox job: the script's code, although mkdir failed" 9 4 $w @('job', $job) @{ FAKE_STATE = 'running'; FAKE_SUB = 'mkdir'; FAKE_ERR = 'VBoxManage: error: already exists'; FAKE_RC = '1' }
+    Invoke-Case "vbox push: VBoxManage's own code" 5 2 $w @('push', $job, 'C:\w') @{ FAKE_STATE = 'running'; FAKE_SUB = 'copyto'; FAKE_ERR = 'VBoxManage: error: disk full'; FAKE_RC = '5' }
+
+    $env:VMRUN = $vmrun
+    $w = Join-Path $PSScriptRoot '../backends/vmware/vmrun-guest.ps1'
+    Write-Config 'vmware' 'C:\fake\x.vmx'
+    Invoke-Case "vmrun job: the script's code" 9 -1 $w @('job', $job)
+    Invoke-Case 'vmrun job: 11 after one refused login' 11 1 $w @('job', $job) @{ FAKE_ERR = 'Error: Invalid user name or password for the guest OS'; FAKE_RC = '255' }
+    Invoke-Case "vmrun push: vmrun's own code" 5 1 $w @('push', $job, 'C:\w\a.cmd') @{ FAKE_ERR = 'Error: disk full'; FAKE_RC = '5' }
+
+    if ($isWin) {
+        $bad = Join-Path $dir 'bad.exe'; [IO.File]::WriteAllText($bad, 'not a program')
+        $env:VMRUN = $bad
+        Invoke-Case 'vmrun status: 1 when vmrun cannot be started' 1 0 $w @('status')
+        Invoke-Case 'vmrun reboot: 1 when vmrun cannot be started' 1 0 $w @('reboot')
+        $env:VBOXMANAGE = $bad
+        Write-Config 'virtualbox' 'v'
+        $w = Join-Path $PSScriptRoot '../backends/virtualbox/vbox-guest.ps1'
+        Invoke-Case 'vbox status: 1 when VBoxManage cannot be started' 1 0 $w @('status')
+    }
+} finally {
+    foreach ($v in $vars) { [Environment]::SetEnvironmentVariable($v, $old[$v]) }
+    if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
+}
+if ($script:failed) { Write-Host "$($script:failed) check(s) failed"; exit 1 }
+Write-Host 'All checks passed.'

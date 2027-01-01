@@ -124,7 +124,12 @@ function Invoke-VmrunProcess([string[]]$Arguments, [string]$GuestUser, [string]$
         if ($TimeoutSec -gt 0) {
             $out = Invoke-VmrunTimed $vmArgs $TimeoutSec
         } else {
-            $out = & $vmrun @vmArgs 2>&1
+            # Windows PowerShell 5.1 turns redirected stderr into error records, and with 'Stop' the
+            # first one would end the script before the exit code is read.
+            $ErrorActionPreference = 'Continue'
+            # catch/throw: a vmrun that cannot be started must still stop the script. Without it
+            # "reboot" reported success and "status" a VM that is off.
+            try { $out = & $vmrun @vmArgs 2>&1 } catch { throw }
             $script:rc = $LASTEXITCODE
         }
     } finally {
@@ -157,7 +162,8 @@ function Get-VabStatusTimeout {
 
 function Fail([string]$What, [string[]]$Output) {
     $text = ($Output -join "`n").Trim()
-    Write-Error "$What failed (vmrun exit $script:rc)$(if ($text) { ": $text" })"
+    # Without "Continue" Write-Error ends the script with 1 and the code below is never used.
+    Write-Error "$What failed (vmrun exit $script:rc)$(if ($text) { ": $text" })" -ErrorAction Continue
     $code = 1
     if ($script:rc) { $code = $script:rc }
     exit $code
@@ -165,7 +171,16 @@ function Fail([string]$What, [string[]]$Output) {
 
 function Ensure-GuestWorkDir {
     $out = Invoke-VmrunAuth @('directoryExistsInGuest', $vmx, $cfg.guestWorkDir)
-    if (($out -join ' ') -match 'The directory exists') { return }
+    $text = ($out -join ' ').Trim()
+    if ($text -match 'The directory exists') { return }
+    if ($script:rc -ne 0 -and $text -notmatch 'not exist') {
+        # Stop at the first refused login: every further call would be one more failed login and
+        # could lock the guest account. Same codes as vmrun-guest.sh.
+        if ($text -match 'Invalid user name or password') { $script:rc = 11 }
+        elseif ($text -match 'Tools are not running') { $script:rc = 13 }
+        Write-Error "The first guest call failed; the job was not started and no further login was tried: $text" -ErrorAction Continue
+        exit $script:rc
+    }
     $out = Invoke-VmrunAuth @('createDirectoryInGuest', $vmx, $cfg.guestWorkDir)
     if ($script:rc -ne 0 -and -not (($out -join ' ') -match 'already exists')) { Fail "createDirectoryInGuest $($cfg.guestWorkDir)" $out }
 }

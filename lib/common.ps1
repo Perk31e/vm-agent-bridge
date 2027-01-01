@@ -96,8 +96,9 @@ function New-VabLauncherText($cfg, [string]$GuestScript, [string]$GuestLog) {
         $ext = [IO.Path]::GetExtension($GuestScript).ToLowerInvariant()
         switch ($ext) {
             '.ps1' { $inner = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$GuestScript`"" }
-            '.cmd' { $inner = "call `"$GuestScript`"" }
-            '.bat' { $inner = "call `"$GuestScript`"" }
+            # A cmd.exe of its own: after "call", a plain "exit 6" in the script would end the launcher
+            # too, before it writes the RC= line.
+            { $_ -in '.cmd', '.bat' } { $inner = "cmd.exe /d /s /c `"`"$GuestScript`"`"" }
             default { throw "Unsupported guest script extension '$ext' for a Windows guest (use .ps1, .cmd or .bat)" }
         }
         # Note the space before >>: "RC=0>>" would be parsed by cmd as a handle redirect.

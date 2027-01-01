@@ -128,7 +128,8 @@ vab_launcher_text() {
   if [ "$VAB_GUEST_OS" = "windows" ]; then
     case "${script##*.}" in
       ps1) inner="powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"$script\"" ;;
-      cmd|bat) inner="call \"$script\"" ;;
+      # A cmd.exe of its own: after "call", a plain "exit 6" in the script would end the launcher too.
+      cmd|bat) inner="cmd.exe /d /s /c \"\"$script\"\"" ;;
       *) vab_die "unsupported guest script extension for a Windows guest (.ps1/.cmd/.bat)" ;;
     esac
     # "echo." puts RC= on a line of its own when the script's output has no final newline.
