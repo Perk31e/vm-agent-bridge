@@ -90,12 +90,14 @@ vm-agent-bridge는 그 문제를 푸는 작고 단순한 패턴입니다.
 | `11` | VM을 열 수 없음 / 자격 증명 실패 (`Incorrect password`, 암호화 `-vp` 거부 포함) |
 | `13` | 게스트 에이전트가 없거나 제한 시간 안에 응답하지 않음 |
 
+VM이 꺼져 있으면 `push`, `pull`, `run`, `reboot`, `job`도 `10`을 반환합니다.
+
 `13`은 자격 증명 문제가 아닙니다. 게스트가 복구 모드/블루스크린/커널 디버거 break 상태이거나,
 호스트가 메모리 부족으로 스래싱 중일 수 있습니다. 먼저 VM 콘솔을 보세요.
 제한 시간은 기본 45초이고 `VM_AGENT_BRIDGE_STATUS_TIMEOUT`(초)로 조정합니다.
-이 제한은 `vmrun-guest.ps1`, `vmrun-guest.sh`, `vbox-guest.sh`의 `status`에만 적용됩니다(`.sh` 두 개는
-호스트에 `timeout`이나 `gtimeout`이 있어야 합니다. macOS에는 둘 다 없습니다). VirtualBox와 Hyper-V의
-PowerShell 래퍼에는 제한이 없고, `job`/`push`/`pull`/`run`/`reboot`도 여전히 무제한입니다.
+이 제한은 VMware와 VirtualBox 래퍼의 `status`에만 적용됩니다(`.sh` 두 개는 호스트에 `timeout`이나
+`gtimeout`이 있어야 합니다. macOS에는 둘 다 없습니다). Hyper-V에는 약 30초의 자체 제한이 있고,
+`job`/`push`/`pull`/`run`/`reboot`는 여전히 무제한입니다.
 `virsh-guest.sh status`는 virsh 자체의 30초 제한이 지나면 `13`을 반환합니다.
 
 ## 파일 위치

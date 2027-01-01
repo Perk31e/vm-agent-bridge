@@ -45,7 +45,13 @@ $cfg = Get-VabConfig
 if ($cfg.backend -ne 'hyperv') { Write-Warning "config.json says backend '$($cfg.backend)' but you are calling the hyperv wrapper" }
 $vmName = $cfg.vm
 
+function Assert-VmRunning {
+    $s = "$((Get-VM -Name $vmName -ErrorAction Stop).State)"
+    if ($s -ne 'Running') { Exit-VabNotRunning $vmName $s }
+}
+
 function New-GuestSession {
+    Assert-VmRunning
     $cred = Get-VabCredential $cfg $Profile
     return New-PSSession -VMName $vmName -Credential $cred -ErrorAction Stop
 }
@@ -173,6 +179,7 @@ switch ($Command) {
     }
 
     'reboot' {
+        Assert-VmRunning
         $cred = Get-VabCredential $cfg $Profile
         # A few seconds of delay, so this call returns before the guest drops the connection.
         $shutdownRc = Invoke-Command -VMName $vmName -Credential $cred -ScriptBlock { shutdown.exe /r /t 5 | Out-Null; $LASTEXITCODE } -ErrorAction Stop
@@ -207,6 +214,8 @@ switch ($Command) {
             } -ArgumentList $cfg.guestWorkDir
             Copy-Item -LiteralPath $hostScript -Destination $guestScript -ToSession $s -Force
             Copy-Item -LiteralPath $hostLauncher -Destination $guestLauncher -ToSession $s -Force
+            Write-VabJobMarker $hostLog
+            Copy-Item -LiteralPath $hostLog -Destination $guestLog -ToSession $s -Force
             Invoke-Command -Session $s -ScriptBlock { param($l) & cmd.exe /c $l | Out-Null } -ArgumentList $guestLauncher
             if (Test-Path -LiteralPath $hostLog) { Remove-Item -LiteralPath $hostLog -Force }
             Copy-Item -Path $guestLog -Destination $hostLog -FromSession $s -Force
@@ -225,7 +234,25 @@ switch ($Command) {
         if ($Rest.Count -lt 1) { throw 'usage: raw <powershell command text>  (runs in the guest)' }
         $cred = Get-VabCredential $cfg $Profile
         $text = $Rest -join ' '
-        Invoke-Command -VMName $vmName -Credential $cred -ScriptBlock ([scriptblock]::Create($text)) | ForEach-Object { Write-Host $_ }
-        exit 0
+        Assert-VmRunning
+        # A program that writes to stderr has not failed; its exit code decides. An error of a
+        # PowerShell command, like Get-Item for a missing file, gives 1.
+        $result = Invoke-Command -VMName $vmName -Credential $cred -ArgumentList $text -ScriptBlock {
+            param($t)
+            $ErrorActionPreference = 'Continue'
+            $global:LASTEXITCODE = 0
+            $failed = $false
+            $items = @(& ([scriptblock]::Create($t)) 2>&1 | ForEach-Object {
+                if ($_ -is [System.Management.Automation.ErrorRecord]) {
+                    if ($_.FullyQualifiedErrorId -notlike 'NativeCommandError*') { $failed = $true }
+                    "$_"
+                } else { $_ }
+            })
+            $code = $global:LASTEXITCODE
+            if ($code -eq 0 -and $failed) { $code = 1 }
+            [pscustomobject]@{ VabExitCode = $code; VabLines = @($items | Out-String -Stream -Width 4096 | ForEach-Object { $_.TrimEnd() }) }
+        }
+        $result.VabLines | ForEach-Object { Write-Host $_ }
+        exit ([int]$result.VabExitCode)
     }
 }

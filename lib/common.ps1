@@ -12,6 +12,65 @@ function Assert-VabChoice([string]$What, [string]$Value, [string[]]$Allowed) {
     if ($Allowed -notcontains $Value) { throw "Unknown $What '$Value'. Use one of: $($Allowed -join ', ')" }
 }
 
+function Exit-VabNotRunning([string]$Vm, [string]$State) {
+    # push, pull, run, reboot and job stop here with the code that "status" uses for a VM that is off.
+    Write-Error "VM '$Vm' is not running (state: $State)" -ErrorAction Continue
+    exit 10
+}
+
+function Get-VabStatusTimeout {
+    # Seconds the status probes may take. Override with VM_AGENT_BRIDGE_STATUS_TIMEOUT.
+    $v = 0
+    if ($env:VM_AGENT_BRIDGE_STATUS_TIMEOUT -and [int]::TryParse($env:VM_AGENT_BRIDGE_STATUS_TIMEOUT, [ref]$v) -and $v -gt 0) { return $v }
+    return 45
+}
+
+function ConvertTo-VabNativeArgument([string]$Arg) {
+    # CommandLineToArgvW quoting, so a secret containing spaces, quotes or trailing
+    # backslashes reaches the program intact when the command line is built by hand.
+    if ($Arg -ne '' -and $Arg -notmatch '[\s"]') { return $Arg }
+    $sb = New-Object System.Text.StringBuilder
+    [void]$sb.Append('"')
+    $bs = 0
+    foreach ($ch in $Arg.ToCharArray()) {
+        if ($ch -eq '\') { $bs++; continue }
+        if ($ch -eq '"') { [void]$sb.Append('\' * ($bs * 2 + 1)); [void]$sb.Append('"'); $bs = 0; continue }
+        if ($bs) { [void]$sb.Append('\' * $bs); $bs = 0 }
+        [void]$sb.Append($ch)
+    }
+    if ($bs) { [void]$sb.Append('\' * ($bs * 2)) }
+    [void]$sb.Append('"')
+    return $sb.ToString()
+}
+
+function Invoke-VabTimed([string]$Exe, [string[]]$Arguments, [int]$TimeoutSec) {
+    # Runs a program for at most $TimeoutSec seconds. Hypervisor calls into a guest can block for
+    # minutes when the guest cannot answer (WinRE, BSOD, guest halted in a kernel debugger).
+    # Returns Code (124 when it was ended), TimedOut and Lines.
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $Exe
+    $psi.Arguments = (($Arguments | ForEach-Object { ConvertTo-VabNativeArgument $_ }) -join ' ')
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.CreateNoWindow = $true
+    $p = [System.Diagnostics.Process]::Start($psi)
+    $psi.Arguments = ''
+    try {
+        $stdout = $p.StandardOutput.ReadToEndAsync()
+        $stderr = $p.StandardError.ReadToEndAsync()
+        if (-not $p.WaitForExit($TimeoutSec * 1000)) {
+            try { $p.Kill() } catch { }
+            return [pscustomobject]@{ Code = 124; TimedOut = $true; Lines = @("no answer within ${TimeoutSec}s") }
+        }
+        $p.WaitForExit()
+        $lines = @(($stdout.Result + $stderr.Result) -split "`r?`n" | Where-Object { $_ -ne '' })
+        return [pscustomobject]@{ Code = $p.ExitCode; TimedOut = $false; Lines = $lines }
+    } finally {
+        $p.Dispose()
+    }
+}
+
 function Assert-VabProfileName([string]$Name) {
     if ($Name -notmatch '^[A-Za-z0-9_-]{1,32}$') { throw "Invalid profile name '$Name'. Use 1 to 32 letters, digits, _ or -" }
 }
@@ -106,6 +165,8 @@ function New-VabLauncherText($cfg, [string]$GuestScript, [string]$GuestLog) {
     # Text of a tiny launcher that runs $GuestScript inside the guest, sends stdout+stderr
     # to $GuestLog and appends "RC=<exit code>". Windows: .cmd; Linux: .sh
     if ($cfg.guestOS -eq 'windows') {
+        # cmd.exe reads the launcher in the guest's own code page, so such a path would not be found.
+        if ("$GuestScript$GuestLog" -match '[^\x00-\x7F]') { throw "For a Windows guest the script name and the guest work folder must be plain ASCII ('$GuestScript')" }
         $ext = [IO.Path]::GetExtension($GuestScript).ToLowerInvariant()
         switch ($ext) {
             '.ps1' { $inner = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$GuestScript`"" }
@@ -128,6 +189,12 @@ function Assert-VabJobScriptName([string]$Leaf) {
     # x.log would be overwritten by its own log.
     if ($Leaf -match '[''"%]') { throw "Job script name must not contain a quote or % ('$Leaf')" }
     if ($Leaf -match '\.log$') { throw "Job script name must not end in .log, that is the name of its log ('$Leaf')" }
+}
+
+function Write-VabJobMarker([string]$HostLog) {
+    # Copied over the guest log before the launcher runs. Without it a launcher that never starts, or
+    # that cannot write the log, would hand back the log of an earlier job with the same name.
+    Write-VabTextFile $HostLog "vm-agent-bridge: job submitted, the launcher has not written this log yet`n"
 }
 
 function Write-VabTextFile([string]$Path, [string]$Content, [switch]$Unix) {

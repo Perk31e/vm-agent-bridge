@@ -130,7 +130,7 @@ echo 'PASS: job runs a script with the interpreter on its first line, and with /
 
 # A guest that is off or silent must end the call, with the right code. Before the fix "job"
 # waited forever here, so every call is wrapped in timeout (124 = it hung).
-for verb in "job $work/hello-job.sh" "push $work/small.txt $work/guest/x" "pull $work/guest/in.bin $work/y" "run $work/guest/hello-job.sh"; do
+for verb in "job $work/hello-job.sh" "push $work/small.txt $work/guest/x" "pull $work/guest/in.bin $work/y" "run $work/guest/hello-job.sh" reboot; do
   rc=0; VAB_STUB_POWERED_OFF=1 timeout 20 "$wrapper" $verb >/dev/null 2>&1 || rc=$?
   [ "$rc" = 10 ] || fail "'$verb' on a powered-off guest exits $rc, expected 10"
 done

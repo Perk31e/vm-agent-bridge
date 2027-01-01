@@ -47,12 +47,12 @@ try {
         $copy = 'copy /y "%FAKE_JOBLOG%" "%FAKE_DEST%" >nul'
         [IO.File]::WriteAllText($vbox, "@echo off`r`nif not `"%1`"==`"showvminfo`" goto guest`r`necho VMState=`"%FAKE_STATE%`"`r`nif `"%FAKE_STATE%`"==`"running`" echo GuestAdditionsRunLevel=2`r`nexit /b 0`r`n:guest`r`nset `"SUB=%3`"`r`n>>`"%FAKE_LOG%`" echo %SUB%`r`n${fail}if `"%SUB%`"==`"copyfrom`" $copy`r`nexit /b 0`r`n")
         # -T ws <command> ... without a login, -T ws -gu u -gp pw <command> ... with one
-        [IO.File]::WriteAllText($vmrun, "@echo off`r`nif `"%3`"==`"list`" (echo C:\fake\x.vmx& exit /b 0)`r`nif `"%3`"==`"checkToolsState`" (echo %FAKE_TOOLS%& exit /b 0)`r`nset `"SUB=%7`"`r`n>>`"%FAKE_LOG%`" echo %SUB%`r`n${fail}if `"%SUB%`"==`"directoryExistsInGuest`" echo The directory exists.`r`nif `"%SUB%`"==`"copyFileFromGuestToHost`" $copy`r`nexit /b 0`r`n")
+        [IO.File]::WriteAllText($vmrun, "@echo off`r`nif `"%3`"==`"list`" (if not `"%FAKE_STATE%`"==`"off`" echo C:\fake\x.vmx)& if `"%3`"==`"list`" exit /b 0`r`nif `"%3`"==`"checkToolsState`" (echo %FAKE_TOOLS%& exit /b 0)`r`nset `"SUB=%7`"`r`n>>`"%FAKE_LOG%`" echo %SUB%`r`n${fail}if `"%SUB%`"==`"directoryExistsInGuest`" echo The directory exists.`r`nif `"%SUB%`"==`"copyFileFromGuestToHost`" $copy`r`nexit /b 0`r`n")
     } else {
         $fail = "if [ -n `"`$FAKE_ERR`" ] && { [ -z `"`$FAKE_SUB`" ] || [ `"`$FAKE_SUB`" = `"`$SUB`" ]; }; then echo `"`$FAKE_ERR`" >&2; exit `$FAKE_RC; fi`n"
         $copy = 'cp "$FAKE_JOBLOG" "$FAKE_DEST"'
         [IO.File]::WriteAllText($vbox, "#!/bin/sh`nif [ `"`$1`" = showvminfo ]; then echo `"VMState=\`"`$FAKE_STATE\`"`"; [ `"`$FAKE_STATE`" != running ] || echo GuestAdditionsRunLevel=2; exit 0; fi`nSUB=`$3; echo `$SUB >> `"`$FAKE_LOG`"`n${fail}[ `$SUB != copyfrom ] || $copy`n")
-        [IO.File]::WriteAllText($vmrun, "#!/bin/sh`ncase `$3 in list) printf '%s\n' 'C:\fake\x.vmx'; exit 0;; checkToolsState) echo `"`$FAKE_TOOLS`"; exit 0;; esac`nSUB=`$7; echo `$SUB >> `"`$FAKE_LOG`"`n${fail}[ `$SUB != directoryExistsInGuest ] || echo 'The directory exists.'`n[ `$SUB != copyFileFromGuestToHost ] || $copy`n")
+        [IO.File]::WriteAllText($vmrun, "#!/bin/sh`ncase `$3 in list) [ `"`$FAKE_STATE`" = off ] || printf '%s\n' 'C:\fake\x.vmx'; exit 0;; checkToolsState) echo `"`$FAKE_TOOLS`"; exit 0;; esac`nSUB=`$7; echo `$SUB >> `"`$FAKE_LOG`"`n${fail}[ `$SUB != directoryExistsInGuest ] || echo 'The directory exists.'`n[ `$SUB != copyFileFromGuestToHost ] || $copy`n")
         & chmod +x $vbox $vmrun
     }
 
@@ -69,6 +69,12 @@ try {
     Invoke-Case "vbox job: the script's code, although mkdir failed" 9 4 $w @('job', $job) @{ FAKE_STATE = 'running'; FAKE_SUB = 'mkdir'; FAKE_ERR = 'VBoxManage: error: already exists'; FAKE_RC = '1' }
     Invoke-Case "vbox push: VBoxManage's own code" 5 2 $w @('push', $job, 'C:\w') @{ FAKE_STATE = 'running'; FAKE_SUB = 'copyto'; FAKE_ERR = 'VBoxManage: error: disk full'; FAKE_RC = '5' }
 
+    foreach ($a in @('push', $job, 'C:\w'), @('pull', 'C:\w\a.cmd', $dir), @('run', 'C:\w\a.cmd'), @('reboot'), @('job', $job)) {
+        Invoke-Case "vbox $($a[0]): 10 without a login when the VM is off" 10 0 $w $a @{ FAKE_STATE = 'poweroff' }
+    }
+    $odd = Join-Path $dir "$([char]0x00E4).cmd"; [IO.File]::WriteAllText($odd, "@exit /b 0`r`n")
+    Invoke-Case 'vbox job: 1 without a login for a script name that is not ASCII' 1 0 $w @('job', $odd) @{ FAKE_STATE = 'running' }
+
     $env:VMRUN = $vmrun
     $w = Join-Path $PSScriptRoot '../backends/vmware/vmrun-guest.ps1'
     Write-Config 'vmware' 'C:\fake\x.vmx'
@@ -81,7 +87,15 @@ try {
     Invoke-Case 'vmrun job: 11 after one refused login' 11 1 $w @('job', $job) @{ FAKE_ERR = 'Error: Invalid user name or password for the guest OS'; FAKE_RC = '255' }
     Invoke-Case "vmrun push: vmrun's own code" 5 1 $w @('push', $job, 'C:\w\a.cmd') @{ FAKE_ERR = 'Error: disk full'; FAKE_RC = '5' }
 
+    foreach ($a in @('push', $job, 'C:\w\a.cmd'), @('pull', 'C:\w\a.cmd', (Join-Path $dir 'p')), @('run', 'C:\w\a.cmd'), @('reboot'), @('job', $job)) {
+        Invoke-Case "vmrun $($a[0]): 10 without a login when the VM is off" 10 0 $w $a @{ FAKE_STATE = 'off' }
+    }
+    # directoryExistsInGuest, script, launcher, marker in place of an old log, run, log
+    Invoke-Case 'vmrun job: an old guest log is replaced before the launcher runs' 9 6 $w @('job', $job)
+
     if ($isWin) {
+        Write-Config 'vmware' 'C:/fake/sub/../x.vmx'
+        Invoke-Case 'vmrun status: a running VM whose path is written differently' 0 1 $w @('status') @{ FAKE_TOOLS = 'running' }
         $bad = Join-Path $dir 'bad.exe'; [IO.File]::WriteAllText($bad, 'not a program')
         $env:VMRUN = $bad
         Invoke-Case 'vmrun status: 1 when vmrun cannot be started' 1 0 $w @('status')

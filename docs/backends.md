@@ -128,6 +128,8 @@ that before the script starts.
     `OkApplicationsHealthy`. Seen live: 13 s after `reboot`, `status` still reported `Auth OK`
     because the guest had not gone down yet. Wait until the `Uptime` line of `status` has
     dropped and `Auth` is OK.
+  - `raw` exits with the exit code of the last program it ran, or `1` when a PowerShell command
+    reported an error. Text that a program writes to stderr does not count as a failure.
   - `raw` takes PowerShell text. A trailing option such as `-ErrorAction SilentlyContinue` is
     bound by the wrapper itself (it is a common parameter of the wrapper script) and never
     reaches the guest. Pass the whole command as one quoted string:
@@ -199,7 +201,7 @@ Five rules for a wrapper, all learned from bugs:
   Inside `if`, `||`, `&&` or `$( )` bash switches `set -e` off, and a failed read of the secret
   once went on to a login attempt with an empty password. The login function must refuse to call
   the hypervisor when nothing is loaded (`vab_require_auth`).
-- In `job`, replace the guest log before the launcher runs (`vab_job_marker`), stop if that
+- In `job`, replace the guest log before the launcher runs (`vab_job_marker`, `Write-VabJobMarker`), stop if that
   fails, and keep the launcher's exit code (`vab_job_result`). Otherwise a launcher that never
   starts hands back the log of an earlier job with the same name.
 - Do not write the password to a file, not even briefly. An `EXIT` trap does not always delete

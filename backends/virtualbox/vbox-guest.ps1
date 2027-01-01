@@ -67,15 +67,21 @@ function Invoke-VBoxPlain([string[]]$Arguments) {
     return @($out | ForEach-Object { "$_" })
 }
 
-function Invoke-VBoxGuest([string]$Sub, [string[]]$Arguments) {
+function Invoke-VBoxGuest([string]$Sub, [string[]]$Arguments, [int]$TimeoutSec = 0) {
     # guestcontrol <vm> <sub> --username u --passwordfile <tmp> <args>
     $cred = Get-VabCredential $cfg $Profile
     $tmp = Join-Path $cfg.credDir (".tmp-{0}-{1}.passwordfile" -f $PID, [Guid]::NewGuid().ToString('N').Substring(0, 8))
     try {
         [IO.File]::WriteAllText($tmp, $cred.GetNetworkCredential().Password, (New-Object System.Text.UTF8Encoding($false)))
-        $ErrorActionPreference = 'Continue'   # only now: a failure above must still stop the script
-        try { $out = & $vbox 'guestcontrol' $vm $Sub '--username' $cred.UserName '--passwordfile' $tmp @Arguments 2>&1 } catch { throw }
-        $script:rc = $LASTEXITCODE
+        $vbArgs = @('guestcontrol', $vm, $Sub, '--username', $cred.UserName, '--passwordfile', $tmp) + $Arguments
+        if ($TimeoutSec -gt 0) {
+            $r = Invoke-VabTimed $vbox $vbArgs $TimeoutSec
+            $script:rc = $r.Code; $out = $r.Lines
+        } else {
+            $ErrorActionPreference = 'Continue'   # only now: a failure above must still stop the script
+            try { $out = & $vbox @vbArgs 2>&1 } catch { throw }
+            $script:rc = $LASTEXITCODE
+        }
     } finally {
         if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force }
     }
@@ -90,6 +96,14 @@ function Fail([string]$What, [string[]]$Output) {
     if ($script:rc) { $code = $script:rc }
     exit $code
 }
+
+function Get-VmState {
+    $info = Invoke-VBoxPlain @('showvminfo', $vm, '--machinereadable')
+    if ($script:rc -ne 0) { Fail "showvminfo $vm" $info }
+    return "$(($info | Where-Object { $_ -like 'VMState=*' }) -replace '^VMState=', '' -replace '"', '')"
+}
+
+function Assert-VmRunning { $s = Get-VmState; if ($s -ne 'running') { Exit-VabNotRunning $vm $s } }
 
 function New-GuestDir([string]$Dir) {
     # The first login of push and job. Its failure is ignored (the directory may exist), except a
@@ -131,16 +145,17 @@ switch ($Command) {
         Write-Host ("Additions : run level {0} (2 = userland ready, 3 = desktop)" -f $ga)
         if ($state -ne 'running') { exit 10 }
         $who = if ($cfg.guestOS -eq 'windows') { @('--exe', 'C:\Windows\System32\whoami.exe', '--wait-stdout', '--', 'whoami') } else { @('--exe', '/usr/bin/id', '--wait-stdout', '--', 'id', '-un') }
-        $out = Invoke-VBoxGuest 'run' $who
+        $limit = Get-VabStatusTimeout
+        $out = Invoke-VBoxGuest 'run' $who $limit
         # 13: the Guest Additions are not ready or do not answer. Same texts as in vbox-guest.sh.
-        if ($script:rc -ne 0 -and ($out -join ' ') -match 'execution service is not (ready|available)|Guest Additions are not installed or not ready|did not respond within time') {
+        if ($script:rc -ne 0 -and ($out -join ' ') -match '^no answer within|execution service is not (ready|available)|Guest Additions are not installed or not ready|did not respond within time') {
             Write-Host ("Auth ({0}) : UNREACHABLE - {1}" -f $Profile, (($out -join ' ').Trim())); exit 13
         }
         if ($script:rc -ne 0) { Write-Host ("Auth ({0}) : FAILED - {1}" -f $Profile, (($out -join ' ').Trim())); exit 11 }
         Write-Host ("Auth ({0}) : OK ({1})" -f $Profile, (($out -join ' ').Trim()))
         if ($cfg.guestOS -eq 'windows') {
             # One more guest call, after the login has worked. Whatever it returns, status stays 0.
-            $out = Invoke-VBoxGuest 'run' @('--exe', 'C:\Windows\System32\tasklist.exe', '--wait-stdout', '--', 'tasklist', '/fo', 'csv', '/nh', '/fi', 'IMAGENAME eq explorer.exe')
+            $out = Invoke-VBoxGuest 'run' @('--exe', 'C:\Windows\System32\tasklist.exe', '--wait-stdout', '--', 'tasklist', '/fo', 'csv', '/nh', '/fi', 'IMAGENAME eq explorer.exe') $limit
             if ($script:rc -eq 0) { Write-Host ("Session   : {0}" -f (Get-VabSessionFromTasklist $out)) }
             else { Write-Host ("Session   : unknown (tasklist in the guest failed: {0})" -f (($out -join ' ').Trim())) }
         }
@@ -151,6 +166,7 @@ switch ($Command) {
         if ($Rest.Count -ne 2) { throw 'usage: push <hostPath> <guestPath>' }
         $hostPath = (Resolve-Path -LiteralPath $Rest[0]).Path
         $dir = Split-Dest $hostPath $Rest[1]
+        Assert-VmRunning
         New-GuestDir $dir
         $out = Invoke-VBoxGuest 'copyto' @('--target-directory', $dir, $hostPath)
         if ($script:rc -ne 0) { Fail "push $hostPath -> $dir" $out }
@@ -161,8 +177,9 @@ switch ($Command) {
     'pull' {
         if ($Rest.Count -ne 2) { throw 'usage: pull <guestPath> <hostPath>' }
         $hostDest = [IO.Path]::GetFullPath($Rest[1])
-        $dir = if ([IO.Path]::GetFileName($hostDest) -eq ($Rest[0].Split('\', '/')[-1])) { Split-Path -Parent $hostDest } else { $hostDest }
+        $dir = if ([IO.Path]::GetFileName($hostDest) -eq (($Rest[0] -split '[\\/]')[-1])) { Split-Path -Parent $hostDest } else { $hostDest }
         if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+        Assert-VmRunning
         $out = Invoke-VBoxGuest 'copyfrom' @('--target-directory', $dir, $Rest[0])
         if ($script:rc -ne 0) { Fail "pull $($Rest[0]) -> $dir" $out }
         Write-Host "pulled $($Rest[0]) -> $dir"
@@ -172,6 +189,7 @@ switch ($Command) {
     'run' {
         if ($Rest.Count -ne 1) { throw 'usage: run <guestScriptPath> [-NoWait]' }
         $runArgs = Get-RunArgs $Rest[0]
+        Assert-VmRunning
         if (-not $NoWait) { $runArgs = @('--wait-stdout', '--wait-stderr') + $runArgs }
         $out = Invoke-VBoxGuest 'run' $runArgs
         if ($out) { $out | ForEach-Object { Write-Host $_ } }
@@ -180,6 +198,7 @@ switch ($Command) {
 
     'reboot' {
         $rebootArgs = if ($cfg.guestOS -eq 'windows') { @('--exe', 'C:\Windows\System32\shutdown.exe', '--', 'shutdown', '/r', '/t', '0') } else { @('--exe', '/bin/sh', '--', 'sh', '-c', 'systemctl reboot || reboot') }
+        Assert-VmRunning
         $out = Invoke-VBoxGuest 'run' $rebootArgs
         if ($script:rc -ne 0) { Fail 'reboot' $out }
         Write-Host 'reboot requested. Poll "status" until Additions run level is back to 2 or 3.'
@@ -200,11 +219,10 @@ switch ($Command) {
         $hostLauncher = Join-Path $jobDir ($base + (Get-VabLauncherExtension $cfg))
         $hostLog = Join-Path $jobDir "$base.log"
 
-        New-GuestDir $cfg.guestWorkDir
         Write-VabTextFile $hostLauncher (New-VabLauncherText $cfg $guestScript $guestLog) -Unix:($cfg.guestOS -ne 'windows')
-        # The third file replaces the log of an earlier job with this name. Without it a launcher
-        # that never starts would hand back that old log as this run's result.
-        Write-VabTextFile $hostLog "vm-agent-bridge: job submitted, the launcher has not written this log yet`n"
+        Assert-VmRunning
+        New-GuestDir $cfg.guestWorkDir
+        Write-VabJobMarker $hostLog
         $out = Invoke-VBoxGuest 'copyto' @('--target-directory', $cfg.guestWorkDir, $hostScript, $hostLauncher, $hostLog)
         if ($script:rc -ne 0) { Fail 'push job files' $out }
         $out = Invoke-VBoxGuest 'run' (@('--wait-stdout', '--wait-stderr') + (Get-RunArgs $guestLauncher))

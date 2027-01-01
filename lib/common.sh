@@ -151,6 +151,8 @@ vab_shell_code() {
 vab_launcher_text() {
   local script="$1" log="$2"
   if [ "$VAB_GUEST_OS" = "windows" ]; then
+    # cmd.exe reads the launcher in the guest's own code page, so such a path would not be found.
+    [ -z "$(printf '%s' "$script$log" | LC_ALL=C tr -d ' -~')" ] || vab_die "for a Windows guest the script name and the guest work folder must be plain ASCII: $script"
     case "${script##*.}" in
       ps1) inner="powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"$script\"" ;;
       # A cmd.exe of its own: after "call", a plain "exit 6" in the script would end the launcher too.

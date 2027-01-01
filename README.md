@@ -98,12 +98,14 @@ setup) picks another stored credential.
 | `11` | VM could not be opened / authentication failed (including `Incorrect password` and a rejected `-vp` on an encrypted VM) |
 | `13` | Guest agent not running, or did not answer within the time limit |
 
+`push`, `pull`, `run`, `reboot` and `job` also exit with `10` when the VM is not running.
+
 `13` is not a credential problem: the guest may be in recovery, on a bugcheck screen, halted in a
 kernel debugger, or the host may be thrashing for memory. Look at the VM console first.
 The limit defaults to 45 s and can be changed with `VM_AGENT_BRIDGE_STATUS_TIMEOUT` (seconds).
-The limit applies only to `status`, in `vmrun-guest.ps1`, `vmrun-guest.sh` and `vbox-guest.sh`
-(the two `.sh` wrappers need `timeout` or `gtimeout` on the host; macOS ships neither, and without one the
-probe is unbounded; the PowerShell wrappers for VirtualBox and Hyper-V have no limit). `job`/`push`/`pull`/`run`/`reboot` are still unbounded. `virsh-guest.sh status` also exits `13`
+The limit applies only to `status`, in the VMware and VirtualBox wrappers (the two `.sh` wrappers need
+`timeout` or `gtimeout` on the host; macOS ships neither, and without one the probe is unbounded).
+Hyper-V has its own limit of about 30 s. `job`/`push`/`pull`/`run`/`reboot` are still unbounded. `virsh-guest.sh status` also exits `13`
 for a silent agent, after virsh's own 30 s timeout.
 
 ## Where things live
