@@ -276,8 +276,12 @@ reboots leaves the VM booting without a logon, with nothing to show why. Use
 [backends.md](backends.md)), so it stops with exit code 4 and changes nothing there. `job` passes no
 arguments: push the script first and use a small calling script as the job.
 
-Not verified on a guest yet: the logic was tested against a scratch registry key on a host
-(`tests/Test-AutologonToggleExample.ps1`); the scheduled-task part and a real boot were not.
+Verified on a disposable Windows 11 26H2 guest (VirtualBox 7.2.24), with `Disable` started from an
+elevated process in the guest and a delay of 1 minute: the next boot had no desktop session
+(`status` printed `Session : none`, while `status` and `job` still logged in), the task set the
+value back about 2 minutes after the reboot request and removed itself, and the boot after that
+logged on again. Without elevation `Disable` changed nothing (exit 4), and `Status` cannot see the
+task (`restore_task=unknown`). `Restore` was only tested against a scratch registry key.
 
 Limits of automatic logon:
 

@@ -45,7 +45,12 @@ function Test-RestoreTask {
 
 switch ($Action) {
     'Status' {
-        if (-not $SkipRestoreTask) { "restore_task=$(Test-RestoreTask)" }
+        if (-not $SkipRestoreTask) {
+            $task = Test-RestoreTask
+            $elevated = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+            # Without elevation a task of SYSTEM is not listed, so "False" would be wrong.
+            if (-not $task -and -not $elevated) { 'restore_task=unknown (needs elevation)' } else { "restore_task=$task" }
+        }
         exit 0
     }
 
