@@ -70,7 +70,7 @@ try {
     Invoke-Case 'vbox status: 13 when the guest service is not ready' 13 1 $w @('status') @{ FAKE_STATE = 'running'; FAKE_ERR = 'VBoxManage: error: The guest execution service is not ready yet'; FAKE_RC = '1' }
     Invoke-Case 'vbox job: 11 after one refused login' 11 1 $w @('job', $job) $refused
     Invoke-Case 'vbox push: 11 after one refused login' 11 1 $w @('push', $job, 'C:\w') $refused
-    Invoke-Case "vbox job: the script's code, although mkdir failed" 9 4 $w @('job', $job) @{ FAKE_STATE = 'running'; FAKE_SUB = 'mkdir'; FAKE_ERR = 'VBoxManage: error: already exists'; FAKE_RC = '1' }
+    Invoke-Case "vbox job: the script's code, although mkdir failed" 9 6 $w @('job', $job) @{ FAKE_STATE = 'running'; FAKE_SUB = 'mkdir'; FAKE_ERR = 'VBoxManage: error: already exists'; FAKE_RC = '1' }
     Invoke-Case "vbox push: VBoxManage's own code" 5 2 $w @('push', $job, 'C:\w') @{ FAKE_STATE = 'running'; FAKE_SUB = 'copyto'; FAKE_ERR = 'VBoxManage: error: disk full'; FAKE_RC = '5' }
 
     foreach ($a in @('push', $job, 'C:\w'), @('pull', 'C:\w\a.cmd', $dir), @('run', 'C:\w\a.cmd'), @('reboot'), @('job', $job)) {
@@ -78,6 +78,10 @@ try {
     }
     Invoke-Case 'vbox run: the guest code without the 32 that VBoxManage adds' 7 1 $w @('run', 'C:\w\a.cmd') @{ FAKE_STATE = 'running'; FAKE_SUB = 'run'; FAKE_ERR = 'x'; FAKE_RC = '39' }
     Invoke-Case 'vbox run: 126 for a guest code above 93' 126 1 $w @('run', 'C:\w\a.cmd') @{ FAKE_STATE = 'running'; FAKE_SUB = 'run'; FAKE_ERR = 'x'; FAKE_RC = '126' }
+    Invoke-Case 'vbox status: 13 while the guest service comes up' 13 1 $w @('status') @{ FAKE_STATE = 'running'; FAKE_ERR = 'VBoxManage: error: Error starting guest session (current status is: error)'; FAKE_RC = '1' }
+    Invoke-Case 'vbox status: 1, not 11, for any other error' 1 1 $w @('status') @{ FAKE_STATE = 'running'; FAKE_ERR = 'VBoxManage: error: something else'; FAKE_RC = '1' }
+    Invoke-Case 'vbox pull: 11 for a refused login' 11 1 $w @('pull', 'C:\w\a.cmd', $dir) $refused
+    Invoke-Case 'vbox push: a second try when the destination is a folder with a dot' 1 3 $w @('push', $job, 'C:\my.dir') @{ FAKE_STATE = 'running'; FAKE_SUB = 'copyto'; FAKE_ERR = 'VBoxManage: error: Destination already exists and is a directory'; FAKE_RC = '1' }
     $odd = Join-Path $dir "$([char]0x00E4).cmd"; [IO.File]::WriteAllText($odd, "@exit /b 0`r`n")
     Invoke-Case 'vbox job: 1 without a login for a script name that is not ASCII' 1 0 $w @('job', $odd) @{ FAKE_STATE = 'running' }
 

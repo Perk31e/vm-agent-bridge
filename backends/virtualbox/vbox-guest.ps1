@@ -88,12 +88,16 @@ function Invoke-VBoxGuest([string]$Sub, [string[]]$Arguments, [int]$TimeoutSec =
     return @($out | ForEach-Object { "$_" })
 }
 
+# VirtualBox's texts for a login that the guest refused (GuestSessionImpl.cpp; the first one seen on 7.2.24).
+$loginRefused = 'not able to logon|used to logon|VERR_AUTHENTICATION|VERR_ACCOUNT|VERR_PASSWORD'
+
 function Fail([string]$What, [string[]]$Output) {
     $text = ($Output -join "`n").Trim()
     # Without "Continue" Write-Error ends the script with 1 and the code below is never used.
     Write-Error "$What failed (VBoxManage exit $script:rc)$(if ($text) { ": $text" })" -ErrorAction Continue
     $code = 1
     if ($script:rc) { $code = $script:rc }
+    if ($text -match $loginRefused) { $code = 11 }
     exit $code
 }
 
@@ -116,7 +120,7 @@ function New-GuestDir([string]$Dir) {
     # The first login of push and job. Its failure is ignored (the directory may exist), except a
     # refused login: every further call would be one more failed login and could lock the account.
     $out = Invoke-VBoxGuest 'mkdir' @('--parents', $Dir)
-    if ($script:rc -ne 0 -and ($out -join ' ') -match 'not able to logon|used to logon|VERR_AUTHENTICATION|VERR_ACCOUNT|VERR_PASSWORD') {
+    if ($script:rc -ne 0 -and ($out -join ' ') -match $loginRefused) {
         Write-Error "The guest refused the login of profile '$Profile'; stopped after one attempt: $(($out -join ' ').Trim())" -ErrorAction Continue
         exit 11
     }
@@ -127,16 +131,28 @@ function Get-RunArgs([string]$GuestScript) {
     return @('--', '/bin/sh', $GuestScript)
 }
 
-function Split-Dest([string]$Source, [string]$Dest) {
-    # VBoxManage keeps the file name; return the directory part of $Dest, validating the leaf.
-    $srcLeaf = [IO.Path]::GetFileName($Source)
-    $destLeaf = if ($cfg.guestOS -eq 'windows') { $Dest.Split('\')[-1] } else { $Dest.Split('/')[-1] }
-    if ($destLeaf -eq $srcLeaf) {
-        $dir = $Dest.Substring(0, $Dest.Length - $destLeaf.Length).TrimEnd('\', '/')
-        return $dir
+function Resolve-CopyDest([string]$Source, [string]$Dest, [string]$Sep, [bool]$IsDir) {
+    # The full file name to copy to. VBoxManage 7.2 takes its destination as a file name and refuses
+    # an existing folder, so the wrapper never passes a folder. A folder is: an existing one
+    # ($IsDir), a name that ends with a separator, or a last part without an extension that is not
+    # the name of the source. Everything else is a file name.
+    $leaf = ($Source -split '[\\/]')[-1]
+    $last = ($Dest -split '[\\/]')[-1]
+    if ($IsDir -or $last -eq '' -or ($last -ne $leaf -and -not [IO.Path]::HasExtension($last))) {
+        return $Dest.TrimEnd('\', '/') + $Sep + $leaf
     }
-    if (-not [IO.Path]::HasExtension($destLeaf)) { return $Dest }  # treat as directory
-    throw "VirtualBox copies keep the file name; destination must end with '$srcLeaf' or be a directory (got '$Dest')"
+    return $Dest
+}
+
+function Get-ParentDir([string]$Path, [string]$Sep) {
+    $dir = ($Path -replace '[^\\/]+$', '').TrimEnd('\', '/')
+    if ($dir -eq '' -or $dir -match '^[A-Za-z]:$') { $dir += $Sep }
+    return $dir
+}
+
+function Copy-ToGuest([string]$Source, [string]$GuestFile) {
+    $out = Invoke-VBoxGuest 'copyto' @('--target-directory', $GuestFile, $Source)
+    if ($script:rc -ne 0) { Fail "push $Source -> $GuestFile" $out }
 }
 
 switch ($Command) {
@@ -162,10 +178,12 @@ switch ($Command) {
         $limit = Get-VabStatusTimeout
         $out = Invoke-VBoxGuest 'run' $who $limit
         # 13: the Guest Additions are not ready or do not answer. Same texts as in vbox-guest.sh.
-        if ($script:rc -ne 0 -and ($out -join ' ') -match '^no answer within|execution service is not (ready|available)|Guest Additions are not installed or not ready|did not respond within time') {
+        if ($script:rc -ne 0 -and ($out -join ' ') -match '^no answer within|execution service is not (ready|available)|Guest Additions are not installed or not ready|did not respond within time|Error starting guest session \(current status is') {
             Write-Host ("Auth ({0}) : UNREACHABLE - {1}" -f $Profile, (($out -join ' ').Trim())); exit 13
         }
-        if ($script:rc -ne 0) { Write-Host ("Auth ({0}) : FAILED - {1}" -f $Profile, (($out -join ' ').Trim())); exit 11 }
+        # 11 tells the caller not to try again, so only a refused login gives it.
+        if ($script:rc -ne 0 -and ($out -join ' ') -match $loginRefused) { Write-Host ("Auth ({0}) : FAILED - {1}" -f $Profile, (($out -join ' ').Trim())); exit 11 }
+        if ($script:rc -ne 0) { Write-Host ("Auth ({0}) : UNKNOWN - VBoxManage exit {1}: {2}" -f $Profile, $script:rc, (($out -join ' ').Trim())); exit 1 }
         Write-Host ("Auth ({0}) : OK ({1})" -f $Profile, (($out -join ' ').Trim()))
         if ($cfg.guestOS -eq 'windows') {
             # One more guest call, after the login has worked. Whatever it returns, status stays 0.
@@ -179,24 +197,30 @@ switch ($Command) {
     'push' {
         if ($Rest.Count -ne 2) { throw 'usage: push <hostPath> <guestPath>' }
         $hostPath = (Resolve-Path -LiteralPath $Rest[0]).Path
-        $dir = Split-Dest $hostPath $Rest[1]
+        $sep = if ($cfg.guestOS -eq 'windows') { '\' } else { '/' }
+        $dest = Resolve-CopyDest $hostPath $Rest[1] $sep $false
         Assert-VmRunning
-        New-GuestDir $dir
-        $out = Invoke-VBoxGuest 'copyto' @('--target-directory', $dir, $hostPath)
-        if ($script:rc -ne 0) { Fail "push $hostPath -> $dir" $out }
-        Write-Host "pushed $hostPath -> $dir"
+        New-GuestDir (Get-ParentDir $dest $sep)
+        $out = Invoke-VBoxGuest 'copyto' @('--target-directory', $dest, $hostPath)
+        if ($script:rc -ne 0 -and ($out -join ' ') -match 'already exists and is a directory') {
+            $dest = Resolve-CopyDest $hostPath $dest $sep $true   # a folder such as C:\my.dir
+            $out = Invoke-VBoxGuest 'copyto' @('--target-directory', $dest, $hostPath)
+        }
+        if ($script:rc -ne 0) { Fail "push $hostPath -> $dest" $out }
+        Write-Host "pushed $hostPath -> $dest"
         exit 0
     }
 
     'pull' {
         if ($Rest.Count -ne 2) { throw 'usage: pull <guestPath> <hostPath>' }
         $hostDest = [IO.Path]::GetFullPath($Rest[1])
-        $dir = if ([IO.Path]::GetFileName($hostDest) -eq (($Rest[0] -split '[\\/]')[-1])) { Split-Path -Parent $hostDest } else { $hostDest }
+        $dest = Resolve-CopyDest $Rest[0] $hostDest ([string][IO.Path]::DirectorySeparatorChar) (Test-Path -LiteralPath $hostDest -PathType Container)
+        $dir = Split-Path -Parent $dest
         if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
         Assert-VmRunning
-        $out = Invoke-VBoxGuest 'copyfrom' @('--target-directory', $dir, $Rest[0])
-        if ($script:rc -ne 0) { Fail "pull $($Rest[0]) -> $dir" $out }
-        Write-Host "pulled $($Rest[0]) -> $dir"
+        $out = Invoke-VBoxGuest 'copyfrom' @('--target-directory', $dest, $Rest[0])
+        if ($script:rc -ne 0) { Fail "pull $($Rest[0]) -> $dest" $out }
+        Write-Host "pulled $($Rest[0]) -> $dest"
         exit 0
     }
 
@@ -239,12 +263,13 @@ switch ($Command) {
         Assert-VmRunning
         New-GuestDir $cfg.guestWorkDir
         Write-VabJobMarker $hostLog
-        $out = Invoke-VBoxGuest 'copyto' @('--target-directory', $cfg.guestWorkDir, $hostScript, $hostLauncher, $hostLog)
-        if ($script:rc -ne 0) { Fail 'push job files' $out }
+        Copy-ToGuest $hostScript $guestScript
+        Copy-ToGuest $hostLauncher $guestLauncher
+        Copy-ToGuest $hostLog $guestLog
         $out = Invoke-VBoxGuest 'run' (@('--wait-stdout', '--wait-stderr') + (Get-RunArgs $guestLauncher))
         if ($script:rc -ne 0) { Write-Warning "The launcher call returned $($script:rc): $(($out -join ' ').Trim())" }
         if (Test-Path -LiteralPath $hostLog) { Remove-Item -LiteralPath $hostLog -Force }
-        $out = Invoke-VBoxGuest 'copyfrom' @('--target-directory', $jobDir, $guestLog)
+        $out = Invoke-VBoxGuest 'copyfrom' @('--target-directory', $hostLog, $guestLog)
         if ($script:rc -ne 0) { Fail "pull $guestLog" $out }
         Complete-VabJob $leaf $guestLog $hostLog
     }

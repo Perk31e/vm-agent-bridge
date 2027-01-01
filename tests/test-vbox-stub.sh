@@ -29,12 +29,10 @@ echo "$sub pw=$p from=${pwf:-none} args=$*" >> "$STUB_LOG"
 [ "$pw" = dummy ] || { echo 'VBoxManage: error: The specified user was not able to logon on guest' >&2; exit 1; }
 case "$sub" in
   mkdir) [ "$1" = --parents ] && shift; mkdir -p "$1" ;;
-  copyto) shift; d="$1"; shift
-    for f in "$@"; do
-      case "$f" in *.log) [ "${STUB_LOGCOPY:-}" = fail ] && { echo 'VBoxManage: error: stub refuses to copy the log' >&2; exit 1; } ;; esac
-      cp "$f" "$d/"
-    done ;;
-  copyfrom) shift; cp "$2" "$1/" ;;
+  copyto|copyfrom)   # as 7.2.24: --target-directory is the name of the new file
+    case "$3" in *.log) [ "$sub" = copyfrom ] || [ "${STUB_LOGCOPY:-}" != fail ] || { echo 'VBoxManage: error: stub refuses to copy the log' >&2; exit 1; } ;; esac
+    [ ! -d "$2" ] || { echo "VBoxManage: error: Destination \"$2\" on the guest already exists and is a directory" >&2; exit 1; }
+    cp "$3" "$2" ;;
   run|start)
     exe=""
     while [ $# -gt 0 ]; do case "$1" in --exe) exe="$2"; shift 2;; --wait-stdout|--wait-stderr) shift;; --) shift; break;; *) break;; esac; done
@@ -170,6 +168,18 @@ rm -f "$T/creds/.tmp-passwordfile.new"
 head -c 100000 /dev/urandom > "$T/b"
 call "$w" push "$T/b" "$g"; r1=$rc; call "$w" pull "$g/b" "$T/dl"
 check "push and pull round-trip" '[ $r1 = 0 ] && [ $rc = 0 ] && cmp -s "$T/b" "$T/dl/b"'
+mkdir -p "$g/my.dir"; echo 1 > "$T/n.txt"
+for c in "$g/new.txt:$g/new.txt" "$g/made:$g/made/n.txt" "$g/made2/:$g/made2/n.txt" "$g/my.dir:$g/my.dir/n.txt" "$g/p/n.txt:$g/p/n.txt" "$g/p/q.txt:$g/p/q.txt"; do
+  call "$w" push "$T/n.txt" "${c%%:*}"; check "push n.txt ${c%%:*}: lands as ${c#*:}" '[ $rc = 0 ] && [ -f "${c#*:}" ] && grep -q "^pushed .* -> ${c#*:}\$" <<<"$out"'
+done
+mkdir -p "$T/h.dir"
+for c in "$T/h/new.txt:$T/h/new.txt" "$T/h/made:$T/h/made/n.txt" "$T/h.dir:$T/h.dir/n.txt" "$T/h/n.txt:$T/h/n.txt"; do
+  call "$w" pull "$g/p/n.txt" "${c%%:*}"; check "pull n.txt ${c%%:*}: lands as ${c#*:}" '[ $rc = 0 ] && [ -f "${c#*:}" ]'
+done
+(cd "$T/h" && "$w" pull "$g/p/n.txt" rel.txt) >/dev/null 2>&1; check "pull to a relative name" '[ -f "$T/h/rel.txt" ]'
+STUB_SECRET=wrong call "$w" pull "$g/b" "$T/dl"; check "pull: 11 for a refused login" '[ $rc = 11 ]'
+STUB_ERR='Error starting guest session (current status is: error)' call "$w" status; check "status: 13 while the guest service comes up" '[ $rc = 13 ]'
+STUB_ERR='something else' call "$w" status; check "status: 1, not 11, for any other error" '[ $rc = 1 ]'
 STUB_MODE=off call "$w" push "$T/b" "$g"; check "push: 10 when the VM is off" '[ $rc = 10 ] && no_login'
 printf 'exit 4\n' > "$g/r.sh"; call "$w" run "$g/r.sh"; check "run: returns the exit code (4)" '[ $rc = 4 ]'
 

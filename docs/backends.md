@@ -89,18 +89,25 @@ a parameter that does not exist, because Windows reports those before the script
   password through a pipe. The manual names it only for `unattended`. It is in the source of 7.1,
   and a real VBoxManage 7.0.16 was seen reading the password from stdin for `run`, `mkdir`,
   `copyto`, `copyfrom` and `stat` (no VM was running). Nothing on the command line.
-- **Refused login:** in `vbox-guest.sh`, `job` and `push` stop with `11` after the first refused
-  login, so a wrong password costs one attempt per call and not several. This rests on the text
-  of VBoxManage's error message and was only tried with a fake `VBoxManage`. `vmrun-guest.sh job`
-  does the same.
+- **Refused login:** `status`, `push`, `pull` and `job` give `11` after one refused login, so a
+  wrong password costs one attempt per call and not several. This rests on VBoxManage's text
+  ("The specified user was not able to logon on guest", seen on 7.2.24 for a wrong or empty
+  password and for an unknown user). `status` gives `1` for an error it does not know, not `11`.
+  `vmrun-guest.sh job` also stops after one refused login.
+- **Administrator accounts get no elevation.** With UAC on, a program started for a member of
+  `Administrators` runs with the filtered token (medium integrity): `net session` and
+  `New-LocalUser` were refused. A `-Profile admin` job that needs elevation fails for that reason,
+  not because of the credential. Hyper-V (PowerShell Direct) does not have this limit.
 - **Quirks:**
   - `status` tells `13` from `11` by VirtualBox's English messages. VirtualBox 7.x translates them
     into Russian and Turkish only (7.1 source), and it takes the language from its own setting or
     from the already running VBoxSVC, so `LC_ALL=C` on the wrapper would not be enough. With
-    those two languages an unreachable guest shows as `11`.
+    those two languages an unreachable guest or a refused login shows as `1`.
   - While the VM is starting or its saved state is being restored, `status` gives `13`, not `10`.
-  - `copyto`/`copyfrom` keep the source file name and take `--target-directory`. `push`/`pull`
-    therefore require the destination to end with the same file name or to be a directory.
+  - `copyto`/`copyfrom` of 7.2.24 take `--target-directory` as the name of the new file and refuse
+    an existing folder. The wrappers therefore always pass a full file name. In `push` and `pull` a
+    destination is a folder when it exists as one, ends with a separator, or has a last part
+    without an extension that is not the name of the source; otherwise it is the new file name.
   - Give the absolute path as the first word after `--` and leave `--exe` out. With `--exe`, 7.2.24
     hands every word after `--` to the program as an argument, so a repeated program name arrives
     as an extra one (`whoami whoami` fails).
