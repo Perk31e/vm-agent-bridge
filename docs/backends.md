@@ -89,7 +89,7 @@ a parameter that does not exist, because Windows reports those before the script
   password through a pipe. The manual names it only for `unattended`. It is in the source of 7.1,
   and a real VBoxManage 7.0.16 was seen reading the password from stdin for `run`, `mkdir`,
   `copyto`, `copyfrom` and `stat` (no VM was running). Nothing on the command line.
-- **Refused login:** `status`, `push`, `pull` and `job` give `11` after one refused login, so a
+- **Refused login:** `status`, `push`, `pull`, `run` and `job` give `11` after one refused login, so a
   wrong password costs one attempt per call and not several. This rests on VBoxManage's text
   ("The specified user was not able to logon on guest", seen on 7.2.24 for a wrong or empty
   password and for an unknown user). `status` gives `1` for an error it does not know, not `11`.
@@ -113,6 +113,9 @@ a parameter that does not exist, because Windows reports those before the script
     as an extra one (`whoami whoami` fails).
   - `--wait-stdout --wait-stderr` streams output. `guestcontrol run` always waits for the program;
     only `start` returns at once, so `run --no-wait` uses that.
+  - `powershell.exe -File vbox-guest.ps1 raw run ... -- prog` stops with "parameter name '' is
+    ambiguous": PowerShell takes the `--` for itself. Leave it out, or call the script from a
+    PowerShell session.
   - `guestcontrol run` returns the guest's exit code plus 32, and 126 for every code above 93. The
     wrappers subtract the 32. `job` reads the code from the log and has no such limit.
   - Reboot is done inside the guest (`shutdown /r /t 0` or `systemctl reboot`); on Linux that

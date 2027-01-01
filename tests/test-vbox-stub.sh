@@ -182,6 +182,10 @@ STUB_ERR='Error starting guest session (current status is: error)' call "$w" sta
 STUB_ERR='something else' call "$w" status; check "status: 1, not 11, for any other error" '[ $rc = 1 ]'
 STUB_MODE=off call "$w" push "$T/b" "$g"; check "push: 10 when the VM is off" '[ $rc = 10 ] && no_login'
 printf 'exit 4\n' > "$g/r.sh"; call "$w" run "$g/r.sh"; check "run: returns the exit code (4)" '[ $rc = 4 ]'
+STUB_SECRET=wrong call "$w" run "$g/r.sh"; check "run: 11 after one refused login, with the message" '[ $rc = 11 ] && grep -q "not able to logon" <<<"$out" && [ "$(wc -l < "$STUB_LOG")" -eq 1 ]'
+STUB_SECRET=wrong call "$w" run "$g/r.sh" --no-wait; check "run --no-wait: 11 for a refused login" '[ $rc = 11 ]'
+printf 'echo out; echo "not able to logon" >&2; exit 1\n' > "$g/r.sh"; o="$("$w" run "$g/r.sh" 2>"$T/err")"; r1=$?
+check "run: both streams arrive, and a guest script's own 1 stays 1" '[ $r1 = 1 ] && [ "$o" = out ] && [ "$(cat "$T/err")" = "not able to logon" ]'
 
 printf 'exit 200\n' > "$g/r.sh"; call "$w" run "$g/r.sh"; check "run: 126 and a hint for a code above 93" '[ $rc = 126 ] && grep -q "above 93" <<<"$out"'
 printf 'sleep 1; echo x > "%s/nw"\n' "$g" > "$g/nw.sh"; call "$w" run "$g/nw.sh" --no-wait; r1=$rc; early=no; [ ! -e "$g/nw" ] || early=yes; sleep 2

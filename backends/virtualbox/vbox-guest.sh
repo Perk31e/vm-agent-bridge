@@ -162,8 +162,12 @@ case "$cmd" in
          require_running; vab_load_auth "$profile"
          run_args "${args[0]}"
          # Only "start" returns at once; "run" waits for the end of the program even without --wait-*.
-         if [ "$no_wait" = 1 ]; then vbox_guest start "${ra[@]}"; exit; fi
-         rc=0; vbox_guest run --wait-stdout --wait-stderr "${ra[@]}" || rc=$?
+         if [ "$no_wait" = 1 ]; then ra=(start "${ra[@]}"); else ra=(run --wait-stdout --wait-stderr "${ra[@]}"); fi
+         # stdout goes straight through (fd 3). stderr does too (fd 4), and is kept to look for a
+         # refused login.
+         rc=0; { err="$( { vbox_guest "${ra[@]}" 2>&1 1>&3 3>&- 4>&- | while IFS= read -r l || [ -n "$l" ]; do printf '%s\n' "$l" >&4; printf '%s\n' "$l"; done; exit "${PIPESTATUS[0]}"; } )" || rc=$?; } 3>&1 4>&2
+         # 1 is VBoxManage's own error: a guest code of 1 arrives as 33.
+         if [ "$rc" = 1 ] && grep -Eqi "$login_refused" <<<"$err"; then exit 11; fi
          exit "$(run_code "$rc")" ;;
   reboot)
     require_running; vab_load_auth "$profile"

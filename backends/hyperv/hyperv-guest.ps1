@@ -145,7 +145,7 @@ switch ($Command) {
                 } else {
                     $lines = & cmd.exe /c $p 2>&1
                 }
-                [pscustomobject]@{ VabExitCode = $LASTEXITCODE; VabLines = @($lines | ForEach-Object { "$_" }) }
+                [pscustomobject]@{ VabExitCode = $LASTEXITCODE; VabLines = @($lines | ForEach-Object { "$_" -replace '^System\.Management\.Automation\.RemoteException$', '' }) }
             }
             if ($NoWait) {
                 # A background job would be torn down with the session in "finally" below. A process
@@ -239,7 +239,7 @@ switch ($Command) {
             $items = @(& ([scriptblock]::Create($t)) 2>&1 | ForEach-Object {
                 if ($_ -is [System.Management.Automation.ErrorRecord]) {
                     if ($_.FullyQualifiedErrorId -notlike 'NativeCommandError*') { $failed = $true }
-                    "$_"
+                    "$_" -replace '^System\.Management\.Automation\.RemoteException$', ''
                 } else { $_ }
             })
             $code = $global:LASTEXITCODE

@@ -86,7 +86,7 @@ function Invoke-VmrunProcess([string[]]$Arguments, [string]$GuestUser, [string]$
         $encryptionPw = $null
         $vmArgs = $null
     }
-    return @($out | ForEach-Object { "$_" })
+    return @($out | ConvertTo-VabLine)
 }
 
 function Invoke-VmrunPlain([string[]]$Arguments, [int]$TimeoutSec = 0) {

@@ -8,6 +8,13 @@ Set-StrictMode -Version 2.0
 # try: a container without culture data has no 'en-US', but speaks English already.
 try { [Threading.Thread]::CurrentThread.CurrentUICulture = [Globalization.CultureInfo]'en-US' } catch { }
 
+filter ConvertTo-VabLine {
+    # Text of one output line. An empty line that a program writes to stderr arrives as an error
+    # record without a message, which prints as its type name.
+    $t = "$_"
+    if ($t -eq 'System.Management.Automation.RemoteException') { '' } else { $t }
+}
+
 function Assert-VabChoice([string]$What, [string]$Value, [string[]]$Allowed) {
     if ($Allowed -notcontains $Value) { throw "Unknown $What '$Value'. Use one of: $($Allowed -join ', ')" }
 }

@@ -64,7 +64,7 @@ function Invoke-VBoxPlain([string[]]$Arguments) {
     # catch/throw: a VBoxManage that cannot be started must still stop the script.
     try { $out = & $vbox @Arguments 2>&1 } catch { throw }
     $script:rc = $LASTEXITCODE
-    return @($out | ForEach-Object { "$_" })
+    return @($out | ConvertTo-VabLine)
 }
 
 function Invoke-VBoxGuest([string]$Sub, [string[]]$Arguments, [int]$TimeoutSec = 0) {
@@ -85,7 +85,7 @@ function Invoke-VBoxGuest([string]$Sub, [string[]]$Arguments, [int]$TimeoutSec =
     } finally {
         if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force }
     }
-    return @($out | ForEach-Object { "$_" })
+    return @($out | ConvertTo-VabLine)
 }
 
 # VirtualBox's texts for a login that the guest refused (GuestSessionImpl.cpp; the first one seen on 7.2.24).
@@ -232,6 +232,8 @@ switch ($Command) {
         if ($NoWait) { $out = Invoke-VBoxGuest 'start' $runArgs }
         else { $out = Invoke-VBoxGuest 'run' (@('--wait-stdout', '--wait-stderr') + $runArgs) }
         if ($out) { $out | ForEach-Object { Write-Host $_ } }
+        # 1 is VBoxManage's own error: a guest code of 1 arrives as 33.
+        if ($script:rc -eq 1 -and ($out -join ' ') -match $loginRefused) { exit 11 }
         exit (ConvertFrom-VBoxRunCode $script:rc)
     }
 
