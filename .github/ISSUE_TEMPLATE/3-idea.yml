@@ -1,0 +1,18 @@
+name: Idea
+description: A new feature, backend or option
+title: "idea: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: "**Remove every password and private name first.** English or Korean is fine. 한국어로 쓰셔도 됩니다."
+  - type: textarea
+    id: problem
+    attributes:
+      label: What do you want to do that is not possible now?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could it work?

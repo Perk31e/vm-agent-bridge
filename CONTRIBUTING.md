@@ -6,6 +6,34 @@ See the status column and the TODO list in the [README](README.md).
 
 You may write issues and pull requests in English or Korean. 이슈와 PR은 한국어로 쓰셔도 됩니다.
 
+## Show what kind of contribution it is
+
+**Pull requests and commits** start with a type, and with the area in brackets if there is one:
+
+```
+fix(virtualbox): wait until the guest answers
+docs: explain exit code 13
+```
+
+| Type | Use it for | Label |
+|---|---|---|
+| `fix` | a bug in a script | `bug` |
+| `feat` | something new: an option, a verb, a backend | `enhancement` |
+| `docs` | README, `docs/`, `PROMPT.md`, pictures | `documentation` |
+| `test` | only tests | `tests` |
+| `ci` | the GitHub workflows | `ci` |
+| `refactor` | other script changes that leave the behaviour as it is | `refactor` |
+
+Areas: `vmware`, `virtualbox`, `hyperv`, `libvirt`, `setup`, `examples`.
+
+Add `!` before the colon if existing users have to change something, for example
+`feat(vmware)!: …`, and say what in the text.
+
+A workflow reads the title of a pull request and sets the labels. You do not have to set them, and
+a title in another form does not block anything: a maintainer corrects it.
+
+**Issues** have a form for each kind: bug report, test report, idea.
+
 ## Never post a password
 
 - Remove passwords, and names you want to keep private, from every log and screenshot.
@@ -72,7 +100,7 @@ not check. "Not tested with a real VM" is fine, as long as it is written down.
 
 ## Pull requests
 
-- One topic per pull request, with a short text on what was wrong and what changes.
+- One topic per pull request. The template asks what was wrong, what changes and how you checked it.
 - Code written with an AI agent is welcome. You are responsible for it: read it and test it before
   you open the pull request.
 - Contributions are published under the [MIT license](LICENSE) of this repository.
