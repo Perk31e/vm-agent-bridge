@@ -166,6 +166,12 @@ case "$cmd" in
     vab_job_result "$host_log" "$run_rc" ;;
   raw)   [ ${#args[@]} -ge 1 ] || vab_die "usage: raw <vmrunCommand> [args...]"
          vab_load_auth "$profile"
+         if [ "${args[0]}" = start ]; then
+           # Through a file: the VMware window stays open and would hold a pipe of the caller open.
+           f="$(mktemp)"; trap 'rm -f "$f"' EXIT
+           rc=0; vmrun_auth "${args[0]}" "$VAB_VM" "${args[@]:1}" </dev/null >"$f" 2>&1 || rc=$?
+           cat "$f"; exit "$rc"
+         fi
          vmrun_auth "${args[0]}" "$VAB_VM" "${args[@]:1}" ;;
   *) vab_die "unknown verb '$cmd'" ;;
 esac

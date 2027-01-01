@@ -307,6 +307,7 @@ switch ($Command) {
         # PowerShell takes vmrun's own -noWait for the switch of this script; hand it on.
         if ($NoWait) { $vmArgs += '-noWait' }
         if ($Rest.Count -gt 1) { $vmArgs += $Rest[1..($Rest.Count - 1)] }
+        if ($Rest[0] -eq 'start') { Disable-VabHandleInheritance }
         $out = Invoke-VmrunAuth $vmArgs
         # Copy the exit code: $script:rc is the same variable in script scope, and the guard's
         # vmrun list probe below would overwrite it.

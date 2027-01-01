@@ -80,18 +80,52 @@ function Invoke-VabTimed([string]$Exe, [string[]]$Arguments, [int]$TimeoutSec) {
     $p = [System.Diagnostics.Process]::Start($psi)
     $psi.Arguments = ''
     try {
-        $stdout = $p.StandardOutput.ReadToEndAsync()
-        $stderr = $p.StandardError.ReadToEndAsync()
-        if ($TimeoutSec -gt 0 -and -not $p.WaitForExit($TimeoutSec * 1000)) {
-            try { $p.Kill() } catch { }
-            return [pscustomobject]@{ Code = 124; TimedOut = $true; Lines = @("no answer within ${TimeoutSec}s") }
+        # Not ReadToEnd: a program that outlives $Exe can hold the pipes open. "vmrun start ... gui"
+        # leaves the VMware window running, and ReadToEnd would wait until somebody closes it.
+        $streams = @($p.StandardOutput, $p.StandardError | ForEach-Object {
+            @{ Reader = $_; Buffer = (New-Object char[] 4096); Text = (New-Object Text.StringBuilder); Task = $null; Open = $true }
+        })
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        $quiet = $null   # since $Exe has ended: time of the last output
+        while ($true) {
+            $waiting = @($streams | Where-Object { $_.Open })
+            foreach ($s in $waiting) { if ($null -eq $s.Task) { $s.Task = $s.Reader.ReadAsync($s.Buffer, 0, 4096) } }
+            $got = $false
+            if ($waiting) { [void][Threading.Tasks.Task]::WaitAny([Threading.Tasks.Task[]]@($waiting | ForEach-Object { $_.Task }), 200) }
+            else { [void]$p.WaitForExit(200) }
+            foreach ($s in $waiting) {
+                if (-not $s.Task.IsCompleted) { continue }
+                $n = $s.Task.Result
+                $s.Task = $null; $got = $true
+                if ($n -gt 0) { [void]$s.Text.Append($s.Buffer, 0, $n) } else { $s.Open = $false }
+            }
+            if ($p.HasExited) {
+                if (-not $waiting) { break }
+                if ($got -or $null -eq $quiet) { $quiet = $clock.ElapsedMilliseconds }
+                elseif ($clock.ElapsedMilliseconds - $quiet -gt 2000) { break }
+            } elseif ($TimeoutSec -gt 0 -and $clock.ElapsedMilliseconds -gt $TimeoutSec * 1000) {
+                try { $p.Kill() } catch { }
+                return [pscustomobject]@{ Code = 124; TimedOut = $true; Lines = @("no answer within ${TimeoutSec}s") }
+            }
         }
-        $p.WaitForExit()
-        $lines = @(($stdout.Result + $stderr.Result) -split "`r?`n" | Where-Object { $_ -ne '' })
+        $lines = @(($streams[0].Text.ToString() + $streams[1].Text.ToString()) -split "`r?`n" | Where-Object { $_ -ne '' })
         return [pscustomobject]@{ Code = $p.ExitCode; TimedOut = $false; Lines = $lines }
     } finally {
         $p.Dispose()
     }
+}
+
+function Disable-VabHandleInheritance {
+    # A program that stays open, such as the VMware window, would otherwise inherit the output of
+    # this script, and a caller that reads it through a pipe would wait until the window is closed.
+    if ($env:OS -ne 'Windows_NT') { return }
+    try {
+        $k = Add-Type -Namespace VabNative -Name Handles -PassThru -MemberDefinition @'
+[DllImport("kernel32.dll")] public static extern IntPtr GetStdHandle(int id);
+[DllImport("kernel32.dll")] public static extern bool SetHandleInformation(IntPtr handle, uint mask, uint flags);
+'@
+        foreach ($id in -10, -11, -12) { [void]$k::SetHandleInformation($k::GetStdHandle($id), 1, 0) }
+    } catch { Write-Verbose "handles stay inheritable: $($_.Exception.Message)" }
 }
 
 function Assert-VabProfileName([string]$Name) {
