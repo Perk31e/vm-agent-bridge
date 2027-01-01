@@ -158,9 +158,20 @@ VM이 꺼져 있으면 `push`, `pull`, `run`, `reboot`, `job`도 `10`을 반환�
   그 컴퓨터에는 VM이 없어서 하이퍼바이저 명령은 가짜 프로그램으로 대신합니다. 따라서 자동 시험 통과가
   실제 VM에서 동작한다는 뜻은 아닙니다.
 
-## TODO와 미결정 사항
+## TODO와 미결정 사항 (7/9 해결)
 
 잠정적이거나 아직 검증되지 않은 항목입니다. 테스트를 계속하면서 다시 판단합니다.
+
+### 남은 것
+
+- [ ] **실제 VM에서 `vbox-guest.sh` 확인.** Windows 11과 Ubuntu 26.04 게스트에서 확인한 `.ps1` 래퍼와 같은
+      호출을 하지만, 실제 `VBoxManage`로 실행해 본 적은 없습니다.
+- [ ] **`vmrun-guest.sh`에서 아직 확인하지 못한 것.** macOS(Fusion과 키체인 경로), `.sh` 래퍼로
+      다루는 Windows 게스트, 있는 게스트 계정에 틀린 비밀번호로 로그인하는 경우, 암호화 게스트의
+      재부팅 전체 과정.
+
+<details>
+<summary><b>해결한 것 (7)</b></summary>
 
 - [x] **`examples/autologon-test-toggle.ps1`의 실제 게스트 검증.** Windows 11 게스트에서 끄기, 로그온 없는
       부팅, 값을 되돌리는 예약 작업, 그다음 부팅의 로그온까지 확인했습니다. `-Action Restore`는 임시
@@ -175,8 +186,6 @@ VM이 꺼져 있으면 `push`, `pull`, `run`, `reboot`, `job`도 `10`을 반환�
       내용은 여전히 `examples/check-interactive-session.ps1`로 확인합니다.
 - [x] **실제 VirtualBox와 Hyper-V 게스트에서 종료 코드 13 확인.** 둘 다 확인했습니다. VirtualBox는 VM이
       켜지는 중, Guest Additions가 응답하기 전, 재시작 중에, Hyper-V는 재시작 중에 나왔습니다.
-- [ ] **실제 VM에서 `vbox-guest.sh` 확인.** Windows 11과 Ubuntu 26.04 게스트에서 확인한 `.ps1` 래퍼와 같은
-      호출을 하지만, 실제 `VBoxManage`로 실행해 본 적은 없습니다.
 - [x] **`vmrun-guest.sh run`: 게스트 프로그램이 실패하면 Linux의 `vmrun`은 어떤 종료 코드를
       돌려주는가.** 게스트 프로그램의 코드를 그대로 돌려줍니다. 7로 끝나는 스크립트에서
       `Guest program exited with non-zero exit code: 7`과 종료 코드 7이 나왔습니다(Workstation 26.5).
@@ -189,11 +198,10 @@ VM이 꺼져 있으면 `push`, `pull`, `run`, `reboot`, `job`도 `10`을 반환�
       `vmrun`으로 설정 스크립트를 실행한 뒤, 켜진 암호화 게스트에서 시작, `status`, `push`, `pull`,
       `run`, `run --no-wait`, `job`을 확인했습니다. `vmEncryption` 항목이 없으면 `status`는 11과
       `A password is required for this operation`으로 끝납니다.
-- [ ] **`vmrun-guest.sh`에서 아직 확인하지 못한 것.** macOS(Fusion과 키체인 경로), `.sh` 래퍼로
-      다루는 Windows 게스트, 있는 게스트 계정에 틀린 비밀번호로 로그인하는 경우, 암호화 게스트의
-      재부팅 전체 과정.
 
-앞의 세 항목의 배경: `docs/known-issues.md` 8번.
+해결한 것 중 앞의 세 항목의 배경: `docs/known-issues.md` 8번.
+
+</details>
 
 ## 기여하기
 

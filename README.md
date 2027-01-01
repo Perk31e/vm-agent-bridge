@@ -188,9 +188,20 @@ docs/                     credential model, backends, known issues, case study
   machines. Those machines have no VM, so fake programs stand in for the hypervisor commands. A
   green test run therefore does not prove that a change works with a real VM.
 
-## TODO and open decisions
+## TODO and open decisions (7 of 9 resolved)
 
 Things that are provisional or not verified yet. Revisit them as testing goes on.
+
+### Still open
+
+- [ ] **`vbox-guest.sh` with a real VM.** It makes the same calls as the `.ps1` wrapper, which was
+      checked on Windows 11 and Ubuntu 26.04 guests, but it has never met a real `VBoxManage`.
+- [ ] **`vmrun-guest.sh`, what is still unchecked.** macOS (Fusion and the Keychain path), a
+      Windows guest through the `.sh` wrapper, a login with a wrong password for an existing
+      guest account, and a full reboot cycle of an encrypted guest.
+
+<details>
+<summary><b>Resolved (7)</b></summary>
 
 - [x] **Verify `examples/autologon-test-toggle.ps1` on a real guest.** Done on a Windows 11 guest:
       switching off, a boot without a logon, the task that restores it, and the logon after it.
@@ -204,8 +215,6 @@ Things that are provisional or not verified yet. Revisit them as testing goes on
       with a user logged on). `virsh-guest.sh` has no such line. `examples/check-interactive-session.ps1` still gives the fuller picture.
 - [x] **See exit code 13 on a live VirtualBox and Hyper-V guest.** Seen on both: VirtualBox while the
       VM starts, before the Guest Additions answer and during a restart; Hyper-V during a restart.
-- [ ] **`vbox-guest.sh` with a real VM.** It makes the same calls as the `.ps1` wrapper, which was
-      checked on Windows 11 and Ubuntu 26.04 guests, but it has never met a real `VBoxManage`.
 - [x] **`vmrun-guest.sh run`: which exit code does `vmrun` on Linux return for a failing guest
       program?** The guest program's own code: a script that ends with 7 gave
       `Guest program exited with non-zero exit code: 7` and exit 7 (Workstation 26.5). macOS with
@@ -218,11 +227,10 @@ Things that are provisional or not verified yet. Revisit them as testing goes on
       script with the real `vmrun`, then start, `status`, `push`, `pull`, `run`, `run --no-wait`
       and `job` on the running encrypted guest. Without the `vmEncryption` entry, `status` ends
       with 11 and `A password is required for this operation`.
-- [ ] **`vmrun-guest.sh`, what is still unchecked.** macOS (Fusion and the Keychain path), a
-      Windows guest through the `.sh` wrapper, a login with a wrong password for an existing
-      guest account, and a full reboot cycle of an encrypted guest.
 
-Background for the first three: `docs/known-issues.md`, section 8.
+Background for the first three resolved items: `docs/known-issues.md`, section 8.
+
+</details>
 
 ## Contributing
 
