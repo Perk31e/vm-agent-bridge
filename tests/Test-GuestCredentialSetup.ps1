@@ -31,6 +31,11 @@ try {
     Test-Name 'no user name without a config' 'v' 'user' ''
     [IO.File]::WriteAllText($config, '{"vm":"v","profiles":{"user":{"username":"bob"}}}')
     Test-Name 'the stored user name is offered again' 'v' 'user' 'bob'
+    # A config saved by an editor as UTF-8 without BOM; PowerShell 5.1 would read it as ANSI.
+    $korean = "$([char]0xD55C)$([char]0xAE00)"
+    [IO.File]::WriteAllText($config, "{`"vm`":`"$korean`",`"profiles`":{`"user`":{`"username`":`"$korean`"}}}")
+    Test-Name 'Korean text in a config without BOM' $korean 'user' $korean
+    [IO.File]::WriteAllText($config, '{"vm":"v","profiles":{"user":{"username":"bob"}}}')
     Test-Name 'no user name for another VM' 'other' 'user' ''
     Test-Name 'no user name for a new profile' 'v' 'admin' ''
     $env:LOCALAPPDATA = 'C:\none\home\AppData\Local'

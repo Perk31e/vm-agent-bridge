@@ -124,7 +124,7 @@ function Repair-ElevatedOwner([string]$Path) {
 function Get-KnownUserName([string]$Path, [string]$ForVm, [string]$ForProfile) {
     # The name stored earlier for the same VM and profile, or '' when there is none.
     if (-not (Test-Path -LiteralPath $Path)) { return '' }
-    $old = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json
+    $old = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json
     foreach ($k in 'vm', 'profiles') { if (-not ($old.PSObject.Properties.Name -contains $k)) { return '' } }
     if ($old.vm -ne $ForVm) { return '' }
     $p = $old.profiles.PSObject.Properties[$ForProfile]
@@ -173,6 +173,7 @@ Write-Host "Locked ACL on $CredDir (only $($me.Name) and SYSTEM)"
 # ---- 2. credential ------------------------------------------------------------------------
 $credFile = Join-Path $CredDir "guest-$Profile.cred"
 
+$UserName = "$UserName".Trim()
 if (-not $UserName) { $UserName = Get-KnownUserName (Get-VabConfigPath) $Vm $Profile }
 if ($UserName) {
     Write-Host "GUEST user name: $UserName (to change it, press Ctrl+C and run this again with -UserName <name>)"
@@ -198,7 +199,7 @@ $cfgDir = Split-Path -Parent $cfgPath
 if (-not (Test-Path -LiteralPath $cfgDir)) { New-Item -ItemType Directory -Path $cfgDir -Force | Out-Null }
 
 if (Test-Path -LiteralPath $cfgPath) {
-    $cfg = Get-Content -LiteralPath $cfgPath -Raw | ConvertFrom-Json
+    $cfg = Get-Content -LiteralPath $cfgPath -Raw -Encoding UTF8 | ConvertFrom-Json
     if ($cfg.credDir -and $cfg.credDir -ne $CredDir) {
         Write-Host "Note: config previously pointed at '$($cfg.credDir)'; other profiles stored there will no longer resolve." -ForegroundColor Yellow
     }
