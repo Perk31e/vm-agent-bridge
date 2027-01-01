@@ -69,6 +69,11 @@ a parameter that does not exist, because Windows reports those before the script
     "A file was not found". The wrapper warns; keep job scripts in a short path.
   - A non-admin guest account cannot write to `C:\` or other users' profiles. The default work
     folder `C:\Users\Public\vm-agent-bridge` is writable by everyone.
+  - Each argument arrives in the guest between quotes. `powershell.exe` then takes
+    `-NoProfile ... -File X` in one argument for one word and ends with 1; `cmd.exe` does not mind.
+    `run` therefore starts a `.ps1` through `cmd.exe /c powershell.exe ...`.
+  - vmrun does not print what the program writes, so `run` shows only the exit code. Use `job` to
+    see the output.
   - `reset <vmx> soft` is a graceful restart through Tools and needs no credential. Sent while
     the guest is still booting it may be applied late or dropped; poll `status` first.
   - Exit 0 from `reboot` means only that the request was accepted. `status` can still give `0` from
