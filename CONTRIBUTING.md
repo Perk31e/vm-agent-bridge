@@ -29,8 +29,9 @@ Areas: `vmware`, `virtualbox`, `hyperv`, `libvirt`, `setup`, `examples`.
 Add `!` before the colon if existing users have to change something, for example
 `feat(vmware)!: …`, and say what in the text.
 
-A workflow reads the title of a pull request and sets the labels. You do not have to set them, and
-a title in another form does not block anything: a maintainer corrects it.
+A workflow reads the title of a pull request and sets the labels; for a pull request from a fork
+it does so after the tests have run. You do not have to set them, and a title in another form does
+not block anything: a maintainer corrects it.
 
 **Issues** have a form for each kind: bug report, test report, idea.
 
