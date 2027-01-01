@@ -3,14 +3,17 @@
 # Same verbs as vmrun-guest.ps1:
 #   status [--profile p] | push <host> <guest> | pull <guest> <host> | run <guestScript> [--no-wait]
 #   reboot | job <hostScript> [--profile p] | raw <vmrunCommand> [args...]
-# Status: reference implementation (written against the vmrun manual). Exercised only against a
-# fake vmrun (tests/test-vmrun-stub.sh), not yet on a live guest from a Unix host.
+# Status: checked against a fake vmrun (tests/test-vmrun-stub.sh) and on a live Linux guest from a
+# Linux host (Workstation 26.5, Ubuntu 24.04 guest): status, push, pull, run, job, reboot, raw.
+# Not yet: macOS with Fusion, and a Windows guest. "run" exits with the guest program's own exit
+# code (vmrun on Linux passes it through).
 # Exit codes of "status": 0 ok, 10 VM not running, 11 login failed, 13 VMware Tools not running
 # or not answering. push, pull, run and job also stop with 10 when the VM is not running.
 # Encrypted VM images: when config.json has "vmEncryption" (written by
 # setup/unix/new-vm-encryption-credential.sh), every vmrun call gets -vp <image password>, as in
-# vmrun-guest.ps1. Seen with the real vmrun on Linux for a powered-off encrypted VM (raw
-# listSnapshots); guest operations on a running encrypted VM only against the fake vmrun.
+# vmrun-guest.ps1. Checked with the real vmrun on Linux, on a powered-off and on a running
+# encrypted VM (start, status, push, pull, run, job). Without the entry, "status" on a running
+# encrypted VM ends with 11 and vmrun's "A password is required for this operation".
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../../lib/common.sh
