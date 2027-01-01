@@ -78,8 +78,12 @@ vmrun_op() {
 # ships bash 3.2.
 interp_args() {
   if [ "$VAB_GUEST_OS" = "windows" ]; then
-    case "$1" in *" "*) vab_die "guest script path must not contain spaces";; esac
-    ia=('C:\Windows\System32\cmd.exe' "/c $1")
+    case "$1" in
+      *" "*) vab_die "guest script path must not contain spaces" ;;
+      # cmd.exe does not run a .ps1: it asks Windows to open it.
+      *.[Pp][Ss]1) ia=('C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe' "-NoProfile -ExecutionPolicy Bypass -File $1") ;;
+      *) ia=('C:\Windows\System32\cmd.exe' "/c $1") ;;
+    esac
   else ia=('/bin/sh' "$1"); fi
 }
 # The first login of "job". When the call fails for any reason other than a missing directory the

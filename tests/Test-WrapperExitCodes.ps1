@@ -20,6 +20,11 @@ function Invoke-Case([string]$Name, [int]$Expected, [int]$Calls, [string]$Wrappe
     if ($code -eq $Expected -and ($Calls -lt 0 -or $n -eq $Calls)) { Write-Host "PASS: $Name" }
     else { Write-Host "FAIL: $Name - exit $code (expected $Expected), $n login call(s) (expected $Calls)`n$out"; $script:failed++ }
 }
+function Test-Logged([string]$Name, [string]$Pattern) {
+    # Looks at the calls of the last Invoke-Case.
+    $log = [IO.File]::ReadAllText($env:FAKE_LOG)
+    if ($log -match $Pattern) { Write-Host "PASS: $Name" } else { Write-Host "FAIL: $Name`n$log"; $script:failed++ }
+}
 function Write-Config([string]$Backend, [string]$Vm) {
     @{ backend = $Backend; vm = $Vm; guestOS = 'windows'; guestWorkDir = 'C:\w'; credDir = $dir
        profiles = @{ user = @{ username = 'u'; store = 'dpapi'; ref = 'd.cred' } } } |
@@ -45,14 +50,14 @@ try {
     if ($isWin) {
         $fail = "if not defined FAKE_ERR goto ok`r`nif not defined FAKE_SUB goto bad`r`nif not `"%FAKE_SUB%`"==`"%SUB%`" goto ok`r`n:bad`r`n>&2 echo %FAKE_ERR%`r`nexit /b %FAKE_RC%`r`n:ok`r`n"
         $copy = 'copy /y "%FAKE_JOBLOG%" "%FAKE_DEST%" >nul'
-        [IO.File]::WriteAllText($vbox, "@echo off`r`nif not `"%1`"==`"showvminfo`" goto guest`r`nif `"%FAKE_STATE%`"==`"locked`" (>&2 echo VBoxManage: error: An unexpected process has tried to lock the machine, while only the process started by LaunchVMProcess is allowed& exit /b 1)`r`nif `"%FAKE_STATE%`"==`"busy`" (>&2 echo VBoxManage: error: The machine 'v' already has a lock request pending& exit /b 1)`r`nif `"%FAKE_STATE%`"==`"missing`" (>&2 echo VBoxManage: error: Could not find a registered machine& exit /b 1)`r`nif `"%FAKE_STATE%`"==`"gap`" (echo VMState=`"poweroff`"& echo SessionName=`"GUI/Qt`"& exit /b 0)`r`necho VMState=`"%FAKE_STATE%`"`r`nif `"%FAKE_STATE%`"==`"running`" echo GuestAdditionsRunLevel=2`r`nexit /b 0`r`n:guest`r`nset `"SUB=%3`"`r`n>>`"%FAKE_LOG%`" echo %SUB%`r`n${fail}if `"%SUB%`"==`"copyfrom`" $copy`r`nexit /b 0`r`n")
+        [IO.File]::WriteAllText($vbox, "@echo off`r`nif not `"%1`"==`"showvminfo`" goto guest`r`nif `"%FAKE_STATE%`"==`"locked`" (>&2 echo VBoxManage: error: An unexpected process has tried to lock the machine, while only the process started by LaunchVMProcess is allowed& exit /b 1)`r`nif `"%FAKE_STATE%`"==`"busy`" (>&2 echo VBoxManage: error: The machine 'v' already has a lock request pending& exit /b 1)`r`nif `"%FAKE_STATE%`"==`"missing`" (>&2 echo VBoxManage: error: Could not find a registered machine& exit /b 1)`r`nif `"%FAKE_STATE%`"==`"gap`" (echo VMState=`"poweroff`"& echo SessionName=`"GUI/Qt`"& exit /b 0)`r`necho VMState=`"%FAKE_STATE%`"`r`nif `"%FAKE_STATE%`"==`"running`" echo GuestAdditionsRunLevel=2`r`nexit /b 0`r`n:guest`r`nset `"SUB=%3`"`r`n>>`"%FAKE_LOG%`" echo %SUB% %*`r`n${fail}if `"%SUB%`"==`"copyfrom`" $copy`r`nexit /b 0`r`n")
         # -T ws <command> ... without a login, -T ws -gu u -gp pw <command> ... with one
-        [IO.File]::WriteAllText($vmrun, "@echo off`r`nif `"%3`"==`"list`" (if not `"%FAKE_STATE%`"==`"off`" echo %FAKE_VMX%)& if `"%3`"==`"list`" exit /b 0`r`nif `"%3`"==`"checkToolsState`" (echo %FAKE_TOOLS%& exit /b 0)`r`nset `"SUB=%7`"`r`n>>`"%FAKE_LOG%`" echo %SUB%`r`n${fail}if `"%SUB%`"==`"directoryExistsInGuest`" echo The directory exists.`r`nif `"%SUB%`"==`"copyFileFromGuestToHost`" $copy`r`nexit /b 0`r`n")
+        [IO.File]::WriteAllText($vmrun, "@echo off`r`nif `"%3`"==`"list`" (if not `"%FAKE_STATE%`"==`"off`" echo %FAKE_VMX%)& if `"%3`"==`"list`" exit /b 0`r`nif `"%3`"==`"checkToolsState`" (echo %FAKE_TOOLS%& exit /b 0)`r`nset `"SUB=%7`"`r`n>>`"%FAKE_LOG%`" echo %SUB% %*`r`n${fail}if `"%SUB%`"==`"directoryExistsInGuest`" echo The directory exists.`r`nif `"%SUB%`"==`"copyFileFromGuestToHost`" $copy`r`nexit /b 0`r`n")
     } else {
         $fail = "if [ -n `"`$FAKE_ERR`" ] && { [ -z `"`$FAKE_SUB`" ] || [ `"`$FAKE_SUB`" = `"`$SUB`" ]; }; then echo `"`$FAKE_ERR`" >&2; exit `$FAKE_RC; fi`n"
         $copy = 'cp "$FAKE_JOBLOG" "$FAKE_DEST"'
-        [IO.File]::WriteAllText($vbox, "#!/bin/sh`nif [ `"`$1`" = showvminfo ]; then case `"`$FAKE_STATE`" in gap) printf 'VMState=`"poweroff`"\nSessionName=`"GUI/Qt`"\n'; exit 0 ;; locked) echo 'VBoxManage: error: An unexpected process has tried to lock the machine, while only the process started by LaunchVMProcess is allowed' >&2; exit 1 ;; busy) echo 'VBoxManage: error: The machine already has a lock request pending' >&2; exit 1 ;; missing) echo 'VBoxManage: error: Could not find a registered machine' >&2; exit 1 ;; esac; echo `"VMState=\`"`$FAKE_STATE\`"`"; [ `"`$FAKE_STATE`" != running ] || echo GuestAdditionsRunLevel=2; exit 0; fi`nSUB=`$3; echo `$SUB >> `"`$FAKE_LOG`"`n${fail}[ `$SUB != copyfrom ] || $copy`n")
-        [IO.File]::WriteAllText($vmrun, "#!/bin/sh`ncase `$3 in list) [ `"`$FAKE_STATE`" = off ] || printf '%s\n' `"`$FAKE_VMX`"; exit 0;; checkToolsState) echo `"`$FAKE_TOOLS`"; exit 0;; esac`nSUB=`$7; echo `$SUB >> `"`$FAKE_LOG`"`n${fail}[ `$SUB != directoryExistsInGuest ] || echo 'The directory exists.'`n[ `$SUB != copyFileFromGuestToHost ] || $copy`n")
+        [IO.File]::WriteAllText($vbox, "#!/bin/sh`nif [ `"`$1`" = showvminfo ]; then case `"`$FAKE_STATE`" in gap) printf 'VMState=`"poweroff`"\nSessionName=`"GUI/Qt`"\n'; exit 0 ;; locked) echo 'VBoxManage: error: An unexpected process has tried to lock the machine, while only the process started by LaunchVMProcess is allowed' >&2; exit 1 ;; busy) echo 'VBoxManage: error: The machine already has a lock request pending' >&2; exit 1 ;; missing) echo 'VBoxManage: error: Could not find a registered machine' >&2; exit 1 ;; esac; echo `"VMState=\`"`$FAKE_STATE\`"`"; [ `"`$FAKE_STATE`" != running ] || echo GuestAdditionsRunLevel=2; exit 0; fi`nSUB=`$3; printf '%s\n' `"`$SUB `$*`" >> `"`$FAKE_LOG`"`n${fail}[ `$SUB != copyfrom ] || $copy`n")
+        [IO.File]::WriteAllText($vmrun, "#!/bin/sh`ncase `$3 in list) [ `"`$FAKE_STATE`" = off ] || printf '%s\n' `"`$FAKE_VMX`"; exit 0;; checkToolsState) echo `"`$FAKE_TOOLS`"; exit 0;; esac`nSUB=`$7; printf '%s\n' `"`$SUB `$*`" >> `"`$FAKE_LOG`"`n${fail}[ `$SUB != directoryExistsInGuest ] || echo 'The directory exists.'`n[ `$SUB != copyFileFromGuestToHost ] || $copy`n")
         & chmod +x $vbox $vmrun
     }
 
@@ -82,6 +87,10 @@ try {
     Invoke-Case 'vbox run: the guest code without the 32 that VBoxManage adds' 7 1 $w @('run', 'C:\w\a.cmd') @{ FAKE_STATE = 'running'; FAKE_SUB = 'run'; FAKE_ERR = 'x'; FAKE_RC = '39' }
     Invoke-Case 'vbox run: 11 after one refused login' 11 1 $w @('run', 'C:\w\a.cmd') $refused
     Invoke-Case 'vbox run -NoWait: 11 after one refused login' 11 1 $w @('run', 'C:\w\a.cmd', '-NoWait') $refused
+    Invoke-Case 'vbox run: a .ps1' 0 1 $w @('run', 'C:\w\a.ps1') @{ FAKE_STATE = 'running' }
+    Test-Logged 'vbox run: a .ps1 goes to powershell.exe' 'powershell\.exe "?-NoProfile -ExecutionPolicy Bypass -File C:\\w\\a\.ps1'
+    Invoke-Case 'vbox run: a .cmd' 0 1 $w @('run', 'C:\w\a.cmd') @{ FAKE_STATE = 'running' }
+    Test-Logged 'vbox run: a .cmd goes to cmd.exe' 'cmd\.exe "?/c C:\\w\\a\.cmd'
     Invoke-Case 'vbox reboot: through the Guest Additions, no guest login' 0 1 $w @('reboot') @{ FAKE_STATE = 'running' }
     Invoke-Case 'vbox reboot: a program in the guest when VBoxManage refuses' 0 2 $w @('reboot') @{ FAKE_STATE = 'running'; FAKE_SUB = 'reboot'; FAKE_ERR = 'x'; FAKE_RC = '2' }
     Invoke-Case 'vbox run: 126 for a guest code above 93' 126 1 $w @('run', 'C:\w\a.cmd') @{ FAKE_STATE = 'running'; FAKE_SUB = 'run'; FAKE_ERR = 'x'; FAKE_RC = '126' }
@@ -108,6 +117,10 @@ try {
     Invoke-Case 'vmrun status: 13 when Tools says "installed" and the guest does not answer' 13 1 $w @('status') @{ FAKE_TOOLS = 'installed'; FAKE_ERR = 'Error: The VMware Tools are not running in the virtual machine'; FAKE_RC = '255' }
     Invoke-Case 'vmrun status: 11 for a refused login' 11 1 $w @('status') @{ FAKE_TOOLS = 'installed'; FAKE_ERR = 'Error: Invalid user name or password for the guest OS'; FAKE_RC = '255' }
     Invoke-Case 'vmrun status: 13 without a login when the Tools state is unknown' 13 0 $w @('status') @{ FAKE_TOOLS = 'unknown' }
+    Invoke-Case 'vmrun run: a .ps1' 0 1 $w @('run', 'C:\w\a.ps1') @{ FAKE_STATE = 'running' }
+    Test-Logged 'vmrun run: a .ps1 goes to powershell.exe' 'powershell\.exe "?-NoProfile -ExecutionPolicy Bypass -File C:\\w\\a\.ps1'
+    Invoke-Case 'vmrun run: a .cmd' 0 1 $w @('run', 'C:\w\a.cmd') @{ FAKE_STATE = 'running' }
+    Test-Logged 'vmrun run: a .cmd goes to cmd.exe' 'cmd\.exe "?/c C:\\w\\a\.cmd'
     Invoke-Case "vmrun job: the script's code" 9 -1 $w @('job', $job)
     Invoke-Case 'vmrun job: 11 after one refused login' 11 1 $w @('job', $job) @{ FAKE_ERR = 'Error: Invalid user name or password for the guest OS'; FAKE_RC = '255' }
     foreach ($a in @('push', $job, 'C:\w\a.cmd'), @('pull', 'C:\w\a.cmd', (Join-Path $dir 'p')), @('run', 'C:\w\a.cmd')) {

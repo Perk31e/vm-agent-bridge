@@ -94,6 +94,8 @@ call "$w" status
 check "Session: the sessions of explorer.exe" '[ $rc = 0 ] && grep -qx "Session   : explorer.exe runs in session Console (#1), RDP-Tcp#0 (#2)" <<<"$out"'
 printf '%s\r\n' 'INFO: No tasks are running which match the specified criteria.' > "$STUB_TASKLIST"
 call "$w" status; check "Session: none when tasklist lists no explorer.exe" '[ $rc = 0 ] && grep -q "^Session   : none " <<<"$out"'
+STUB_RUN=silent call "$w" run 'C:\w\a.PS1'; check "run: a .ps1 goes to powershell.exe" 'grep -qF "powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\w\a.PS1" "$STUB_LOG"'
+STUB_RUN=silent call "$w" run 'C:\w\a.cmd'; check "run: a .cmd goes to cmd.exe" 'grep -qF "cmd.exe /c C:\w\a.cmd" "$STUB_LOG"'
 STUB_TASKLIST=fail call "$w" status; check "Session: unknown when tasklist fails, status still 0" '[ $rc = 0 ] && grep -q "^Session   : unknown (tasklist in the guest failed" <<<"$out"'
 VM_AGENT_BRIDGE_STATUS_TIMEOUT=1 STUB_TASKLIST=hang call "$w" status
 check "Session: unknown when tasklist does not answer in time, status still 0" '[ $rc = 0 ] && grep -q "^Session   : unknown (tasklist in the guest did not answer" <<<"$out"'

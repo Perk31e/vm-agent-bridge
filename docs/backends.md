@@ -118,9 +118,12 @@ a parameter that does not exist, because Windows reports those before the script
     `Error starting guest session (current status is: starting)` for 1 of 18 `run` calls made six at
     a time, and `Waiting for guest process failed: VERR_DUPLICATE` while Windows was starting.
     `status` gives `13` as well when VBoxManage ends with 1 and prints nothing, seen once in a start.
+  - From Git Bash on Windows, `vbox-guest.sh` is no replacement for `vbox-guest.ps1`: Git Bash rewrites
+    guest paths such as `/usr/bin/id`, and a Linux guest then answers `No such file or directory`.
+    Use the `.ps1` wrapper on a Windows host.
   - A `job` runs without the registry hive of its account (seen with a standard account on Windows
-    11 that was not logged on): `HKU\<SID>` was missing, and writing to `HKCU` ended with
-    `Requested registry access is not allowed`.
+    11 that was not logged on): `HKU\<SID>` was missing, `HKCU` was `\REGISTRY\USER\.DEFAULT`, and
+    writing to it ended with `Requested registry access is not allowed`.
   - While the VM is starting or its saved state is being restored, `status` gives `13`, not `10`.
     Early in a start 7.2.24 still says `VMState="poweroff"`, for up to 30 s, but with a
     `SessionName`; that gives `13` too. An open settings window of a VM that is off may look the

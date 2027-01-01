@@ -157,7 +157,11 @@ function New-GuestDir([string]$Dir) {
 }
 
 function Get-RunArgs([string]$GuestScript) {
-    if ($cfg.guestOS -eq 'windows') { return @('--', 'C:\Windows\System32\cmd.exe', '/c', $GuestScript) }
+    if ($cfg.guestOS -eq 'windows') {
+        # cmd.exe does not run a .ps1: it asks Windows to open it, and the call never ends.
+        if ($GuestScript -match '\.ps1$') { return @('--', 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $GuestScript) }
+        return @('--', 'C:\Windows\System32\cmd.exe', '/c', $GuestScript)
+    }
     return @('--', '/bin/sh', $GuestScript)
 }
 

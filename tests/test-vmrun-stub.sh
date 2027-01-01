@@ -121,6 +121,8 @@ call "$w" status; check "Session: explorer.exe without an owner" '[ $rc = 0 ] &&
 : > "$STUB_PROCS"
 call "$w" status; check "Session: unknown when the list has no process lines, status still 0" '[ $rc = 0 ] && grep -q "^Session   : unknown " <<<"$out"'
 STUB_SECRET=wrong call "$w" status; check "Session: not printed when the login fails" '[ $rc = 11 ] && ! grep -q "^Session" <<<"$out"'
+call "$w" run 'C:\w\a.PS1'; check "run: a .ps1 goes to powershell.exe" 'grep -qF "powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\w\a.PS1" "$STUB_LOG"'
+call "$w" run 'C:\w\a.cmd'; check "run: a .cmd goes to cmd.exe" 'grep -qF "cmd.exe /c C:\w\a.cmd" "$STUB_LOG"'
 unset STUB_PROCS; printf '%s\n' "$linux_cfg" > "$VM_AGENT_BRIDGE_CONFIG"
 
 # No path with a space here: $v is split into words on purpose.

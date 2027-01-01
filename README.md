@@ -106,7 +106,7 @@ Every backend script exposes the same five verbs (plus `job` and `raw`):
 | `status [-Profile p]` | Is the VM up, is the guest agent running, does the credential authenticate? For a Windows guest (VMware, VirtualBox, Hyper-V) a `Session` line also tells whether somebody is logged on to the desktop. |
 | `push <host> <guest>` | Copy a file into the guest |
 | `pull <guest> <host>` | Copy a file out of the guest |
-| `run <guest-script> [-NoWait]` | Run a script that is already inside the guest |
+| `run <guest-script> [-NoWait]` | Run a script that is already inside the guest (on Windows: `.cmd`, `.bat` or `.ps1`) |
 | `reboot` | Graceful guest restart |
 | `job <host-script>` | push + launcher + run + pull log, in one step |
 | `raw <args...>` | Pass-through to the hypervisor CLI with the credential injected |
