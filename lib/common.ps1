@@ -80,18 +80,67 @@ function Invoke-VabTimed([string]$Exe, [string[]]$Arguments, [int]$TimeoutSec) {
     $p = [System.Diagnostics.Process]::Start($psi)
     $psi.Arguments = ''
     try {
-        $stdout = $p.StandardOutput.ReadToEndAsync()
-        $stderr = $p.StandardError.ReadToEndAsync()
-        if ($TimeoutSec -gt 0 -and -not $p.WaitForExit($TimeoutSec * 1000)) {
-            try { $p.Kill() } catch { }
-            return [pscustomobject]@{ Code = 124; TimedOut = $true; Lines = @("no answer within ${TimeoutSec}s") }
+        # Not ReadToEnd: a program that outlives $Exe can hold the pipes open. "vmrun start ... gui"
+        # leaves the VMware window running, and ReadToEnd would wait until somebody closes it.
+        $streams = @($p.StandardOutput, $p.StandardError | ForEach-Object {
+            @{ Reader = $_; Buffer = (New-Object char[] 4096); Text = (New-Object Text.StringBuilder); Task = $null; Open = $true }
+        })
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        $ended = $null
+        while ($true) {
+            $waiting = @($streams | Where-Object { $_.Open })
+            foreach ($s in $waiting) { if ($null -eq $s.Task) { $s.Task = $s.Reader.ReadAsync($s.Buffer, 0, 4096) } }
+            if ($waiting) { [void][Threading.Tasks.Task]::WaitAny([Threading.Tasks.Task[]]@($waiting | ForEach-Object { $_.Task }), 200) }
+            else { [void]$p.WaitForExit(200) }
+            foreach ($s in $waiting) {
+                if (-not $s.Task.IsCompleted) { continue }
+                $n = $s.Task.Result
+                $s.Task = $null
+                if ($n -gt 0) { [void]$s.Text.Append($s.Buffer, 0, $n) } else { $s.Open = $false }
+            }
+            if ($p.HasExited) {
+                if (-not $waiting) { break }
+                # What $Exe wrote is in the pipe by now and read at once; the rest is not its output.
+                if ($null -eq $ended) { $ended = $clock.ElapsedMilliseconds }
+                elseif ($clock.ElapsedMilliseconds - $ended -gt 2000) { break }
+            } elseif ($TimeoutSec -gt 0 -and $clock.ElapsedMilliseconds -gt $TimeoutSec * 1000) {
+                try { $p.Kill() } catch { }
+                return [pscustomobject]@{ Code = 124; TimedOut = $true; Lines = @("no answer within ${TimeoutSec}s") }
+            }
         }
-        $p.WaitForExit()
-        $lines = @(($stdout.Result + $stderr.Result) -split "`r?`n" | Where-Object { $_ -ne '' })
+        $lines = @(($streams[0].Text.ToString() + $streams[1].Text.ToString()) -split "`r?`n" | Where-Object { $_ -ne '' })
         return [pscustomobject]@{ Code = $p.ExitCode; TimedOut = $false; Lines = $lines }
     } finally {
         $p.Dispose()
     }
+}
+
+function Invoke-VabDetached([string]$Script, [string[]]$Arguments) {
+    # Runs one of the wrappers again in a hidden process that inherits no handles of this one, and
+    # returns its Code and Lines (sent through a file, see Send-VabRelay). Windows only.
+    # A program that stays open, such as the VMware window, would otherwise hold the output of this
+    # process open, and a caller that reads it through a pipe would wait until the window is closed.
+    # Marking the standard handles as not inheritable was not enough in PowerShell 5.1.
+    $relay = [IO.Path]::GetTempFileName()
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = Join-Path $PSHOME $(if ($PSVersionTable.PSVersion.Major -le 5) { 'powershell.exe' } else { 'pwsh.exe' })
+    $psi.Arguments = ((@('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $Script) + $Arguments | ForEach-Object { ConvertTo-VabNativeArgument $_ }) -join ' ')
+    $psi.UseShellExecute = $true
+    $psi.WindowStyle = 'Hidden'
+    $psi.WorkingDirectory = (Get-Location -PSProvider FileSystem).ProviderPath
+    try {
+        $env:VAB_RELAY = $relay
+        $p = [System.Diagnostics.Process]::Start($psi)
+        $p.WaitForExit()
+        return [pscustomobject]@{ Code = $p.ExitCode; Lines = @([IO.File]::ReadAllLines($relay)) }
+    } finally {
+        $env:VAB_RELAY = $null
+        Remove-Item -LiteralPath $relay -Force -ErrorAction SilentlyContinue
+    }
+}
+
+function Send-VabRelay([string[]]$Lines) {
+    if ($env:VAB_RELAY) { [IO.File]::AppendAllText($env:VAB_RELAY, (($Lines -join "`r`n") + "`r`n")) }
 }
 
 function Assert-VabProfileName([string]$Name) {

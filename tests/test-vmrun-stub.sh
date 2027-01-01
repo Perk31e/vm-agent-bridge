@@ -49,6 +49,7 @@ case "$c" in
     "$@" >/dev/null 2>&1; r=$?
     [ $r = 0 ] || { echo "Guest program exited with non-zero exit code: $r"; exit $r; } ;;
   reset) echo "reset $1" ;;
+  start) echo started; sleep 12 & ;;   # the window that stays open and keeps its inherited output
   *) echo "stub: $c $*" ;;
 esac
 S
@@ -162,6 +163,9 @@ printf 'sleep 1; echo x > "%s/nw"\n' "$g" > "$g/nw.sh"; call "$w" run "$g/nw.sh"
 check "run --no-wait: returns 0 and the script finishes later" '[ $rc = 0 ] && [ -f "$g/nw" ]'
 call "$w" raw listProcessesInGuest; check "raw" '[ $rc = 0 ] && grep -q "Process list: 2" <<<"$out"'
 call "$w" reboot; check "reboot: soft reset, no login" '[ $rc = 0 ] && grep -q "^reset pw=none vp=none args=soft$" "$STUB_LOG"'
+
+s=$SECONDS; o="$("$w" raw start gui)"; r1=$?
+check "raw start: returns while the VMware window is still open" '[ $r1 = 0 ] && [ $((SECONDS-s)) -lt 8 ] && grep -q "^started$" <<<"$o"'
 
 # ---- encrypted image. The fake's two error texts were seen from the real vmrun on Linux
 # (Workstation 26.5), after "Error: Cannot open VM: <path>, ", with exit code 255.

@@ -37,7 +37,11 @@ param(
 $ErrorActionPreference = 'Stop'
 # One English line for an error that nothing else handles, and exit code 1. PowerShell's own report
 # of it is translated by Windows.
-trap { Write-Error "$($_.Exception.Message)" -ErrorAction Continue; exit 1 }
+trap {
+    Write-Error "$($_.Exception.Message)" -ErrorAction Continue
+    if ($env:VAB_RELAY) { Send-VabRelay "$($_.Exception.Message)" }
+    exit 1
+}
 . (Join-Path $PSScriptRoot '..\..\lib\common.ps1')
 Assert-VabChoice 'command' $Command @('status', 'push', 'pull', 'run', 'reboot', 'job', 'raw')
 if ($null -eq $Rest) { $Rest = @() }
@@ -307,7 +311,13 @@ switch ($Command) {
         # PowerShell takes vmrun's own -noWait for the switch of this script; hand it on.
         if ($NoWait) { $vmArgs += '-noWait' }
         if ($Rest.Count -gt 1) { $vmArgs += $Rest[1..($Rest.Count - 1)] }
+        if ($Rest[0] -eq 'start' -and $env:OS -eq 'Windows_NT' -and -not $env:VAB_RELAY) {
+            $r = Invoke-VabDetached $PSCommandPath (@('raw') + $Rest + @('-Profile', $Profile))
+            $r.Lines | ForEach-Object { Write-Host $_ }
+            exit $r.Code
+        }
         $out = Invoke-VmrunAuth $vmArgs
+        Send-VabRelay $out
         # Copy the exit code: $script:rc is the same variable in script scope, and the guard's
         # vmrun list probe below would overwrite it.
         $rawRc = $script:rc
