@@ -58,7 +58,8 @@ a parameter that does not exist, because Windows reports those before the script
   The same was then run against a running encrypted guest (Ubuntu 24.04): start, `status`,
   `push`, `pull`, `run`, `run --no-wait` and `job` all worked; with the `vmEncryption` entry
   removed, `status` ended with 11 and the `A password is required` text. The macOS Keychain
-  path has not been run.
+  path for the image password has not been run; the one for the guest password is tested with the
+  real Keychain in CI.
 - **Quirks that matter:**
   - `runProgramInGuest` mangles program arguments: inline commands grow stray empty arguments
     and lose quotes. This is why `job` exists. The wrapper passes exactly one argument string
@@ -70,6 +71,12 @@ a parameter that does not exist, because Windows reports those before the script
     folder `C:\Users\Public\vm-agent-bridge` is writable by everyone.
   - `reset <vmx> soft` is a graceful restart through Tools and needs no credential. Sent while
     the guest is still booting it may be applied late or dropped; poll `status` first.
+  - `status` right after `reboot` can still give `0` from the old boot (seen 10 s after it). Wait for
+    a `13` first, or wait a while, before a `0` counts as "back".
+  - When VMware Tools do not answer, `push`, `pull`, `run` and `job` give `13`. On a slow guest a
+    `push` ended that way although the file had arrived, so check before you repeat something that
+    must not run twice.
+  - A refused login gives `11` in every verb (seen live with `status`, `run` and `push` on Linux).
   - Exit code `-196608` from `runProgramInGuest` usually means the program path did not exist.
   - Guest console output is OEM code page (CP949, CP437, ...). Have guest scripts write with
     `Out-File -Encoding utf8`; the wrapper reads logs as UTF-8.
