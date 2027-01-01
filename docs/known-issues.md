@@ -236,8 +236,8 @@ What this does not show:
 
 `status` prints a `Session` line for a Windows guest (VMware, VirtualBox, Hyper-V):
 `explorer.exe runs as <user>` or `in session <name>`, `none`, or `unknown`. It is judged by
-`explorer.exe` alone, it is information only (the exit code stays 0), and it has not been seen on
-a live guest yet. For the logon sessions, the automatic-logon value and a WSL probe,
+`explorer.exe` alone, it is information only (the exit code stays 0), and it has been seen on a
+live guest only on Hyper-V so far. For the logon sessions, the automatic-logon value and a WSL probe,
 run `examples/check-interactive-session.ps1` through `job` before such a workload. If no
 interactive session exists, stop and report it; do not try to log on through the wrapper or
 repeatedly reboot. A user can configure Autologon inside a disposable guest if reboots

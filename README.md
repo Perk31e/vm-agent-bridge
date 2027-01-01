@@ -163,10 +163,12 @@ Things that are provisional or not verified yet. Revisit them as testing goes on
 - [ ] **S4U route on the first guest.** Registering the task was refused there (`0x80070005`),
       so it is unknown whether WSL works through S4U on that VM, and why the two guests fail
       differently from `job` (`E_ACCESSDENIED` versus `WSL_E_DISTRO_NOT_FOUND`).
-- [ ] **See the `Session` line of `status` on a live Windows guest.** `status` now reports
-      whether `explorer.exe` runs (VMware: from the process list it already fetches, with the
-      owner; VirtualBox: `tasklist`, with the session name; Hyper-V: a second PowerShell Direct
-      call, with the owner). All three were tried only with fakes, the Hyper-V one not at all.
+- [ ] **See the `Session` line of `status` on a live VMware and VirtualBox guest.** `status`
+      now reports whether `explorer.exe` runs (VMware: from the process list it already fetches,
+      with the owner; VirtualBox: `tasklist`, with the session name; Hyper-V: a second PowerShell
+      Direct call, with the owner). Seen live on Hyper-V with an administrator account (Windows 11
+      guest: the owner when logged on, `none` after a restart before logon). VMware and VirtualBox
+      were tried only with fakes, and a standard account on Hyper-V not at all.
       `virsh-guest.sh` has no such line. `examples/check-interactive-session.ps1` still gives
       the fuller picture.
 - [ ] **See exit code 13 on a live VirtualBox and Hyper-V guest.** Every wrapper has it now, but
