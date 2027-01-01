@@ -115,8 +115,10 @@ and will probably need small fixes on first contact. Please send them.
     bound by the wrapper itself (it is a common parameter of the wrapper script) and never
     reaches the guest. Pass the whole command as one quoted string:
     `raw "Remove-Item C:\x.txt -ErrorAction SilentlyContinue"`.
-  - `status` reports a failed connection as `13` when the VM has no heartbeat, otherwise as `11`.
-    So `11` can still mean a guest that is up but not ready for PowerShell Direct.
+  - A guest that is shutting down refuses a correct password with "The credential is invalid",
+    while its heartbeat is still good (seen live). So after a refusal `status` watches the VM for
+    10 s without another login and exits `13` if it goes down or restarts, otherwise `11`. Any
+    other connection error is `13`. A shutdown that takes longer than 10 s can still give `11`.
   - A standard guest account works without extra setup. Tried with a local account that is a
     member of `Users` only: `status`, `job` (exit code 7 returned) and `push` succeeded, and
     `whoami /groups` showed `BUILTIN\Users` at Medium integrity. It did not have to be added to
