@@ -132,7 +132,8 @@ kernel debugger, or the host may be thrashing for memory. Look at the VM console
 The limit defaults to 45 s and can be changed with `VM_AGENT_BRIDGE_STATUS_TIMEOUT` (seconds).
 The limit applies only to `status`, in the VMware and VirtualBox wrappers (the two `.sh` wrappers need
 `timeout` or `gtimeout` on the host; macOS ships neither, and without one the probe is unbounded).
-Hyper-V has its own limit of about 30 s. `job`/`push`/`pull`/`run`/`reboot` are still unbounded. `virsh-guest.sh status` also exits `13`
+Hyper-V has its own limit of about 30 s. `job`/`push`/`pull`/`run`/`reboot` are still unbounded:
+with VMware Tools stopped in a running guest, `push` had not returned after 200 s. `virsh-guest.sh status` also exits `13`
 for a silent agent, after virsh's own 30 s timeout.
 
 ## Where things live
@@ -180,8 +181,8 @@ docs/                     credential model, backends, known issues, case study
   guest account accordingly (a non-admin profile for routine work, an admin
   profile only when needed).
 - Exercised end to end: the VMware, Hyper-V and VirtualBox wrappers on a Windows host, and
-  `vmrun-guest.sh` and the libvirt wrapper on a Linux host. `vbox-guest.sh` was run against a real
-  Ubuntu guest, but from Git Bash on Windows, not from a Linux or macOS host. Nothing has driven a
+  `vmrun-guest.sh` and the libvirt wrapper on a Linux host. `vbox-guest.sh` was run against real
+  Ubuntu and Windows 11 guests, but from Git Bash on Windows, not from a Linux or macOS host. Nothing has driven a
   real VM from macOS. Please open an issue or PR when you verify one.
 - Every change is tested automatically on GitHub's Windows (PowerShell 5.1 and 7), Linux and macOS
   machines. Those machines have no VM, so fake programs stand in for the hypervisor commands. A
@@ -193,11 +194,12 @@ Things that are provisional or not verified yet. Revisit them as testing goes on
 
 ### Still open
 
-- [ ] **`vmrun-guest.sh`, what is still unchecked.** A Windows guest. A restart of an encrypted guest:
+- [ ] **`vmrun-guest.sh`, what is still unchecked.** A restart of an encrypted guest:
       tried on a Linux host that is itself a VM, where the guest accepted the request and did not
       restart within 24 minutes; it needs a real Linux machine. VMware Fusion on macOS: nobody here
       has a Mac, so a [test report](https://github.com/Perk31e/vm-agent-bridge/issues/new?template=2-test-report.yml)
-      would help. (Checked since: a wrong password gives `11` and is tried once per call.)
+      would help. (Checked since: a wrong password gives `11` and is tried once per call; a Windows 11
+      guest, every verb, from Git Bash on a Windows host.)
 
 <details>
 <summary><b>Resolved (8)</b></summary>
@@ -210,8 +212,7 @@ Things that are provisional or not verified yet. Revisit them as testing goes on
       otherwise `0x80070005`. The errors `E_ACCESSDENIED` and `WSL_E_DISTRO_NOT_FOUND` both appear
       when the profile of the account is not loaded. The first guest itself could not be repeated.
 - [x] **See the `Session` line of `status` on live guests.** Seen on VirtualBox (session name;
-      `none` after a boot without a logon), on Hyper-V (owner, `none`) and on VMware (`none`; not yet
-      with a user logged on). `virsh-guest.sh` has no such line. `examples/check-interactive-session.ps1` still gives the fuller picture.
+      `none` after a boot without a logon), on Hyper-V (owner, `none`) and on VMware (owner, `none`). `virsh-guest.sh` has no such line. `examples/check-interactive-session.ps1` still gives the fuller picture.
 - [x] **See exit code 13 on a live VirtualBox and Hyper-V guest.** Seen on both: VirtualBox while the
       VM starts, before the Guest Additions answer and during a restart; Hyper-V during a restart.
 - [x] **`vmrun-guest.sh run`: which exit code does `vmrun` on Linux return for a failing guest
@@ -229,7 +230,8 @@ Things that are provisional or not verified yet. Revisit them as testing goes on
 - [x] **`vbox-guest.sh` with a real VM.** Done with an Ubuntu 20.04 guest (VirtualBox 7.2.24): every
       verb, file names with a space and in Korean, a wrong password, six calls at once, a restart.
       The host was Windows with Git Bash and helpers for the paths and for `secret-tool`, not a Linux or macOS machine.
-      With a Windows guest only the calls that end with 11 or 13 were seen.
+      The same was done with a Windows 11 guest, except that Windows hung at the end of its restart
+      and the VM had to be reset; the cause is not known.
 
 Background for the first three resolved items: `docs/known-issues.md`, section 8.
 

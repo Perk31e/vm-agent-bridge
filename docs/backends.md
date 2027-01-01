@@ -6,8 +6,8 @@ shaped the wrapper.
 
 | Backend | Script | Verified |
 |---|---|---|
-| VMware Workstation / Fusion / Player | `backends/vmware/vmrun-guest.ps1`, `vmrun-guest.sh` | **ps1: yes** (Win11 host, WS 26, Win11 guest); **sh: yes**, Linux host and Linux guest (WS 26.5 on Ubuntu 26.04, Ubuntu 24.04 guest, plain and encrypted image); macOS and Windows guest: no |
-| VirtualBox | `backends/virtualbox/vbox-guest.ps1`, `vbox-guest.sh` | **ps1: yes** (Win11 host, VirtualBox 7.2.24, Windows 11 and Ubuntu 26.04 guests, admin and standard accounts); **sh: Ubuntu 20.04 guest**, from Git Bash on a Windows host; Linux and macOS hosts: no |
+| VMware Workstation / Fusion / Player | `backends/vmware/vmrun-guest.ps1`, `vmrun-guest.sh` | **ps1: yes** (Win11 host, WS 26, Win11 guest); **sh: yes**, Linux host and Linux guest (WS 26.5 on Ubuntu 26.04, Ubuntu 24.04 guest, plain and encrypted image), and Windows 11 guest from Git Bash on a Windows host; macOS: no |
+| VirtualBox | `backends/virtualbox/vbox-guest.ps1`, `vbox-guest.sh` | **ps1: yes** (Win11 host, VirtualBox 7.2.24, Windows 11 and Ubuntu 26.04 guests, admin and standard accounts); **sh: Ubuntu 20.04 and Windows 11 guests**, from Git Bash on a Windows host; Linux and macOS hosts: no |
 | Hyper-V | `backends/hyperv/hyperv-guest.ps1` | **yes** (Win11 Pro host, Win11 26H2 guest, admin and standard guest accounts) |
 | libvirt / QEMU | `backends/libvirt/virsh-guest.sh` | **yes**, Linux guest (Ubuntu 26.04 host with KVM, Ubuntu 24.04 guest); Windows guest: no |
 
@@ -87,7 +87,20 @@ a parameter that does not exist, because Windows reports those before the script
   - When VMware Tools do not answer, `push`, `pull`, `run` and `job` give `13`. On a slow guest a
     `push` ended that way although the file had arrived, so check before you repeat something that
     must not run twice.
-  - A refused login gives `11` in every verb (seen live with `status`, `run` and `push` on Linux).
+  - With the VMware Tools service stopped in a running Windows guest, `status` gives `13` after its
+    time limit, but `push`, `run` and `job` do not return (`push` was ended after 200 s). Ask `status` first
+    when you are not sure, and put your own time limit around the call. `checkToolsState` does not help: it
+    kept saying `running` for the 3 minutes it was watched. During a cold boot it says `installed` until
+    Tools are up.
+  - A `job` runs without the registry hive of its account when nobody is logged on: `HKU\<SID>` was
+    missing and `HKCU` was `\REGISTRY\USER\.DEFAULT` (Windows 11). A standard account cannot write
+    there. An administrator can, and the value then lands in `.DEFAULT`, not in the account's profile.
+  - From Git Bash on Windows `vmrun-guest.sh` works with a Windows guest. Do not set `MSYS_NO_PATHCONV=1` or
+    `MSYS2_ARG_CONV_EXCL='*'` for it: the path of the job file is then not converted, and every `job`
+    ends with `A file was not found`. There is no `secret-tool` in Git Bash, so `vmrun-guest.ps1` stays
+    the wrapper for a Windows host.
+  - A refused login gives `11` in every verb (seen live with `status`, `run` and `push`, Linux and
+    Windows guests).
   - Exit code `-196608` from `runProgramInGuest` usually means the program path did not exist.
   - Guest console output is OEM code page (CP949, CP437, ...). Have guest scripts write with
     `Out-File -Encoding utf8`; the wrapper reads logs as UTF-8.
