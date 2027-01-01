@@ -41,8 +41,12 @@ try {
     $t.Restart()
     $ErrorActionPreference = 'Continue'
     $out = & $ps -NoProfile -ExecutionPolicy Bypass -File $w raw start gui 2>&1 | Out-String
-    $code = $LASTEXITCODE
-    Check 'raw start: the caller is not held by the window that stays open' ($code -eq 3 -and $out -match 'started' -and $t.Elapsed.TotalSeconds -lt 20) "$code after $($t.Elapsed): $out"
+    $code = $LASTEXITCODE; $took = $t.Elapsed.TotalSeconds
+    $note = "$out"
+    Remove-Item -LiteralPath (Join-Path $dir 'd.cred')
+    $out2 = & $ps -NoProfile -ExecutionPolicy Bypass -File $w raw start gui 2>&1 | Out-String
+    Check 'raw start: an error of the wrapper is still shown' ($LASTEXITCODE -eq 1 -and $out2 -match 'd\.cred') "$LASTEXITCODE $out2"
+    Check 'raw start: the caller is not held by the window that stays open' ($code -eq 3 -and $out -match 'started' -and $took -lt 20) "$code after $took s: $note"
 } finally {
     $env:VMRUN, $env:VM_AGENT_BRIDGE_CONFIG = $old
     Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue

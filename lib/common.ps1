@@ -115,17 +115,32 @@ function Invoke-VabTimed([string]$Exe, [string[]]$Arguments, [int]$TimeoutSec) {
     }
 }
 
-function Disable-VabHandleInheritance {
-    # A program that stays open, such as the VMware window, would otherwise inherit the output of
-    # this script, and a caller that reads it through a pipe would wait until the window is closed.
-    if ($env:OS -ne 'Windows_NT') { return }
+function Invoke-VabDetached([string]$Script, [string[]]$Arguments) {
+    # Runs one of the wrappers again in a hidden process that inherits no handles of this one, and
+    # returns its Code and Lines (sent through a file, see Send-VabRelay). Windows only.
+    # A program that stays open, such as the VMware window, would otherwise hold the output of this
+    # process open, and a caller that reads it through a pipe would wait until the window is closed.
+    # Marking the standard handles as not inheritable was not enough in PowerShell 5.1.
+    $relay = [IO.Path]::GetTempFileName()
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = Join-Path $PSHOME $(if ($PSVersionTable.PSVersion.Major -le 5) { 'powershell.exe' } else { 'pwsh.exe' })
+    $psi.Arguments = ((@('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $Script) + $Arguments | ForEach-Object { ConvertTo-VabNativeArgument $_ }) -join ' ')
+    $psi.UseShellExecute = $true
+    $psi.WindowStyle = 'Hidden'
+    $psi.WorkingDirectory = (Get-Location -PSProvider FileSystem).ProviderPath
     try {
-        $k = Add-Type -Namespace VabNative -Name Handles -PassThru -MemberDefinition @'
-[DllImport("kernel32.dll")] public static extern IntPtr GetStdHandle(int id);
-[DllImport("kernel32.dll")] public static extern bool SetHandleInformation(IntPtr handle, uint mask, uint flags);
-'@
-        foreach ($id in -10, -11, -12) { [void]$k::SetHandleInformation($k::GetStdHandle($id), 1, 0) }
-    } catch { Write-Verbose "handles stay inheritable: $($_.Exception.Message)" }
+        $env:VAB_RELAY = $relay
+        $p = [System.Diagnostics.Process]::Start($psi)
+        $p.WaitForExit()
+        return [pscustomobject]@{ Code = $p.ExitCode; Lines = @([IO.File]::ReadAllLines($relay)) }
+    } finally {
+        $env:VAB_RELAY = $null
+        Remove-Item -LiteralPath $relay -Force -ErrorAction SilentlyContinue
+    }
+}
+
+function Send-VabRelay([string[]]$Lines) {
+    if ($env:VAB_RELAY) { [IO.File]::AppendAllText($env:VAB_RELAY, (($Lines -join "`r`n") + "`r`n")) }
 }
 
 function Assert-VabProfileName([string]$Name) {
