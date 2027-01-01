@@ -186,6 +186,11 @@ VM이 꺼져 있으면 `push`, `pull`, `run`, `reboot`, `job`도 `10`을 반환�
 
 앞의 세 항목의 배경: `docs/known-issues.md` 8번.
 
+## 기여하기
+
+버그 제보, 테스트 결과, PR을 환영합니다. [CONTRIBUTING.md](CONTRIBUTING.md)(영어)를 봐 주세요. 이슈와 PR은
+한국어로 쓰셔도 됩니다.
+
 ## 라이선스
 
 MIT. [LICENSE](LICENSE) 참고.
