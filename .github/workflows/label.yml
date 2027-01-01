@@ -1,46 +1,61 @@
-# Sets the labels of a pull request from its title: "fix(vmware): ..." gives "bug" and "vmware".
-# pull_request_target has write access also for pull requests from forks. So this workflow never
-# checks out or runs anything from the pull request, and the title is only used as data.
+# Sets the labels of the open pull requests from their titles: "fix(vmware): ..." gives "bug" and
+# "vmware".
+# A run for a pull request from a fork cannot write labels. Those get theirs when the "tests"
+# workflow has finished, because that run belongs to the main branch. GitHub blocks the other way,
+# pull_request_target, in public repositories by default, and for a good reason.
+# Nothing from a pull request is checked out or run here, and a title is only used as data.
 name: label
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, reopened]
+  workflow_run:
+    workflows: [tests]
+    types: [completed]
 permissions:
   pull-requests: write
 concurrency:
-  group: label-${{ github.event.pull_request.number }}
+  group: label
 jobs:
   label:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Set the labels that match the title
+      - name: Set the labels that match the titles
         env:
           GH_TOKEN: ${{ github.token }}
-          TITLE: ${{ github.event.pull_request.title }}
-          LABELS_URL: repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/labels
+          REPO: ${{ github.repository }}
         run: |
           re='^(fix|feat|docs|test|ci|refactor)(\((vmware|virtualbox|hyperv|libvirt|setup|examples)\))?!?: '
-          if ! [[ "$TITLE" =~ $re ]]; then
-            echo "The title has no known type, no label is changed."
-            exit 0
-          fi
-          area="${BASH_REMATCH[3]}"
-          case "${BASH_REMATCH[1]}" in
-            fix) type=bug ;;
-            feat) type=enhancement ;;
-            docs) type=documentation ;;
-            test) type=tests ;;
-            *) type="${BASH_REMATCH[1]}" ;;
-          esac
-          # Labels of this scheme that no longer match, after the title was edited.
-          gh api "$LABELS_URL" --jq '.[].name' | while IFS= read -r old; do
-            case "$old" in
-              "$type"|"$area") ;;
-              bug|enhancement|documentation|tests|ci|refactor|vmware|virtualbox|hyperv|libvirt|setup|examples)
-                gh api -X DELETE "$LABELS_URL/$old" --silent ;;
+          gh api "repos/$REPO/pulls?state=open&per_page=100" > pulls.json
+          for n in $(jq -r '.[].number' pulls.json); do
+            title=$(jq -r --argjson n "$n" '.[] | select(.number == $n) | .title' pulls.json)
+            if ! [[ "$title" =~ $re ]]; then
+              echo "#$n: the title has no known type, no label is changed."
+              continue
+            fi
+            area="${BASH_REMATCH[3]}"
+            case "${BASH_REMATCH[1]}" in
+              fix) type=bug ;;
+              feat) type=enhancement ;;
+              docs) type=documentation ;;
+              test) type=tests ;;
+              *) type="${BASH_REMATCH[1]}" ;;
             esac
+            url="repos/$REPO/issues/$n/labels"
+            have=$(jq -r --argjson n "$n" '.[] | select(.number == $n) | .labels[].name' pulls.json)
+            # Labels of this scheme that no longer match, after the title was edited.
+            for old in bug enhancement documentation tests ci refactor \
+                       vmware virtualbox hyperv libvirt setup examples; do
+              if [ "$old" != "$type" ] && [ "$old" != "$area" ] && grep -qxF "$old" <<< "$have"; then
+                gh api -X DELETE "$url/$old" --silent
+                echo "#$n: - $old"
+              fi
+            done
+            for new in $type $area; do
+              if ! grep -qxF "$new" <<< "$have"; then
+                gh api -X POST "$url" -f "labels[]=$new" --silent
+                echo "#$n: + $new"
+              fi
+            done
           done
-          set -- -f "labels[]=$type"
-          [ -z "$area" ] || set -- "$@" -f "labels[]=$area"
-          gh api -X POST "$LABELS_URL" "$@" --jq '.[].name'
