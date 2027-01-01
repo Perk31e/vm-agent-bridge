@@ -22,18 +22,26 @@
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory = $true)][ValidateSet('vmware', 'virtualbox', 'hyperv')][string]$Backend,
-    [Parameter(Mandatory = $true)][string]$Vm,
-    [ValidatePattern('^[A-Za-z0-9_-]{1,32}$')][string]$Profile = 'user',
+    # Checked below and not here: the errors of Mandatory and Validate* are translated by Windows.
+    [string]$Backend,
+    [string]$Vm,
+    [string]$Profile = 'user',
     [string]$UserName,
     [string]$CredDir,
-    [ValidateSet('windows', 'linux')][string]$GuestOS = 'windows',
+    [string]$GuestOS = 'windows',
     [string]$GuestWorkDir,
     [switch]$SkipVerify
 )
 
 $ErrorActionPreference = 'Stop'
+# One English line for an error that nothing else handles, and exit code 1. PowerShell's own report
+# of it is translated by Windows.
+trap { Write-Error "$($_.Exception.Message)" -ErrorAction Continue; exit 1 }
 . (Join-Path $PSScriptRoot '..\..\lib\common.ps1')
+Assert-VabChoice '-Backend' $Backend @('vmware', 'virtualbox', 'hyperv')
+Assert-VabChoice '-GuestOS' $GuestOS @('windows', 'linux')
+Assert-VabProfileName $Profile
+if (-not $Vm) { throw 'Missing -Vm: the .vmx path (VMware) or the VM name (VirtualBox, Hyper-V)' }
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $me = [System.Security.Principal.WindowsIdentity]::GetCurrent()

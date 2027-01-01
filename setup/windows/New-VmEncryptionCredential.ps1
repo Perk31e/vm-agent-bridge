@@ -15,12 +15,16 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidatePattern('^[A-Za-z0-9_-]{1,32}$')][string]$Profile = 'user',
+    [string]$Profile = 'user',
     [switch]$SkipVerify
 )
 
 $ErrorActionPreference = 'Stop'
+# One English line for an error that nothing else handles, and exit code 1. PowerShell's own report
+# of it is translated by Windows.
+trap { Write-Error "$($_.Exception.Message)" -ErrorAction Continue; exit 1 }
 . (Join-Path $PSScriptRoot '..\..\lib\common.ps1')
+Assert-VabProfileName $Profile
 
 $cfg = Get-VabConfig
 if ($cfg.backend -ne 'vmware') { throw "Configured backend is '$($cfg.backend)', not vmware." }
