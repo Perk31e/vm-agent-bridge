@@ -99,14 +99,14 @@ function Lock-Acl([string]$Path, [bool]$IsDir) {
     $inherit = if ($IsDir) { '(OI)(CI)' } else { '' }
     $icaclsArgs = @($Path, '/inheritance:r', '/grant:r', "*${mySid}:${inherit}F", '/grant:r', "*S-1-5-18:${inherit}F", '/q')
     $r = Invoke-VabTimed 'icacls.exe' $icaclsArgs
-    if ($r.Code -ne 0) { throw "icacls failed on '$Path': $($r.Lines -join ' ')" }
+    if ($r.Code -ne 0) { throw "icacls failed on '$Path' (exit $($r.Code))" }
 }
 
 function Set-PathOwner([string]$Path) {
     # An elevated shell creates new objects owned by BUILTIN\Administrators, not by the user.
     # The credential directory/file must be owned by the user, so claim ownership explicitly.
     $r = Invoke-VabTimed 'icacls.exe' @($Path, '/setowner', "*$mySid", '/q')
-    if ($r.Code -ne 0) { throw "icacls /setowner failed on '$Path': $($r.Lines -join ' ')" }
+    if ($r.Code -ne 0) { throw "icacls /setowner failed on '$Path' (exit $($r.Code))" }
 }
 
 function Repair-ElevatedOwner([string]$Path) {

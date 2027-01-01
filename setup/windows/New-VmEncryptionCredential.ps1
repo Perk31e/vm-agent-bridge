@@ -88,7 +88,7 @@ $inherit = ''
 $icaclsArgs = @($securePath, '/inheritance:r', '/grant:r', "*$($me.User.Value):${inherit}F",
                 '/grant:r', "*S-1-5-18:${inherit}F", '/q')
 $r = Invoke-VabTimed 'icacls.exe' $icaclsArgs
-if ($r.Code -ne 0) { throw "icacls failed on '$securePath': $($r.Lines -join ' ')" }
+if ($r.Code -ne 0) { throw "icacls failed on '$securePath' (exit $($r.Code))" }
 Write-Host "Stored VMware encrypted-image credential in $securePath"
 
 $cfg | Add-Member -NotePropertyName vmEncryption -NotePropertyValue ([pscustomobject]@{
