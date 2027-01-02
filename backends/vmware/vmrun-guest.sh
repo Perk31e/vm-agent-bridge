@@ -78,10 +78,11 @@ tools_watch() {
 }
 # vmrun_program <args...>: vmrun_auth for runProgramInGuest. Returns 13 when tools_watch ended it.
 vmrun_program() {
-  local rc=0 pidfile watcher
+  local rc=0 pidfile watcher before
   vab_require_auth || return 1
+  before="$(tools_stop_line)"   # here and not in the "&" line: that would read it after the start
   pidfile="$(mktemp)"; echo 0 > "$pidfile"
-  tools_watch "$pidfile" "$(tools_stop_line)" </dev/null >/dev/null 2>&1 & watcher=$!
+  tools_watch "$pidfile" "$before" </dev/null >/dev/null 2>&1 & watcher=$!
   # "sh" writes its process id down and becomes vmrun. vmrun stays in the foreground for Ctrl-C.
   # shellcheck disable=SC2016
   sh -c 'echo $$ > "$0"; exec "$@"' "$pidfile" \
