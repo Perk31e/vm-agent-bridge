@@ -58,7 +58,9 @@ a parameter that does not exist, because Windows reports those before the script
   `Incorrect password` (both exit 255), and with the stored password the wrapper opens the image.
   The same was then run against a running encrypted guest (Ubuntu 24.04): start, `status`,
   `push`, `pull`, `run`, `run --no-wait` and `job` all worked; with the `vmEncryption` entry
-  removed, `status` ended with 11 and the `A password is required` text. On macOS
+  removed, `status` ended with 11 and the `A password is required` text. (On a terminal
+  the wrapper now passes a made-up password in that case, so that `vmrun` cannot wait for one: also
+  11, with `Incorrect password` and a line that names the setup script.) On macOS
   (Fusion 13.6.4, Apple M2, Ubuntu 24.04 ARM64 guest, real Keychain) the setup, start, `status`,
   `push`, `pull`, `run`, `job`, `raw` and three reboots worked.
 - **Quirks that matter:**

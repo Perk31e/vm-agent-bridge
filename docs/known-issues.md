@@ -177,8 +177,8 @@ guest come back.
 
 On a terminal such a call does not fail: `vmrun` asks `Encrypted virtual machine password:` there
 and waits, even with `</dev/null` (Fusion 13.6.4; Workstation was not checked). `vmrun-guest.sh`
-therefore passes a made-up `-vp` when the `.vmx` is encrypted and no image password is stored, and
-ends with `11`.
+therefore passes a made-up `-vp` on a terminal when the `.vmx` is encrypted and no image password
+is stored, and ends with `11`. Not checked: an encrypted VM whose password VMware remembers itself.
 
 ## 7. Kernel debugger attached during boot bugchecks the guest (Hyper-V host)
 

@@ -202,7 +202,7 @@ from one of these would help.
 <summary><b>Resolved (10)</b></summary>
 
 - [x] **`vmrun-guest.sh`: restart of an encrypted guest.** Worked 3 of 3 times on a Mac (Fusion 13.6.4,
-      Ubuntu 24.04 guest) and 3 of 3 times from Git Bash on a Windows host. It did not work on a Linux
+      Ubuntu 24.04 guest; a soft reset there can turn hard, see `docs/lessons-learned.md`, section 7) and 3 of 3 times from Git Bash on a Windows host. It did not work on a Linux
       host that is itself a VM. Also checked: a wrong password gives `11` and is tried once per call; a
       Windows 11 guest, every verb, from Git Bash on a Windows host.
 - [x] **VMware Fusion on macOS.** Done on an Apple M2 with macOS 13.4.1, Fusion 13.6.4 and an Ubuntu

@@ -171,7 +171,8 @@ Mac의 Windows 게스트입니다. 이런 환경의 [테스트 결과](https://g
 <details>
 <summary><b>해결한 것 (10)</b></summary>
 
-- [x] **`vmrun-guest.sh`: 암호화 게스트의 재시작.** Mac(Fusion 13.6.4, Ubuntu 24.04 게스트)에서 3회, Windows
+- [x] **`vmrun-guest.sh`: 암호화 게스트의 재시작.** Mac(Fusion 13.6.4, Ubuntu 24.04 게스트)에서 3회(이
+      환경에서는 부드러운 재시작이 강제 재시작으로 바뀔 수 있습니다. `docs/lessons-learned.ko.md` 7번), Windows
       호스트의 Git Bash에서 3회 모두 됐습니다. 호스트 자체가 VM인 Linux에서는 되지 않았습니다. 그 밖에 틀린
       비밀번호는 `11`이고 호출마다 한 번만 시도하는 것, Windows 11 게스트의 모든 명령(Windows 호스트의 Git
       Bash)을 확인했습니다.
