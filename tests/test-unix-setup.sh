@@ -30,6 +30,7 @@ echo "PASS: a known user name is not asked again, and another VM needs its own."
 wd() { jq -r .guestWorkDir "$T/config.json"; }
 setup --backend libvirt --guest-work-dir /srv/w; setup --backend libvirt; [ "$(wd)" = /srv/w ] || fail "a configured work folder was lost: $(wd)"
 setup --backend libvirt --guest-os windows; [ "$(wd)" = 'C:\Users\Public\vm-agent-bridge' ] || fail "a Windows guest got the work folder $(wd)"
+setup --backend utm --vm u; [ "$(jq -r '.backend + " " + .profiles.user.store' "$T/config.json")" = "utm none" ] || fail "utm: backend or store is wrong"
 echo "PASS: the guest work folder is kept, but not across a change of the guest OS."
 
 enc() { jq -r '.vmEncryption.ref // "none"' "$T/config.json"; }

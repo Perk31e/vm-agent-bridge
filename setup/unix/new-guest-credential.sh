@@ -15,6 +15,7 @@
 #   new-guest-credential.sh --backend vmware --vm "/path/to/vm.vmx" --user-name labuser
 #   new-guest-credential.sh --backend virtualbox --vm "Win11" --profile admin --cred-dir ~/secure/vab
 #   new-guest-credential.sh --backend libvirt --vm "win11" --guest-os windows     (no credential needed)
+#   new-guest-credential.sh --backend utm --vm "Name in UTM"                      (no credential needed)
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -33,11 +34,11 @@ while [ $# -gt 0 ]; do
     --guest-os) guest_os="$2"; shift 2 ;;
     --guest-work-dir) guest_work_dir="$2"; shift 2 ;;
     --skip-verify) skip_verify=1; shift ;;
-    -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
     *) vab_die "unknown option: $1" ;;
   esac
 done
-case "$backend" in vmware|virtualbox|libvirt) ;; *) vab_die "--backend must be vmware, virtualbox or libvirt" ;; esac
+case "$backend" in vmware|virtualbox|libvirt|utm) ;; *) vab_die "--backend must be vmware, virtualbox, libvirt or utm" ;; esac
 [ -n "$vm" ] || vab_die "--vm is required"
 [[ "$profile" =~ ^[A-Za-z0-9_-]{1,32}$ ]] || vab_die "--profile must match [A-Za-z0-9_-]{1,32}"
 case "$guest_os" in windows|linux) ;; *) vab_die "--guest-os must be windows or linux" ;; esac
@@ -93,8 +94,8 @@ echo "Using $cred_dir (mode 700)"
 
 # ---- 2. secret ------------------------------------------------------------------------------
 store="" ref="$profile" username=""
-if [ "$backend" = "libvirt" ]; then
-  echo "libvirt backend uses the QEMU guest agent, which runs as root inside the guest; no credential is stored."
+if [ "$backend" = "libvirt" ] || [ "$backend" = "utm" ]; then
+  echo "$backend backend uses the QEMU guest agent, which runs as root inside the guest; no credential is stored."
   store="none"
 else
   # Use the name given, or the one stored earlier for the same VM and profile.
@@ -157,6 +158,7 @@ case "$backend" in
   vmware)     wrapper="$repo_root/backends/vmware/vmrun-guest.sh" ;;
   virtualbox) wrapper="$repo_root/backends/virtualbox/vbox-guest.sh" ;;
   libvirt)    wrapper="$repo_root/backends/libvirt/virsh-guest.sh" ;;
+  utm)        wrapper="$repo_root/backends/utm/utm-guest.sh" ;;
 esac
 echo
 echo "Verifying with: $wrapper status --profile $profile"
