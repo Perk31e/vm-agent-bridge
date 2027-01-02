@@ -221,8 +221,9 @@ a parameter that does not exist, because Windows reports those before the script
   - A guest that has just started refuses a correct password too. Seen in 3 of 6 restarts (after
     `Restart-VM -Force` 2 of 2, after `Stop-VM` and `Start-VM` 1 of 2, after `shutdown /r` in the
     guest 0 of 2), for logins begun 6 to 10 s after the start. The guest logged no failed logon
-    (event 4625). So a refusal in the first 60 s gives `13`: wait and try again. A password that
-    really is wrong gives `11` after that.
+    (event 4625). So a refusal in the first 60 s gives `13`: wait a minute and try once more,
+    not again and again, because every try with a wrong password counts towards an account lockout.
+    A password that really is wrong gives `11` after that.
   - A standard guest account works without extra setup. Tried with a local account that is a
     member of `Users` only: `status`, `job` (exit code 7 returned) and `push` succeeded, and
     `whoami /groups` showed `BUILTIN\Users` at Medium integrity. It did not have to be added to

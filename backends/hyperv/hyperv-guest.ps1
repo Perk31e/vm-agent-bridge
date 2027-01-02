@@ -81,7 +81,7 @@ function Get-FailureCode([Exception]$Failure, $Uptime = $null) {
     # the answer came up to 43 s after it. The 10 s above also keep a caller that tries again from
     # locking the account if the password really is wrong.
     if ($atFailure.TotalSeconds -lt 60) {
-        [Console]::Error.WriteLine('vm-agent-bridge: the login was refused less than 60 s after the VM started. That happens with a correct password too. Wait and try again.')
+        [Console]::Error.WriteLine('vm-agent-bridge: the login was refused less than 60 s after the VM started. That happens with a correct password too. Wait a minute and try once more; if it is refused again, the password is wrong.')
         return 13
     }
     return 11
