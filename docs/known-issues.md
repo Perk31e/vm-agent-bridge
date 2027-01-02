@@ -291,7 +291,11 @@ logged on, right after a restart:
 - An S4U task loaded the hive, and the distribution of the account worked. The hive was still loaded
   60 s after the task had ended, so what a `job` sees can depend on what ran before it.
 
-Not tested: WSL 2 distributions and long runs.
+WSL 2 on the same day, a disposable Hyper-V guest (Windows 11, WSL 3.0.5), nobody logged on: an
+administrator could import and run a distribution both through `job` and through an S4U task, and
+both saw the same list. A run of 10 minutes through the S4U task ended normally. The VM needs nested
+virtualization for WSL 2 (`Set-VMProcessor -ExposeVirtualizationExtensions $true`, with the VM off).
+WSL 2 on VMware and VirtualBox guests and a standard account were not tried.
 
 `status` prints a `Session` line for a Windows guest (VMware, VirtualBox, Hyper-V):
 `explorer.exe runs as <user>` or `in session <name>`, `none`, or `unknown`. It is judged by

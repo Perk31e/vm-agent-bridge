@@ -201,6 +201,8 @@ a parameter that does not exist, because Windows reports those before the script
     `OkApplicationsHealthy`. Seen live: 13 s after `reboot`, `status` still reported `Auth OK`
     because the guest had not gone down yet. Wait until the `Uptime` line of `status` has
     dropped and `Auth` is OK.
+  - Restart with `reboot`, not with `Restart-VM -Force`: that is a hard reset for the guest (events
+    41 and 6008 in its System log). WSL that had just been installed was broken after one.
   - Every verb gives `11` for a refused login and `13` when the guest goes away during the call.
     PowerShell Direct reports a correct password as invalid while the guest shuts down, so after a
     refusal the wrapper watches the VM for 10 s, without a second login, before it says `11`.
