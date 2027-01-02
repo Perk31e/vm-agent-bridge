@@ -140,7 +140,7 @@ The symptoms are those of [VirtualBox issue 937](https://github.com/VirtualBox/v
 
 **While starting.** With 2 virtual CPUs and 4096 MB it hung before Windows started (5 of 5). With 2 CPUs and less memory it did not (3000 MB 0 of 12, 2048 MB 0 of 5), nor with 1, 3 and 4 CPUs. See [issue 799](https://github.com/VirtualBox/virtualbox/issues/799).
 
-**Right after the logon.** Several times the time in the guest stood still for 3 to 9 minutes and then went on. One `status` call was enough to wake it.
+**Right after the logon.** Several times the time in the guest stood still for 3 to 9 minutes and then went on. One `status` call was enough to wake it. In 5 more starts it happened once, for 98 s, and ended by itself.
 
 **What to do.** Pause and resume do not help a guest that hung in a restart; power it off or reset it. Better, shut the guest down and start it again instead of restarting it: the shutdown ended cleanly 3 of 3 times.
 

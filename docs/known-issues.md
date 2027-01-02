@@ -484,7 +484,8 @@ each). It looks like [issue 799](https://github.com/VirtualBox/virtualbox/issues
 number of CPUs if a guest hangs there.
 
 **The time in the guest stops for minutes after the logon.** Seen six times with 2 to 4 CPUs, 3 to 9
-minutes each. A `status` call ended it each time it was tried. It looks like
+minutes each, and in 1 of 5 more starts that were watched for 10 minutes without touching the guest
+(98 s, it ended by itself). A `status` call ended it each time it was tried. It looks like
 [issue 1003](https://github.com/VirtualBox/virtualbox/issues/1003).
 
 **"Not signed with the build certificate" when a VM starts.** Drivers of an older VirtualBox
