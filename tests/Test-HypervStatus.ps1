@@ -20,6 +20,7 @@ $script:polls = 0; $script:logins = 0
 function Get-VM([string]$Name) {
     $script:polls++
     $vm = @{ State = 'Running'; Heartbeat = 'OkApplicationsUnknown'; Uptime = [TimeSpan]::FromSeconds(100 + $script:polls) }
+    if ($Case -eq 'just-started') { $vm.Uptime = [TimeSpan]::FromSeconds(20 + $script:polls) }
     if ($Case -eq 'off') { $vm.State = 'Off' }
     if ($script:polls -gt 3) {
         if ($Case -eq 'goes-down') { $vm.State = 'Off' }
@@ -58,6 +59,7 @@ try {
     Test-Case 'ok' 0 '0 when the login works'
     Test-Case 'off' 10 '10 when the VM is off'
     Test-Case 'refused' 11 '11 when the login is refused and the VM stays up'
+    Test-Case 'just-started' 13 '13 when the login is refused right after the VM started'
     Test-Case 'goes-down' 13 '13 when the VM goes down after the refusal'
     Test-Case 'restarts' 13 '13 when the VM restarts after the refusal'
     Test-Case 'no-heartbeat' 13 '13 when the heartbeat stops after the refusal'
@@ -66,6 +68,7 @@ try {
     Test-Case 'no-file' 1 '1, not 11, when there is no credential file'
     foreach ($verb in 'push', 'pull', 'raw') {
         Test-Case 'refused' 11 "${verb}: 11 after one refused login" $verb
+        Test-Case 'just-started' 13 "${verb}: 13 when the login is refused right after the VM started" $verb
         Test-Case 'goes-down' 13 "${verb}: 13 when the VM goes down after the refusal" $verb
         Test-Case 'lost' 13 "${verb}: 13 when the connection is lost" $verb
         Test-Case 'no-file' 1 "${verb}: 1 when there is no credential file" $verb
