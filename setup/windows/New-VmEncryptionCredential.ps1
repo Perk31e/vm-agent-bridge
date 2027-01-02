@@ -58,10 +58,11 @@ if (-not $vmrun) { throw 'vmrun.exe not found; cannot verify the VM encryption p
 # $IsMacOS only exists on PowerShell 6+; this script runs under Set-StrictMode (lib/common.ps1).
 $hostType = if ((Get-Variable -Name IsMacOS -ErrorAction SilentlyContinue) -and $IsMacOS) { 'fusion' } else { 'ws' }
 # A VM that is not encrypted opens with any password, so the check below would prove nothing.
-# vmrun answers at once with "A password is required" when the VM is encrypted.
-$open = Invoke-VabTimed $vmrun @('-T', $hostType, 'listSnapshots', $cfg.vm) 60
+# The made-up password keeps vmrun from asking for one itself when the VM is encrypted: on a Mac
+# terminal it did, and the right answer typed there looked like "not encrypted".
+$open = Invoke-VabTimed $vmrun @('-T', $hostType, '-vp', "vab-made-up-$(Get-Random)", 'listSnapshots', $cfg.vm) 60
 if ($open.Code -eq 0) {
-    throw "VMware opens this VM without a password, so it is not encrypted: $($cfg.vm). Nothing was asked, stored or changed. This script does not encrypt the VM. Do that first in VMware (VM > Settings > Options > Access Control > Encrypt), or go on without this script."
+    throw "VMware opens this VM with a made-up password, so it is not encrypted: $($cfg.vm). Nothing was asked, stored or changed. This script does not encrypt the VM. Do that first in VMware (VM > Settings > Options > Access Control > Encrypt), or go on without this script."
 }
 
 $secure = Read-Host 'Encrypted virtual machine password (not the GUEST password)' -AsSecureString
