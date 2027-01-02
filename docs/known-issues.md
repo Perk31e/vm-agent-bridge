@@ -423,8 +423,6 @@ To free them, shut the guest down and start the VM again. A restart of the guest
 look at them: `VBoxManage guestcontrol <vm> list sessions`. The number in a name is the process id
 of the `VBoxManage` that made the session.
 
-`VBoxManage guestcontrol <vm> closesession` frees them too, and the wrappers do not use it on purpose.
-Most of the time it works. But twice on 7.2.24 such a call left the VM without control: `showvminfo`,
-`list sessions` and `poweroff` did not answer any more (for more than 20 minutes in one case) while
-the guest itself went on, and only ending the process of the VM helped. Use it only on a guest
-without unsaved work.
+Do not use `VBoxManage guestcontrol <vm> closesession` for it, and the wrappers never do: on 7.2.24 it
+can leave the VM without control (`showvminfo`, `list sessions` and `poweroff` do not answer any
+more), and then only ending the process of the VM helps, which loses unsaved work.
