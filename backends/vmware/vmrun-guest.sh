@@ -199,7 +199,8 @@ case "$cmd" in
          before="$(hard_resets)"
          vmrun_plain reset "$VAB_VM" soft
          if [ "$(hard_resets)" -gt "$before" ]; then
-           echo 'reboot done, but NOT graceful: the guest did not take the request and VMware reset it hard (vmware.log: "Trying hard reset"). Poll "status" until it ends with 0.'
+           echo 'reboot done. Poll "status" until it ends with 0.'
+           echo 'WARN: NOT graceful: the guest did not take the request and VMware reset it hard (vmware.log: "Trying hard reset"). Unsaved work in the guest may be lost.' >&2
          else echo 'reboot requested (graceful). Poll "status" until it ends with 0.'; fi ;;
   job)
     [ ${#args[@]} -eq 1 ] || vab_die "usage: job <hostScript> [--profile p]"
