@@ -75,6 +75,21 @@ echo(!CMDLINE!
         Write-Host "PASS: $mode calling convention and guest authentication."
     }
 
+    # The mock answers every call with 0, like VMware for a VM that is not encrypted. An elevated
+    # process (CI) makes folders that belong to the Administrators; the setup refuses those.
+    $me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    & icacls.exe $fixture /setowner "*$me" /q | Out-Null
+    $env:VM_AGENT_BRIDGE_CONFIG = Join-Path $fixture 'unencrypted.json'
+    $before = [IO.File]::ReadAllText($env:VM_AGENT_BRIDGE_CONFIG)
+    $setup = Join-Path $PSScriptRoot '..\setup\windows\New-VmEncryptionCredential.ps1'
+    $ErrorActionPreference = 'Continue'
+    $out = (& (Get-Process -Id $PID).Path -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $setup 2>&1 | Out-String) -replace '\s+', ' '
+    $code = $LASTEXITCODE
+    $ErrorActionPreference = 'Stop'
+    if ($code -ne 1 -or $out -notmatch 'not encrypted') { throw "setup for a VM that is not encrypted: exit $code - $out" }
+    if ([IO.File]::ReadAllText($env:VM_AGENT_BRIDGE_CONFIG) -ne $before) { throw 'setup changed the config of a VM that is not encrypted' }
+    Write-Host 'PASS: setup refuses a VM that is not encrypted.'
+
     $parseErrors = @()
     foreach ($file in @('setup\windows\New-VmEncryptionCredential.ps1',
                         'backends\vmware\vmrun-guest.ps1', 'lib\common.ps1')) {
