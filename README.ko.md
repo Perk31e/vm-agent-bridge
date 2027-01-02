@@ -52,7 +52,7 @@ Windows 호스트의 VirtualBox 7.2와 버려도 되는 Windows 11 게스트에�
 
 | 백엔드 | 호스트 | 자격 증명 전달 경로 | 상태 |
 |---|---|---|---|
-| VMware Workstation / Fusion (`vmrun`) | Windows, macOS, Linux | 래퍼 → `vmrun -gu/-gp` | **검증됨** (Windows 호스트와 Windows 11 게스트, Linux 호스트와 Linux 게스트) |
+| VMware Workstation / Fusion (`vmrun`) | Windows, macOS, Linux | 래퍼 → `vmrun -gu/-gp` | **검증됨** (Windows 호스트와 Windows 11 게스트, Linux 호스트와 Linux 게스트, macOS 호스트의 Fusion 13.6.4와 Linux ARM 게스트) |
 | VirtualBox (`VBoxManage guestcontrol`) | Windows, macOS, Linux | 래퍼 → `--passwordfile` (`.sh`는 파이프, `.ps1`은 잠긴 cred 디렉토리의 임시 파일) | **검증됨** (Windows 호스트, Windows 11과 Ubuntu 26.04 게스트, VirtualBox 7.2); `.sh` 래퍼는 Git Bash에서 Ubuntu 게스트로 확인 |
 | Hyper-V (PowerShell Direct) | Windows | `Invoke-Command -VMName -Credential` (평문 노출 없음) | **검증됨** (Windows 11 Pro 호스트, Windows 11 게스트; 래퍼는 관리자 권한으로 실행) |
 | libvirt / QEMU (`virsh` + qemu-guest-agent) | Linux | 불필요 (게스트 에이전트가 root로 실행) | **검증됨** (KVM을 쓰는 Ubuntu 26.04 호스트, Ubuntu 24.04 게스트); Windows 게스트는 미확인 |
@@ -122,8 +122,8 @@ VM이 꺼져 있으면 `push`, `pull`, `run`, `reboot`, `job`도 `10`을 반환�
 `13`은 자격 증명 문제가 아닙니다. 게스트가 복구 모드/블루스크린/커널 디버거 break 상태이거나,
 호스트가 메모리 부족으로 스래싱 중일 수 있습니다. 먼저 VM 콘솔을 보세요.
 제한 시간은 기본 45초이고 `VM_AGENT_BRIDGE_STATUS_TIMEOUT`(초)로 조정합니다.
-이 제한은 VMware와 VirtualBox 래퍼의 `status`에만 적용됩니다(`.sh` 두 개는 호스트에 `timeout`이나
-`gtimeout`이 있어야 합니다. macOS에는 둘 다 없습니다). Hyper-V에는 약 30초의 자체 제한이 있고,
+이 제한은 VMware와 VirtualBox 래퍼의 `status`에만 적용됩니다(`.sh` 두 개는 `timeout`을 쓰고,
+macOS처럼 없는 곳에서는 `perl`로 대신합니다). Hyper-V에는 약 30초의 자체 제한이 있고,
 `job`/`push`/`pull`/`run`/`reboot`에는 자체 제한이 없습니다. 켜져 있는 게스트에서 VMware Tools가 멈춰
 있으면 약 5분 뒤 `13`으로 끝나고, 게스트 프로그램을 실행하는 도중에 멈추면 `run`과 `job`은 곧바로 `13`으로 끝납니다.
 `virsh-guest.sh status`는 virsh 자체의 30초 제한이 지나면 `13`을 반환합니다.
@@ -151,29 +151,32 @@ VM이 꺼져 있으면 `push`, `pull`, `run`, `reboot`, `job`도 `10`을 반환�
   호스트로부터 보호하는 것이 아닙니다.
 - 에이전트는 래퍼를 통해 게스트를 완전히 제어합니다. 게스트 계정 권한을 그에 맞게 설계하세요
   (일상 작업은 비관리자 프로필, 관리자 프로필은 필요할 때만).
-- 끝까지 실제로 실행해 본 것은 Windows 호스트의 VMware, Hyper-V, VirtualBox 래퍼와 Linux 호스트의
-  `vmrun-guest.sh`, libvirt 래퍼입니다. `vbox-guest.sh`는 실제 Ubuntu와 Windows 11 게스트로
-  실행했지만, 호스트가 Linux나 macOS가 아니라 Windows의 Git Bash였습니다. macOS에서 실제 VM을
-  다뤄 본 적은 없습니다. 검증하셨다면 이슈나 PR을 열어 주세요.
+- 끝까지 실제로 실행해 본 것은 Windows 호스트의 VMware, Hyper-V, VirtualBox 래퍼, Linux 호스트의
+  `vmrun-guest.sh`와 libvirt 래퍼, 그리고 Mac(Apple M2)의 `vmrun-guest.sh`입니다. `vbox-guest.sh`는 실제 Ubuntu와 Windows 11 게스트로
+  실행했지만, 호스트가 Linux나 macOS가 아니라 Windows의 Git Bash였습니다. 검증하셨다면 이슈나 PR을 열어 주세요.
 - 코드를 바꿀 때마다 GitHub의 Windows(PowerShell 5.1과 7), Linux, macOS 컴퓨터에서 자동 시험이 돌아갑니다.
   그 컴퓨터에는 VM이 없어서 하이퍼바이저 명령은 가짜 프로그램으로 대신합니다. 따라서 자동 시험 통과가
   실제 VM에서 동작한다는 뜻은 아닙니다.
 
-## TODO와 미결정 사항 (8/9 해결)
+## TODO와 미결정 사항 (9/10 해결)
 
 잠정적이거나 아직 검증되지 않은 항목입니다. 테스트를 계속하면서 다시 판단합니다.
 
 ### 남은 것
 
-- [ ] **`vmrun-guest.sh`에서 아직 확인하지 못한 것.** macOS의 VMware Fusion: Mac이 없어 확인하지
-      못하니 [테스트 결과](https://github.com/Perk31e/vm-agent-bridge/issues/new?template=2-test-report.yml)를
-      알려 주시면 도움이 됩니다. 실제 Linux 컴퓨터에서 암호화 게스트의 재시작: Windows 호스트의 Git Bash에서는
+- [ ] **`vmrun-guest.sh`에서 아직 확인하지 못한 것.** 실제 Linux 컴퓨터나 Mac에서
+      암호화 게스트의 재시작. [테스트 결과](https://github.com/Perk31e/vm-agent-bridge/issues/new?template=2-test-report.yml)를
+      알려 주시면 도움이 됩니다. Windows 호스트의 Git Bash에서는
       3회 모두 됐고, 호스트 자체가 VM인 Linux에서는 되지 않았습니다. (그사이 확인한 것: 틀린 비밀번호는 `11`이고, 호출마다 한 번만
       시도합니다. Windows 11 게스트는 Windows 호스트의 Git Bash에서 모든 명령을 확인했습니다.)
 
 <details>
-<summary><b>해결한 것 (8)</b></summary>
+<summary><b>해결한 것 (9)</b></summary>
 
+- [x] **macOS의 VMware Fusion.** Apple M2, macOS 13.4.1, Fusion 13.6.4, Ubuntu 24.04 ARM64 게스트로
+      확인했습니다. 실제 키체인을 쓰는 설정 스크립트, 모든 명령, 공백과 한글이 든 파일 이름, 틀린 비밀번호,
+      `run`과 `job` 도중의 VMware Tools 중단, 재시작을 시험했습니다. Windows 게스트, 암호화된 VM, Intel
+      Mac은 시험하지 않았습니다.
 - [x] **`examples/autologon-test-toggle.ps1`의 실제 게스트 검증.** Windows 11 게스트에서 끄기, 로그온 없는
       부팅, 값을 되돌리는 예약 작업, 그다음 부팅의 로그온까지 확인했습니다. `-Action Restore`는 임시
       레지스트리 키로만 시험했습니다.
@@ -190,7 +193,7 @@ VM이 꺼져 있으면 `push`, `pull`, `run`, `reboot`, `job`도 `10`을 반환�
 - [x] **`vmrun-guest.sh run`: 게스트 프로그램이 실패하면 Linux의 `vmrun`은 어떤 종료 코드를
       돌려주는가.** 게스트 프로그램의 코드를 그대로 돌려줍니다. 7로 끝나는 스크립트에서
       `Guest program exited with non-zero exit code: 7`과 종료 코드 7이 나왔습니다(Workstation 26.5).
-      Fusion이 있는 macOS는 확인하지 않았습니다.
+      macOS의 Fusion도 같습니다.
 - [x] **`vmrun-guest.sh`의 실제 게스트 검증.** Linux 호스트와 Linux 게스트로 확인했습니다
       (Ubuntu 26.04의 Workstation 26.5, Ubuntu 24.04 게스트): `status`, `push`, `pull`, `run`,
       `run --no-wait`, `job`, `reboot`, `raw`. 호스트 자체가 Hyper-V VM이어서 게스트 호출마다

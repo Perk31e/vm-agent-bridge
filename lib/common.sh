@@ -99,10 +99,23 @@ vab_require_auth() {
 }
 
 # vab_status_limit: for "status". Sets "limit" (seconds) and the array "bound", the command to put
-# in front of a probe; it stays empty when the host has no coreutils timeout (macOS ships none,
-# "brew install coreutils" gives gtimeout).
+# in front of a probe: coreutils timeout, or a few lines of perl that do the same. It stays empty
+# without both. macOS has no timeout but ships perl, and perl comes first there: the command in
+# "bound" has the guest password among its arguments, "timeout" keeps them in the process list
+# until the probe ends, and the perl lines take them out at once ($0).
 # --foreground: otherwise timeout moves the probe to its own process group and Ctrl-C does not
 # reach it. -k 2: a probe that ignores SIGTERM gets SIGKILL 2 s later.
+# Same exit codes as timeout: 124 after the limit, 137 when it took SIGKILL. A signal that ends
+# perl is passed on, so that no probe stays behind.
+# shellcheck disable=SC2016
+vab_perl_timeout='my $limit = shift; my @cmd = @ARGV; $0 = "vm-agent-bridge: time limit"; my $pid = fork; defined $pid or exit 125;
+  if (!$pid) { exec { $cmd[0] } @cmd; exit 127 }
+  $SIG{ALRM} = sub {
+    kill "TERM", $pid;
+    for (1 .. 20) { exit 124 if waitpid($pid, 1) > 0; select undef, undef, undef, 0.1 }
+    kill "KILL", $pid; waitpid $pid, 0; exit 137 };
+  for my $s (qw(TERM HUP INT)) { $SIG{$s} = sub { kill $s, $pid; $SIG{$s} = "DEFAULT"; kill $s, $$ } }
+  alarm $limit; waitpid $pid, 0; exit($? & 127 ? 128 + ($? & 127) : $? >> 8)'
 vab_status_limit() {
   local tbin
   limit="${VM_AGENT_BRIDGE_STATUS_TIMEOUT:-45}"
@@ -111,7 +124,9 @@ vab_status_limit() {
     limit=45 ;;
   esac
   tbin="$(command -v timeout || command -v gtimeout || true)"
-  [ -z "$tbin" ] || bound=("$tbin" --foreground -k 2 "$limit")
+  if [ "$(uname -s)" = Darwin ] && command -v perl >/dev/null 2>&1; then tbin=""; fi
+  if [ -n "$tbin" ]; then bound=("$tbin" --foreground -k 2 "$limit")
+  elif command -v perl >/dev/null 2>&1; then bound=(perl -e "$vab_perl_timeout" "$limit"); fi
 }
 # vab_timed_out <exit-code>: 124 is timeout's own code, 137 means it had to use SIGKILL.
 vab_timed_out() { [ ${#bound[@]} -gt 0 ] && { [ "$1" = 124 ] || [ "$1" = 137 ]; }; }
@@ -121,9 +136,11 @@ vab_guest_path() {
   else printf '%s/%s' "${VAB_GUEST_WORK_DIR%/}" "$1"; fi
 }
 
+# Mode 700: the logs hold whatever the job printed, and other users of the host must not read it.
 vab_job_dir() {
   local d; d="$(dirname "$(vab_config_path)")/jobs"
-  mkdir -p "$d"; echo "$d"
+  mkdir -p "$d" && chmod 700 "$d" || vab_die "cannot make the job folder $d private (mode 700). Is it yours?"
+  echo "$d"
 }
 
 # vab_check_job_script <host-script>: call it as a plain command before anything is copied.

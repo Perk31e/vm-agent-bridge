@@ -44,7 +44,7 @@ vm-agent-bridge를 실제 VM으로 시험하면서 겪은 문제, 그때의 로�
 | 4 | VirtualBox의 종료 코드가 32만큼 큼 | `guestcontrol run`이 32를 더함 | 해결 |
 | 5 | VMware에서 `.ps1`이 7 대신 1로 끝남 | `vmrun`이 인자마다 따옴표를 붙임 | 해결 |
 | 6 | VMware Tools가 멈추면 `run`과 `job`이 끝나지 않음 | `vmrun`이 프로그램이 끝난 것을 알지 못함 | 해결 ([PR 41](https://github.com/Perk31e/vm-agent-bridge/pull/41)) |
-| 7 | 재시작 요청은 성공했는데 재시작하지 않음 | 모름 | 확인 방법 있음 |
+| 7 | 재시작 요청은 성공했는데 재시작하지 않거나, 게스트가 강제로 재시작됨 | 모름. 강제 재시작은 VMware가 대신 하는 동작 | 강제 재시작이면 두 래퍼 모두 알려 줌 |
 | 8 | 켜진 암호화 VM의 스냅샷이 암호 오류로 실패 | VMware의 동작, 암호는 맞음 | 우회 방법 있음 |
 | 9 | Hyper-V가 맞는 비밀번호를 틀렸다고 함 | 게스트가 막 켜진 뒤였음 (꺼지는 중에도 본 적 있으나 재현하지 못함) | 해결 ([PR 42](https://github.com/Perk31e/vm-agent-bridge/pull/42)) |
 | 10 | 로그인은 되는데 WSL이 안 됨 | 계정의 레지스트리가 로드되지 않음 | S4U 작업으로 해결 |
@@ -206,7 +206,7 @@ TOOLS: appName=toolbox, oldStatus=1, status=0, guestInitiated=1.
 
 ### 7. 종료 코드 0인데 일이 되지 않은 경우
 
-아래는 모두 Hyper-V VM 안의 Linux에서 실행한, 아주 느린 VMware 게스트에서 봤습니다(15번).
+아래 세 가지는 Hyper-V VM 안의 Linux에서 실행한, 아주 느린 VMware 게스트에서 봤습니다(15번).
 
 - `reboot`이 0으로 끝났지만, 부팅이 아직 끝나지 않았던 암호화 게스트는 24분이 지나도 재시작하지 않았습니다. 원인은 모릅니다. 일반 Windows 호스트에서는 암호화한 게스트가 3회 중 3회, 부팅 중이던 게스트가 6회 중 6회 재시작했습니다.
 - `reboot` 10초 뒤의 `status`는 0이었지만, 아직 꺼지기 전이었습니다.
@@ -216,6 +216,18 @@ TOOLS: appName=toolbox, oldStatus=1, status=0, guestInitiated=1.
 Tried to soft halt. Success = 0
 Trying hard powerOff
 ```
+
+빠른 컴퓨터에서도 드물게 생깁니다. Fusion 13.6.4를 쓰는 Mac의 Ubuntu 게스트에서 `reboot`은 게스트를 강제로 재시작했고, `stop soft`는 전원을 그냥 껐습니다. 둘 다 아무 말 없이 0으로 끝났고, 보통 1~8초 걸리는 일이 0.3초 만에 끝났습니다. Windows의 Workstation 26.5에서는 재시작 10회가 모두 정상이었습니다.
+
+```
+Tools: State change already in progress.
+VMAutomation_ResetImpl: SoftReboot failed.
+VMAutomation_Reset. Trying hard reset
+```
+
+`vmware.log`를 보면 요청하기 전에도 알 수 있습니다. 정상 부팅에서는 Tools가 켜지고 0.1초쯤 뒤에 `TOOLS state change 3 returned status 1`이 나옵니다. 부팅 63회 중 7회는 이 줄이 나오지 않았습니다. 모두 재시작 뒤의 부팅이었고, 7회 모두 강제로 끝났습니다. 줄이 있던 부팅에서는 요청 53회가 모두 정상이었습니다. 기다려도 풀리지 않습니다. 68초와 90초 뒤에도 줄이 없었습니다.
+
+이제 두 VMware 래퍼의 `reboot`은 `Trying hard reset`을 찾아 `WARN`으로 알려 줍니다.
 
 **확인 방법.** 전후의 부팅 시각을 비교합니다. Linux는 부팅할 때마다 바뀌는 `/proc/sys/kernel/random/boot_id`, Windows는 `LastBootUpTime`입니다.
 
@@ -233,6 +245,8 @@ Error: Authentication for encrypted virtual machine failed
 - `vmrun`은 비밀번호를 명령줄로만 받습니다. 실행되는 동안 프로세스 목록에 보이므로 다른 곳에서 쓰지 않는 비밀번호를 씁니다.
 - `vmrun start ... gui`가 끝나도 VMware 창이 출력 통로를 붙잡고 있어서, 호출한 프로그램이 창을 닫을 때까지 멈췄습니다. 출력을 파일로 받아 해결했습니다.
 - 새로 만든 게스트는 첫 부팅 중에 11이 나올 수 있습니다. 계정이 아직 만들어지지 않아서입니다.
+- Mac에는 `timeout` 명령이 없어서 `status`가 제한 없이 기다릴 수 있었습니다. 이제 macOS에 있는 `perl`로 시간을 제한합니다.
+- Fusion은 처음 한 번 디스크 이미지에서 바로 열어야 합니다. `/Applications`에 먼저 복사하고 그 복사본을 열었더니 빈 폴더만 남았습니다.
 - Linux의 `vmrun`은 답 앞에 `[AppLoader] ...`와 `An up-to-date "libaio" ...` 두 줄을 붙입니다. 출력을 읽을 때 걸러야 합니다.
 
 ## Hyper-V

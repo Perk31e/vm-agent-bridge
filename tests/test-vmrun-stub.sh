@@ -53,7 +53,9 @@ case "$c" in
     if [ "$1" = -noWait ]; then shift; "$@" >/dev/null 2>&1 & exit 0; fi
     "$@" >/dev/null 2>&1; r=$?
     [ $r = 0 ] || { echo "Guest program exited with non-zero exit code: $r"; exit $r; } ;;
-  reset) echo "reset $1" ;;
+  reset)
+    [ -z "${STUB_HARD:-}" ] || printf '%s\n' 'VMAutomation_ResetImpl: SoftReboot failed.' 'VMAutomation_Reset. Trying hard reset' >> "$(dirname "$STUB_VM")/vmware.log"
+    echo "reset $1" ;;
   snapshot|deleteSnapshot)
     [ -z "${STUB_VP:-}" ] || [ "$STUB_MODE" = suspended ] || { echo 'Error: Authentication for encrypted virtual machine failed'; exit 255; } ;;
   start) echo started; sleep 12 & ;;   # the window that stays open and keeps its inherited output
@@ -101,6 +103,22 @@ for l in abc 0 -5 1.5; do
   check "status: a limit of \"$l\" is replaced by 45" '[ $rc = 0 ] && grep -q "using 45" <<<"$out"'
 done
 # timeout -s INT stands in for Ctrl-C: it signals the process group of the wrapper.
+# A stock Mac has no timeout. The same limit then comes from perl.
+mkdir "$T/nolimit"; ln -s /usr/bin/* "$T/nolimit/" 2>/dev/null; ln -s /bin/* "$T/nolimit/" 2>/dev/null
+ln -sf "$(command -v jq)" "$T/nolimit/jq"; rm -f "$T/nolimit/timeout" "$T/nolimit/gtimeout" "$T/nolimit/perl"
+printf '#!/bin/sh\nexec "%s" "$@"\n' "$(command -v perl)" > "$T/nolimit/perl"; chmod +x "$T/nolimit/perl"
+nolimit=(env PATH="$T/bin:$T/nolimit")
+call "${nolimit[@]}" "$w" status; check "status without timeout: 0" '[ $rc = 0 ]'
+VM_AGENT_BRIDGE_STATUS_TIMEOUT=2 STUB_MODE=hang call "${nolimit[@]}" "$w" status
+check "status without timeout: 13 when the guest does not answer" '[ $rc = 13 ] && grep -q UNREACHABLE <<<"$out"'
+s=$SECONDS; VM_AGENT_BRIDGE_STATUS_TIMEOUT=1 STUB_MODE=stubborn call "${nolimit[@]}" "$w" status
+check "status without timeout: a probe that ignores SIGTERM is killed" '[ $rc = 13 ] && [ $((SECONDS - s)) -lt 7 ]'
+# shellcheck disable=SC2016
+bash -c '. "$1"; exec perl -e "$vab_perl_timeout" 30 sleep 17.25' _ "$here/../lib/common.sh" & p=$!
+sleep 1; pgrep -f 'sleep 17.25' >/dev/null && started=1 || started=0
+kill "$p"; wait "$p" 2>/dev/null; sleep 1
+check "status without timeout: SIGTERM ends the probe too" '[ $started = 1 ] && ! pgrep -f "sleep 17.25" >/dev/null'
+check "status without timeout: no timeout was found" '! env PATH="$T/bin:$T/nolimit" sh -c "command -v timeout || command -v gtimeout"'
 s=$SECONDS; VM_AGENT_BRIDGE_STATUS_TIMEOUT=20 STUB_MODE=hang call timeout -s INT 1 "$w" status
 check "status: Ctrl-C ends the probe at once" '[ $rc != 0 ] && [ $((SECONDS-s)) -lt 4 ]'
 
@@ -200,6 +218,11 @@ printf 'sleep 1; echo x > "%s/nw"\n' "$g" > "$g/nw.sh"; call "$w" run "$g/nw.sh"
 check "run --no-wait: returns 0 and the script finishes later" '[ $rc = 0 ] && [ -f "$g/nw" ]'
 call "$w" raw listProcessesInGuest; check "raw" '[ $rc = 0 ] && grep -q "Process list: 2" <<<"$out"'
 call "$w" reboot; check "reboot: soft reset, no login" '[ $rc = 0 ] && grep -q "^reset pw=none vp=none args=soft$" "$STUB_LOG"'
+check "reboot: a soft one is called graceful" 'grep -q "requested (graceful)" <<<"$out" && ! grep -q "NOT graceful" <<<"$out"'
+export STUB_HARD=1; call "$w" reboot; unset STUB_HARD
+check "reboot: a fallback to a hard reset is reported" '[ $rc = 0 ] && grep -q "NOT graceful" <<<"$out"'
+call "$w" reboot; check "reboot: an old hard reset in the log is not reported again" '[ $rc = 0 ] && ! grep -q "NOT graceful" <<<"$out"'
+check "job folder on the host: for its owner only" '[ -d "$T/cfg/jobs" ] && ls -ld "$T/cfg/jobs" | grep -q "^drwx------"' 
 
 s=$SECONDS; o="$("$w" raw start gui)"; r1=$?
 check "raw start: returns while the VMware window is still open" '[ $r1 = 0 ] && [ $((SECONDS-s)) -lt 8 ] && grep -q "^started$" <<<"$o"'

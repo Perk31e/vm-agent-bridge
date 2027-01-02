@@ -58,7 +58,7 @@ with 7, and the wrapper passes that exit code on.
 
 | Backend | Host | Credential path | Status |
 |---|---|---|---|
-| VMware Workstation / Fusion (`vmrun`) | Windows, macOS, Linux | wrapper → `vmrun -gu/-gp` | **Verified** (Windows host with a Windows 11 guest; Linux host with a Linux guest) |
+| VMware Workstation / Fusion (`vmrun`) | Windows, macOS, Linux | wrapper → `vmrun -gu/-gp` | **Verified** (Windows host with a Windows 11 guest; Linux host with a Linux guest; macOS host with Fusion 13.6.4 and a Linux ARM guest) |
 | VirtualBox (`VBoxManage guestcontrol`) | Windows, macOS, Linux | wrapper → `--passwordfile` (a pipe in `.sh`, a temp file in your locked-down cred dir in `.ps1`) | **Verified** (Windows host; Windows 11 and Ubuntu 26.04 guests, VirtualBox 7.2); the `.sh` wrapper with an Ubuntu guest, from Git Bash |
 | Hyper-V (PowerShell Direct) | Windows | `Invoke-Command -VMName -Credential` (no plaintext at all) | **Verified** (Windows 11 Pro host, Windows 11 guest; wrapper must run elevated) |
 | libvirt / QEMU (`virsh` + qemu-guest-agent) | Linux | none needed (guest agent runs as root) | **Verified** (Ubuntu 26.04 host with KVM, Ubuntu 24.04 guest); Windows guest not tried |
@@ -130,8 +130,8 @@ login of that account. `13` means: wait and ask again. Any other problem gives `
 `13` is not a credential problem: the guest may be in recovery, on a bugcheck screen, halted in a
 kernel debugger, or the host may be thrashing for memory. Look at the VM console first.
 The limit defaults to 45 s and can be changed with `VM_AGENT_BRIDGE_STATUS_TIMEOUT` (seconds).
-The limit applies only to `status`, in the VMware and VirtualBox wrappers (the two `.sh` wrappers need
-`timeout` or `gtimeout` on the host; macOS ships neither, and without one the probe is unbounded).
+The limit applies only to `status`, in the VMware and VirtualBox wrappers (the two `.sh` wrappers use
+`timeout`, or `perl` where there is none, as on macOS).
 Hyper-V has its own limit of about 30 s. `job`/`push`/`pull`/`run`/`reboot` have no limit of
 their own; with VMware Tools stopped in a running guest they end with `13` after about 5 minutes, and
 `run` and `job` soon after Tools stop while the guest program runs. `virsh-guest.sh status` also exits `13` for a silent agent, after virsh's own 30 s timeout.
@@ -180,30 +180,34 @@ docs/                     credential model, backends, known issues, case study
 - The agent still has full control of the guest through the wrapper. Scope the
   guest account accordingly (a non-admin profile for routine work, an admin
   profile only when needed).
-- Exercised end to end: the VMware, Hyper-V and VirtualBox wrappers on a Windows host, and
-  `vmrun-guest.sh` and the libvirt wrapper on a Linux host. `vbox-guest.sh` was run against real
-  Ubuntu and Windows 11 guests, but from Git Bash on Windows, not from a Linux or macOS host. Nothing has driven a
-  real VM from macOS. Please open an issue or PR when you verify one.
+- Exercised end to end: the VMware, Hyper-V and VirtualBox wrappers on a Windows host,
+  `vmrun-guest.sh` and the libvirt wrapper on a Linux host, and `vmrun-guest.sh` on a Mac
+  (Apple M2). `vbox-guest.sh` was run against real Ubuntu and Windows 11 guests, but from Git Bash
+  on Windows, not from a Linux or macOS host. Please open an issue or PR when you verify one.
 - Every change is tested automatically on GitHub's Windows (PowerShell 5.1 and 7), Linux and macOS
   machines. Those machines have no VM, so fake programs stand in for the hypervisor commands. A
   green test run therefore does not prove that a change works with a real VM.
 
-## TODO and open decisions (8 of 9 resolved)
+## TODO and open decisions (9 of 10 resolved)
 
 Things that are provisional or not verified yet. Revisit them as testing goes on.
 
 ### Still open
 
-- [ ] **`vmrun-guest.sh`, what is still unchecked.** VMware Fusion on macOS: nobody here
-      has a Mac, so a [test report](https://github.com/Perk31e/vm-agent-bridge/issues/new?template=2-test-report.yml)
-      would help. A restart of an encrypted guest on a real Linux machine: it worked 3 of 3 times
-      from Git Bash on a Windows host, and not on a Linux host that is itself a VM.
+- [ ] **`vmrun-guest.sh`, what is still unchecked.** A restart of an encrypted
+      guest on a real Linux machine or a Mac: it worked 3 of 3 times from Git Bash on a Windows host,
+      and not on a Linux host that is itself a VM. A
+      [test report](https://github.com/Perk31e/vm-agent-bridge/issues/new?template=2-test-report.yml) would help.
       (Checked since: a wrong password gives `11` and is tried once per call; a Windows 11 guest,
       every verb, from Git Bash on a Windows host.)
 
 <details>
-<summary><b>Resolved (8)</b></summary>
+<summary><b>Resolved (9)</b></summary>
 
+- [x] **VMware Fusion on macOS.** Done on an Apple M2 with macOS 13.4.1, Fusion 13.6.4 and an Ubuntu
+      24.04 ARM64 guest: the setup script with the real Keychain, every verb, file names with a space
+      and in Korean, a wrong password, VMware Tools stopping during `run` and `job`, and restarts. Not
+      tried: a Windows guest, an encrypted VM, an Intel Mac.
 - [x] **Verify `examples/autologon-test-toggle.ps1` on a real guest.** Done on a Windows 11 guest:
       switching off, a boot without a logon, the task that restores it, and the logon after it.
       `-Action Restore` was tested against a scratch registry key only.
@@ -217,8 +221,8 @@ Things that are provisional or not verified yet. Revisit them as testing goes on
       VM starts, before the Guest Additions answer and during a restart; Hyper-V during a restart.
 - [x] **`vmrun-guest.sh run`: which exit code does `vmrun` on Linux return for a failing guest
       program?** The guest program's own code: a script that ends with 7 gave
-      `Guest program exited with non-zero exit code: 7` and exit 7 (Workstation 26.5). macOS with
-      Fusion is not checked.
+      `Guest program exited with non-zero exit code: 7` and exit 7 (Workstation 26.5). Fusion on
+      macOS does the same.
 - [x] **Verify `vmrun-guest.sh` on a live guest.** Done on a Linux host with a Linux guest
       (Workstation 26.5 on Ubuntu 26.04, Ubuntu 24.04 guest): `status`, `push`, `pull`, `run`,
       `run --no-wait`, `job`, `reboot`, `raw`. The host was itself a Hyper-V VM, so every guest
