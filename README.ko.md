@@ -178,8 +178,8 @@ macOS처럼 없는 곳에서는 `perl`로 대신합니다). Hyper-V에는 약 30
       `run`과 `job` 도중의 VMware Tools 중단, 재시작을 시험했습니다. Windows 게스트, 암호화된 VM, Intel
       Mac은 시험하지 않았습니다.
 - [x] **`examples/autologon-test-toggle.ps1`의 실제 게스트 검증.** Windows 11 게스트에서 끄기, 로그온 없는
-      부팅, 값을 되돌리는 예약 작업, 그다음 부팅의 로그온까지 확인했습니다. `-Action Restore`는 임시
-      레지스트리 키로만 시험했습니다.
+      부팅, 값을 되돌리는 예약 작업, 그다음 부팅의 로그온까지 확인했습니다. `-Action Restore`는
+      Hyper-V 게스트에서 재시작을 사이에 둔 경우와 아닌 경우 모두 확인했습니다.
 - [x] **S4U 작업으로 WSL 실행, 그리고 등록이 거부된 이유.** 아무도 로그온하지 않은 Hyper-V 게스트에서
       확인했습니다. S4U 작업으로 WSL이 됩니다. 등록은 관리자 권한으로 상승된 프로세스에서만 되고, 아니면
       `0x80070005`로 거부됩니다. `E_ACCESSDENIED`와 `WSL_E_DISTRO_NOT_FOUND`는 둘 다 계정의 프로필이

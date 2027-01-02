@@ -210,7 +210,7 @@ Things that are provisional or not verified yet. Revisit them as testing goes on
       tried: a Windows guest, an encrypted VM, an Intel Mac.
 - [x] **Verify `examples/autologon-test-toggle.ps1` on a real guest.** Done on a Windows 11 guest:
       switching off, a boot without a logon, the task that restores it, and the logon after it.
-      `-Action Restore` was tested against a scratch registry key only.
+      `-Action Restore` was checked on a Hyper-V guest, with and without a restart in between.
 - [x] **WSL through an S4U task, and why registering one was refused.** Checked on a Hyper-V guest
       with nobody logged on: WSL works through the task. Registering it needs an elevated process,
       otherwise `0x80070005`. The errors `E_ACCESSDENIED` and `WSL_E_DISTRO_NOT_FOUND` both appear

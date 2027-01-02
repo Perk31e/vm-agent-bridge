@@ -45,7 +45,7 @@ vm-agent-bridge를 실제 VM으로 시험하면서 겪은 문제, 그때의 로�
 | 5 | VMware에서 `.ps1`이 7 대신 1로 끝남 | `vmrun`이 인자마다 따옴표를 붙임 | 해결 |
 | 6 | VMware Tools가 멈추면 `run`과 `job`이 끝나지 않음 | `vmrun`이 프로그램이 끝난 것을 알지 못함 | 해결 ([PR 41](https://github.com/Perk31e/vm-agent-bridge/pull/41)) |
 | 7 | 재시작 요청은 성공했는데 재시작하지 않거나, 게스트가 강제로 재시작됨 | 모름. 강제 재시작은 VMware가 대신 하는 동작 | 강제 재시작이면 두 래퍼 모두 알려 줌 |
-| 8 | 켜진 암호화 VM의 스냅샷이 암호 오류로 실패 | VMware의 동작, 암호는 맞음 | 우회 방법 있음 |
+| 8 | 암호화 VM의 스냅샷을 만들거나 지울 때 실패하고, 삭제는 반만 되기도 함 | VMware의 동작, 암호는 맞음 | 우회 방법 있음 |
 | 9 | Hyper-V가 맞는 비밀번호를 틀렸다고 함 | 게스트가 막 켜진 뒤였음 (꺼지는 중에도 본 적 있으나 재현하지 못함) | 해결 ([PR 42](https://github.com/Perk31e/vm-agent-bridge/pull/42)) |
 | 10 | 로그인은 되는데 WSL이 안 됨 | 계정의 레지스트리가 로드되지 않음 | S4U 작업으로 해결 |
 | 11 | S4U 작업 등록이 거부됨 | 관리자 권한으로 실행하지 않음 | 해결 |
@@ -138,9 +138,9 @@ CPU[3]: Type = 0x3 (Invalid!)        (신호가 전달되지 않고 남아 있�
 
 알려진 [VirtualBox 이슈 937](https://github.com/VirtualBox/virtualbox/issues/937)과 증상이 같습니다.
 
-**켤 때.** 가상 CPU가 2개이고 메모리가 4096 MB이면 Windows가 시작되기 전에 멈췄습니다(5회 중 5회). CPU가 1개, 3개, 4개일 때는 멈추지 않았습니다. [이슈 799](https://github.com/VirtualBox/virtualbox/issues/799)와 같습니다.
+**켤 때.** 가상 CPU가 2개이고 메모리가 4096 MB이면 Windows가 시작되기 전에 멈췄습니다(5회 중 5회). 메모리를 3000 MB 이하로 줄이면 멈추지 않았습니다(3000 MB 12회 중 0회, 2048 MB 5회 중 0회. 일부는 호스트 메모리가 부족할 때 한 시험). 3071 MB에서는 3회 중 2회 멈췄습니다. CPU가 1개, 3개, 4개일 때는 멈추지 않았습니다. [이슈 799](https://github.com/VirtualBox/virtualbox/issues/799)와 같습니다.
 
-**로그온 직후.** 게스트의 시간이 3~9분 멈췄다가 다시 흐르는 일도 여러 번 있었습니다. 이때는 `status`를 한 번 실행하면 다시 움직였습니다.
+**로그온 직후.** 게스트의 시간이 3~9분 멈췄다가 다시 흐르는 일도 여러 번 있었습니다. 이때는 `status`를 한 번 실행하면 다시 움직였습니다. 그 뒤 5회를 더 켜 보니 한 번 나왔고, 98초 뒤에 저절로 풀렸습니다.
 
 **대처.** 재시작하다 멈추면 일시 정지와 재개로는 풀리지 않습니다. 전원을 끄거나 리셋해야 합니다. 재시작 대신 게스트를 종료한 뒤 다시 켜는 방법이 낫습니다. 게스트의 종료는 3회 모두 정상으로 끝났습니다.
 
@@ -208,16 +208,16 @@ TOOLS: appName=toolbox, oldStatus=1, status=0, guestInitiated=1.
 
 아래 세 가지는 Hyper-V VM 안의 Linux에서 실행한, 아주 느린 VMware 게스트에서 봤습니다(15번).
 
-- `reboot`이 0으로 끝났지만, 부팅이 아직 끝나지 않았던 암호화 게스트는 24분이 지나도 재시작하지 않았습니다. 원인은 모릅니다. 일반 Windows 호스트에서는 암호화한 게스트가 3회 중 3회, 부팅 중이던 게스트가 6회 중 6회 재시작했습니다.
+- `reboot`이 0으로 끝났지만, 부팅이 아직 끝나지 않았던 암호화 게스트는 24분이 지나도 재시작하지 않았습니다. 요청 98초 뒤 게스트의 Tools가 `Initiating reboot.`을 남겼지만, 그 뒤에 무엇이 막았는지는 모릅니다. 일반 Windows 호스트에서는 암호화한 게스트가 3회 중 3회, 부팅 중이던 게스트가 6회 중 6회 재시작했습니다.
 - `reboot` 10초 뒤의 `status`는 0이었지만, 아직 꺼지기 전이었습니다.
-- `vmrun stop soft`가 세 번 강제로 전원을 끄고 0으로 끝났습니다. 모두 재시작을 요청한 직후이거나 부팅 중이었습니다. Windows 호스트의 암호화하지 않은 Windows 게스트는 같은 시점에서 10회 모두 정상으로 꺼졌습니다.
+- `vmrun stop soft`가 세 번 강제로 전원을 끄고 0으로 끝났습니다. 모두 같은 부팅에서 먼저 보낸 재시작 요청이 아직 실행되지 않은 때였습니다(25초, 32초, 25분 전). VMware는 이런 요청을 20초까지만 기다립니다. 이때 로그에는 `State change already in progress`가 남습니다. Windows 호스트의 암호화하지 않은 Windows 게스트는 재시작 요청 직후와 부팅 중에도 10회 모두 정상으로 꺼졌습니다.
 
 ```
 Tried to soft halt. Success = 0
 Trying hard powerOff
 ```
 
-빠른 컴퓨터에서도 드물게 생깁니다. Fusion 13.6.4를 쓰는 Mac의 Ubuntu 게스트에서 `reboot`은 게스트를 강제로 재시작했고, `stop soft`는 전원을 그냥 껐습니다. 둘 다 아무 말 없이 0으로 끝났고, 보통 1~8초 걸리는 일이 0.3초 만에 끝났습니다. Windows의 Workstation 26.5에서는 재시작 10회가 모두 정상이었습니다.
+빠른 컴퓨터에서도 생깁니다. Fusion 13.6.4를 쓰는 Mac의 Ubuntu 게스트에서 `reboot`은 게스트를 강제로 재시작했고, `stop soft`는 전원을 그냥 껐습니다. 둘 다 아무 말 없이 0으로 끝났고, 보통 3~8초 걸리는 일이 0.3초 만에 끝났습니다. `vmrun`으로 정상 재시작한 뒤의 부팅은 넷 중 하나꼴로 이런 상태였고(42회 중 10회), 전원을 켠 뒤의 부팅에서는 없었습니다(30회 중 0회). Windows의 Workstation 26.5에서는 남아 있는 로그의 요청 33회(재시작 21회, 종료 12회)가 모두 정상이었습니다.
 
 ```
 Tools: State change already in progress.
@@ -225,19 +225,34 @@ VMAutomation_ResetImpl: SoftReboot failed.
 VMAutomation_Reset. Trying hard reset
 ```
 
-`vmware.log`를 보면 요청하기 전에도 알 수 있습니다. 정상 부팅에서는 Tools가 켜지고 0.1초쯤 뒤에 `TOOLS state change 3 returned status 1`이 나옵니다. 부팅 63회 중 7회는 이 줄이 나오지 않았습니다. 모두 재시작 뒤의 부팅이었고, 7회 모두 강제로 끝났습니다. 줄이 있던 부팅에서는 요청 53회가 모두 정상이었습니다. 기다려도 풀리지 않습니다. 68초와 90초 뒤에도 줄이 없었습니다.
+`vmware.log`를 보면 요청하기 전에도 알 수 있습니다. 정상 부팅에서는 Tools가 켜지고 1초 안에 `TOOLS soft reset detected.`와 `TOOLS state change 3 returned status 1` 중 적어도 한 줄이 나옵니다. 부팅 9회에서는 두 줄 모두 나오지 않았습니다. 8회는 `vmrun`으로 정상 재시작한 뒤, 1회는 그 재시작이 강제로 바뀐 뒤의 부팅이었고, 9회 모두 다음 요청이 강제로 끝났습니다. 한 줄이라도 나온 부팅에서는 요청 63회가 모두 정상이었습니다. 기다려도 풀리지 않습니다(68초와 90초까지 확인). 원인은 모릅니다. Linux와 달리 VMware가 앞선 재시작 요청을 기다리다 포기한 기록은 없었습니다. 이 방법은 Fusion에서만 통합니다. Workstation에서는 둘째 줄이 없어도 요청이 받아들여졌습니다. Windows는 그런 부팅 5회 가운데 한 번 재시작해 보니 정상이었고, Linux는 요청 6회가 모두 받아들여졌습니다. 꼭 정상으로 꺼야 한다면 게스트 안에서 종료한 뒤 VM을 다시 켭니다.
 
 이제 두 VMware 래퍼의 `reboot`은 `Trying hard reset`을 찾아 `WARN`으로 알려 줍니다.
 
 **확인 방법.** 전후의 부팅 시각을 비교합니다. Linux는 부팅할 때마다 바뀌는 `/proc/sys/kernel/random/boot_id`, Windows는 `LastBootUpTime`입니다.
 
-### 8. 켜진 암호화 VM의 스냅샷
+### 8. 암호화 VM의 스냅샷
 
 ```
 Error: Authentication for encrypted virtual machine failed
 ```
 
 암호가 맞아도 VM이 켜져 있으면 이렇게 실패합니다. 스냅샷을 만들 때도, 지울 때도 그렇습니다. `suspend`, `snapshot`, `start` 순서로 하면 됩니다. 이 오류만 보고 암호를 다시 저장하지 마세요. 암호가 맞는지는 `listSnapshots`로 확인합니다. 자세한 내용은 [known-issues.md](known-issues.md) 1번에 있습니다.
+
+**꺼졌거나 일시 중단된 VM에서는 삭제가 반만 됩니다** (Workstation 26.5, 꺼짐 3회 중 3회, 일시 중단 3회 중 3회):
+
+```
+Error: Cannot read the virtual machine configuration file
+```
+
+스냅샷은 목록에서 사라지지만 변경된 내용은 합쳐지지 않습니다. 디스크 파일 `<vm>-00000N.vmdk`가 계속 쓰이고, 다시 시도할 때마다 하나씩 늘어납니다. 빈 VM 하나로 비교하니 암호화하기 전에는 6회 모두 정상으로 지워졌고, 같은 VM을 암호화한 뒤에는 3회 모두 실패했습니다. 실패한 단계는 `vmrun`의 로그에 나옵니다.
+
+```
+SNAPSHOT: SnapshotConfigInfoReadEx: Unable to unlock dict from '<vm>.vmx'.
+SNAPSHOT: Snapshot_Consolidate failed: Dictionary problem (6)
+```
+
+그 뒤에도 게스트의 파일은 멀쩡했습니다(1회 확인). 남은 디스크 파일은 지우지 마세요. 같은 문서의 3번에 더 있습니다.
 
 ### 그 밖에
 
