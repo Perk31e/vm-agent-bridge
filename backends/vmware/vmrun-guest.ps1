@@ -75,17 +75,20 @@ $script:timedOut = $false
 # When VMware Tools stop while a guest program runs, vmrun never learns that the program ended, even
 # after Tools are back (seen on 26.5; other guest calls end by themselves with "Tools are not
 # running"). checkToolsState keeps saying "running", but the host's vmware.log shows the stop.
-function Get-ToolsStopLine {
-    # The last such line, or nothing (no log, or another version that writes other lines).
+function Read-VmwareLog([long]$Tail) {
+    # The last $Tail bytes of vmware.log next to the .vmx (0 = all of it), or '' without a log.
     try {
         $log = Join-Path ([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($vmx))) 'vmware.log'
         $s = New-Object IO.FileStream($log, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]'ReadWrite, Delete')
         try {
-            if ($s.Length -gt 1MB) { [void]$s.Seek(-1MB, [IO.SeekOrigin]::End) }
-            $text = (New-Object IO.StreamReader($s, [Text.Encoding]::UTF8)).ReadToEnd()
+            if ($Tail -and $s.Length -gt $Tail) { [void]$s.Seek(-$Tail, [IO.SeekOrigin]::End) }
+            return (New-Object IO.StreamReader($s, [Text.Encoding]::UTF8)).ReadToEnd()
         } finally { $s.Dispose() }
-        return [string]($text -split "`r?`n" -match 'TOOLS: appName=toolbox, oldStatus=\d+, status=0,' | Select-Object -Last 1)
     } catch { return '' }
+}
+function Get-ToolsStopLine {
+    # The last such line, or nothing (no log, or another version that writes other lines).
+    return [string]((Read-VmwareLog 1MB) -split "`r?`n" -match 'TOOLS: appName=toolbox, oldStatus=\d+, status=0,' | Select-Object -Last 1)
 }
 $script:stopLine = ''; $script:stopClock = $null
 function Test-ToolsStopped {
@@ -297,9 +300,15 @@ switch ($Command) {
 
     'reboot' {
         Assert-VmRunning
+        # "reset soft" falls back to a hard reset when Tools cannot take the request, for example a few
+        # seconds after a boot. vmrun then still returns 0 and prints nothing; only vmware.log says so.
+        $before = [regex]::Matches((Read-VmwareLog 0), 'Trying hard reset').Count
         $out = Invoke-VmrunPlain @('reset', $vmx, 'soft')
         if ($script:rc -ne 0) { Fail 'reboot (reset soft)' $out }
-        Write-Host 'reboot requested (graceful, via VMware Tools). Poll "status" until Tools is running again.'
+        if ([regex]::Matches((Read-VmwareLog 0), 'Trying hard reset').Count -gt $before) {
+            Write-Host 'reboot done. Poll "status" until it ends with 0.'
+            [Console]::Error.WriteLine('WARN: NOT graceful: the guest did not take the request and VMware reset it hard (vmware.log: "Trying hard reset"). Unsaved work in the guest may be lost.')
+        } else { Write-Host 'reboot requested (graceful, via VMware Tools). Poll "status" until it ends with 0.' }
         exit 0
     }
 
