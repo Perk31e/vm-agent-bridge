@@ -217,7 +217,7 @@ Tried to soft halt. Success = 0
 Trying hard powerOff
 ```
 
-빠른 컴퓨터에서도 드물게 생깁니다. Fusion 13.6.4를 쓰는 Mac의 Ubuntu 게스트에서 `reboot`은 게스트를 강제로 재시작했고, `stop soft`는 전원을 그냥 껐습니다. 둘 다 아무 말 없이 0으로 끝났고, 보통 1~8초 걸리는 일이 0.3초 만에 끝났습니다. Windows의 Workstation 26.5에서는 남아 있는 로그의 요청 33회(재시작 21회, 종료 12회)가 모두 정상이었습니다.
+빠른 컴퓨터에서도 생깁니다. Fusion 13.6.4를 쓰는 Mac의 Ubuntu 게스트에서 `reboot`은 게스트를 강제로 재시작했고, `stop soft`는 전원을 그냥 껐습니다. 둘 다 아무 말 없이 0으로 끝났고, 보통 3~8초 걸리는 일이 0.3초 만에 끝났습니다. `vmrun`으로 정상 재시작한 뒤의 부팅은 넷 중 하나꼴로 이런 상태였고(42회 중 10회), 전원을 켠 뒤의 부팅에서는 없었습니다(30회 중 0회). Windows의 Workstation 26.5에서는 남아 있는 로그의 요청 33회(재시작 21회, 종료 12회)가 모두 정상이었습니다.
 
 ```
 Tools: State change already in progress.
@@ -225,7 +225,7 @@ VMAutomation_ResetImpl: SoftReboot failed.
 VMAutomation_Reset. Trying hard reset
 ```
 
-`vmware.log`를 보면 요청하기 전에도 알 수 있습니다. 정상 부팅에서는 Tools가 켜지고 1초 안에 `TOOLS soft reset detected.`와 `TOOLS state change 3 returned status 1` 중 적어도 한 줄이 나옵니다. 부팅 9회에서는 두 줄 모두 나오지 않았습니다. 모두 `vmrun`으로 정상 재시작한 뒤의 부팅이었고, 9회 모두 다음 요청이 강제로 끝났습니다. 한 줄이라도 나온 부팅에서는 요청 63회가 모두 정상이었습니다. 기다려도 풀리지 않습니다(68초와 90초까지 확인). 이 방법은 Fusion에서만 통합니다. Workstation에서는 둘째 줄이 없던 부팅(Windows 5회, Linux 6회)에서도 그 뒤에 시도한 요청은 정상이었습니다. 꼭 정상으로 꺼야 한다면 게스트 안에서 종료한 뒤 VM을 다시 켭니다.
+`vmware.log`를 보면 요청하기 전에도 알 수 있습니다. 정상 부팅에서는 Tools가 켜지고 1초 안에 `TOOLS soft reset detected.`와 `TOOLS state change 3 returned status 1` 중 적어도 한 줄이 나옵니다. 부팅 9회에서는 두 줄 모두 나오지 않았습니다. 모두 `vmrun`으로 정상 재시작한 뒤의 부팅이었고, 9회 모두 다음 요청이 강제로 끝났습니다. 한 줄이라도 나온 부팅에서는 요청 63회가 모두 정상이었습니다. 기다려도 풀리지 않습니다(68초와 90초까지 확인). 원인은 모릅니다. Linux와 달리 VMware가 앞선 재시작 요청을 기다리다 포기한 기록은 없었습니다. 이 방법은 Fusion에서만 통합니다. Workstation에서는 둘째 줄이 없던 부팅(Windows 5회, Linux 6회)에서도 그 뒤에 시도한 요청은 정상이었습니다. 꼭 정상으로 꺼야 한다면 게스트 안에서 종료한 뒤 VM을 다시 켭니다.
 
 이제 두 VMware 래퍼의 `reboot`은 `Trying hard reset`을 찾아 `WARN`으로 알려 줍니다.
 

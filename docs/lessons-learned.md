@@ -217,7 +217,7 @@ Tried to soft halt. Success = 0
 Trying hard powerOff
 ```
 
-The same happens on a fast computer, but rarely. On a Mac with Fusion 13.6.4 and an Ubuntu guest, `reboot` reset the guest hard and `stop soft` cut its power. Both returned 0 without a word, in 0.3 s instead of 1 to 8 s. On Windows with Workstation 26.5 all 33 soft requests in the kept logs (21 resets, 12 stops) were clean.
+The same happens on a fast computer. On a Mac with Fusion 13.6.4 and an Ubuntu guest, `reboot` reset the guest hard and `stop soft` cut its power. Both returned 0 without a word, in 0.3 s instead of 3 to 8 s. About one start in four after a soft reset by `vmrun` was in that state (10 of 42), none after a power-on (0 of 30). On Windows with Workstation 26.5 all 33 soft requests in the kept logs (21 resets, 12 stops) were clean.
 
 ```
 Tools: State change already in progress.
@@ -225,7 +225,7 @@ VMAutomation_ResetImpl: SoftReboot failed.
 VMAutomation_Reset. Trying hard reset
 ```
 
-`vmware.log` shows it before the request. After a good start one of the lines `TOOLS soft reset detected.` and `TOOLS state change 3 returned status 1` follows within a second after Tools are up. In 9 starts neither came, each time after a soft reset by `vmrun`, and all 9 requests ended hard. With one of the lines all 63 requests were clean. Waiting does not clear it (68 and 90 s watched). This sign holds for Fusion only. With Workstation the second line was missing in 5 of 5 starts on Windows and 6 of 6 on Linux where the next request tried was clean. When a clean shutdown matters, shut down from inside the guest and start the VM again.
+`vmware.log` shows it before the request. After a good start one of the lines `TOOLS soft reset detected.` and `TOOLS state change 3 returned status 1` follows within a second after Tools are up. In 9 starts neither came, each time after a soft reset by `vmrun`, and all 9 requests ended hard. With one of the lines all 63 requests were clean. Waiting does not clear it (68 and 90 s watched). The cause is not known: unlike on Linux, VMware had not given up waiting for the reset before. This sign holds for Fusion only. With Workstation the second line was missing in 5 of 5 starts on Windows and 6 of 6 on Linux where the next request tried was clean. When a clean shutdown matters, shut down from inside the guest and start the VM again.
 
 `reboot` in both VMware wrappers now looks for `Trying hard reset` and prints a `WARN`.
 
