@@ -106,10 +106,28 @@ The two probe failures are kept apart: if `checkToolsState` itself fails (`Canno
 Other verbs (`job`, `push`, `pull`, `run`, `reboot`) are still unbounded: `reboot`
 (`vmrun reset soft`) in particular does not return until the guest agent is back, so it
 can block for minutes if the next boot fails. Run it in the background and poll `status`.
-With the Tools service stopped in a running Windows 11 guest (Workstation 26.5), `push`, `run` and
-`job` of `vmrun-guest.sh` did not return either, and `checkToolsState` still said `running`. A process list
-probe in front of each call would notice it, but that probe has also failed while `job` worked (5a), so
-the wrappers do not do it.
+
+**VMware Tools stop in a running guest** (Workstation 26.5, Tools 13.1, Windows 11 guest; the service
+was stopped on purpose). `checkToolsState` went on saying `running`, for 6 minutes in one case. What
+`vmrun` did:
+
+| the guest call | result |
+|---|---|
+| starts while Tools are stopped | waits about 300 s, then `The VMware Tools are not running ...` (`13`) |
+| a copy is under way | ends at once with the same text (`13`), 3 of 3 |
+| a guest program is running | never returns, 7 of 7, even when Tools were away for only 2 s and the program ended later |
+
+The last case is the bad one: the program ends normally in the guest and nobody hears of it. The
+host's `vmware.log`, next to the `.vmx`, shows the stop within a second or so:
+
+```
+TOOLS: appName=toolbox, oldStatus=1, status=0, guestInitiated=1.
+```
+
+`run` and `job` therefore watch that file, end `vmrun` 10 s after a new line of this kind and give
+`13`. Do not just repeat the call: the program may still run or may have done its work. `job` prints
+where its log is in the guest; `pull` it and look for the last line, `RC=<code>`. When the log is
+missing, or another version writes other lines, nothing is detected and the call waits as before.
 
 ### 5a. Live observations (VMware Workstation 17.6.2, Windows 11 guest, 2026-12-02)
 

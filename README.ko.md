@@ -124,7 +124,8 @@ VM이 꺼져 있으면 `push`, `pull`, `run`, `reboot`, `job`도 `10`을 반환�
 제한 시간은 기본 45초이고 `VM_AGENT_BRIDGE_STATUS_TIMEOUT`(초)로 조정합니다.
 이 제한은 VMware와 VirtualBox 래퍼의 `status`에만 적용됩니다(`.sh` 두 개는 호스트에 `timeout`이나
 `gtimeout`이 있어야 합니다. macOS에는 둘 다 없습니다). Hyper-V에는 약 30초의 자체 제한이 있고,
-`job`/`push`/`pull`/`run`/`reboot`는 여전히 무제한입니다.
+`job`/`push`/`pull`/`run`/`reboot`에는 자체 제한이 없습니다. 켜져 있는 게스트에서 VMware Tools가 멈춰
+있으면 약 5분 뒤 `13`으로 끝나고, 게스트 프로그램을 실행하는 도중에 멈추면 `run`과 `job`은 곧바로 `13`으로 끝납니다.
 `virsh-guest.sh status`는 virsh 자체의 30초 제한이 지나면 `13`을 반환합니다.
 
 ## 파일 위치
