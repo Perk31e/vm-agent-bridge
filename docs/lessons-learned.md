@@ -44,7 +44,7 @@ Problems met while vm-agent-bridge was tested with real VMs: what was seen, the 
 | 4 | Exit codes from VirtualBox are 32 too high | `guestcontrol run` adds 32 | Fixed |
 | 5 | A `.ps1` on VMware ends with 1 instead of 7 | `vmrun` puts quotes around the arguments | Fixed |
 | 6 | `run` and `job` do not end when VMware Tools stop | `vmrun` does not learn that the program ended | Fixed ([PR 41](https://github.com/Perk31e/vm-agent-bridge/pull/41)) |
-| 7 | A restart was accepted but did not happen, or cut the guest off | Unknown; VMware falls back to a hard reset | The `.sh` wrapper warns of a hard reset |
+| 7 | A restart was accepted but did not happen, or cut the guest off | Unknown; VMware falls back to a hard reset | Both wrappers warn of a hard reset |
 | 8 | A snapshot of a running encrypted VM fails with a password error | Behavior of VMware, the password is right | Workaround |
 | 9 | Hyper-V calls a correct password wrong | The guest had just started (while shutting down: seen, not reproduced) | Fixed ([PR 42](https://github.com/Perk31e/vm-agent-bridge/pull/42)) |
 | 10 | The login works but WSL does not | The registry of the account is not loaded | An S4U task solves it |
@@ -225,7 +225,7 @@ VMAutomation_ResetImpl: SoftReboot failed.
 VMAutomation_Reset. Trying hard reset
 ```
 
-In the cases we looked at, the log lacked the lines `TOOLS soft reset detected.` and `Executing script for state change 'OS_PowerOn'`, which 27 other starts had. So VMware was probably still waiting for the end of the start. `vmrun-guest.sh reboot` now looks for the last line and prints a `WARN`.
+In the cases we looked at, the log lacked the lines `TOOLS soft reset detected.` and `Executing script for state change 'OS_PowerOn'`, which 27 other starts had. So VMware was probably still waiting for the end of the start. `reboot` in both VMware wrappers now looks for the last line and prints a `WARN`.
 
 **How to check.** Compare the boot time before and after: `/proc/sys/kernel/random/boot_id` on Linux changes at every boot, on Windows use `LastBootUpTime`.
 

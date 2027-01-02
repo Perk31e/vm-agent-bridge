@@ -44,7 +44,7 @@ vm-agent-bridge를 실제 VM으로 시험하면서 겪은 문제, 그때의 로�
 | 4 | VirtualBox의 종료 코드가 32만큼 큼 | `guestcontrol run`이 32를 더함 | 해결 |
 | 5 | VMware에서 `.ps1`이 7 대신 1로 끝남 | `vmrun`이 인자마다 따옴표를 붙임 | 해결 |
 | 6 | VMware Tools가 멈추면 `run`과 `job`이 끝나지 않음 | `vmrun`이 프로그램이 끝난 것을 알지 못함 | 해결 ([PR 41](https://github.com/Perk31e/vm-agent-bridge/pull/41)) |
-| 7 | 재시작 요청은 성공했는데 재시작하지 않거나, 게스트가 강제로 재시작됨 | 모름. 강제 재시작은 VMware가 대신 하는 동작 | 강제 재시작이면 `.sh` 래퍼가 알려 줌 |
+| 7 | 재시작 요청은 성공했는데 재시작하지 않거나, 게스트가 강제로 재시작됨 | 모름. 강제 재시작은 VMware가 대신 하는 동작 | 강제 재시작이면 두 래퍼 모두 알려 줌 |
 | 8 | 켜진 암호화 VM의 스냅샷이 암호 오류로 실패 | VMware의 동작, 암호는 맞음 | 우회 방법 있음 |
 | 9 | Hyper-V가 맞는 비밀번호를 틀렸다고 함 | 게스트가 막 켜진 뒤였음 (꺼지는 중에도 본 적 있으나 재현하지 못함) | 해결 ([PR 42](https://github.com/Perk31e/vm-agent-bridge/pull/42)) |
 | 10 | 로그인은 되는데 WSL이 안 됨 | 계정의 레지스트리가 로드되지 않음 | S4U 작업으로 해결 |
@@ -225,7 +225,7 @@ VMAutomation_ResetImpl: SoftReboot failed.
 VMAutomation_Reset. Trying hard reset
 ```
 
-살펴본 경우에는 로그에 `TOOLS soft reset detected.`와 `Executing script for state change 'OS_PowerOn'` 줄이 없었습니다. 다른 부팅 27회에는 모두 있던 줄입니다. 그래서 VMware가 부팅이 끝나기를 아직 기다리고 있었던 것으로 짐작합니다. 이제 `vmrun-guest.sh reboot`은 마지막 줄을 찾아 `WARN`으로 알려 줍니다.
+살펴본 경우에는 로그에 `TOOLS soft reset detected.`와 `Executing script for state change 'OS_PowerOn'` 줄이 없었습니다. 다른 부팅 27회에는 모두 있던 줄입니다. 그래서 VMware가 부팅이 끝나기를 아직 기다리고 있었던 것으로 짐작합니다. 이제 두 VMware 래퍼의 `reboot`은 마지막 줄을 찾아 `WARN`으로 알려 줍니다.
 
 **확인 방법.** 전후의 부팅 시각을 비교합니다. Linux는 부팅할 때마다 바뀌는 `/proc/sys/kernel/random/boot_id`, Windows는 `LastBootUpTime`입니다.
 

@@ -78,7 +78,7 @@ a parameter that does not exist, because Windows reports those before the script
   - `reset <vmx> soft` is a graceful restart through Tools and needs no credential. Sent while
     the guest is still booting it may be applied late or dropped; poll `status` first.
     When Tools cannot take the request, VMware resets the guest hard instead, and vmrun still returns
-    0 without a word. `vmrun-guest.sh reboot` reads the host's `vmware.log` and prints a `WARN` line then.
+    0 without a word. `reboot` reads the host's `vmware.log` and prints a `WARN` line then.
     Seen four times on Fusion 13.6.4, three times soon after Tools came up and once after 90 s, so
     waiting makes it less likely but does not rule it out.
   - Exit 0 from `reboot` means only that the request was accepted. `status` can still give `0` from
