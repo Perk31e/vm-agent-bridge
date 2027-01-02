@@ -47,6 +47,8 @@ case "$c" in
     cp "$1" "$2" ;;
   copyFileFromGuestToHost) cp "$1" "$2" ;;
   runProgramInGuest)
+    # VMware Tools stop (and come back) while the program runs; vmrun does not return.
+    [ -z "${STUB_STOP:-}" ] || { printf '%s\n' "$STUB_STOP" >> "$(dirname "$STUB_VM")/vmware.log"; exec sleep 25; }
     [ "${STUB_RUN:-}" = fail ] && { echo 'Error: stub refuses to start the program'; exit 255; }
     if [ "$1" = -noWait ]; then shift; "$@" >/dev/null 2>&1 & exit 0; fi
     "$@" >/dev/null 2>&1; r=$?
@@ -99,6 +101,24 @@ done
 # timeout -s INT stands in for Ctrl-C: it signals the process group of the wrapper.
 s=$SECONDS; VM_AGENT_BRIDGE_STATUS_TIMEOUT=20 STUB_MODE=hang call timeout -s INT 1 "$w" status
 check "status: Ctrl-C ends the probe at once" '[ $rc != 0 ] && [ $((SECONDS-s)) -lt 4 ]'
+
+# VMware Tools stop while a guest program runs: vmrun never returns, the host's vmware.log tells.
+log="$(dirname "$STUB_VM")/vmware.log"
+up='2027-01-02T01:24:29.100Z In(05) vmx TOOLS: appName=toolbox, oldStatus=0, status=1, guestInitiated=0.'
+down='2027-01-02T01:23:48.990Z In(05) vmx TOOLS: appName=toolbox, oldStatus=1, status=0, guestInitiated=1.'
+dnd='2027-01-02T01:23:49.000Z In(05) vmx TOOLS: appName=toolbox-dnd, oldStatus=1, status=0, guestInitiated=1.'
+printf 'echo hi\n' > "$T/h.sh"
+printf '%s\n' "${down/01:23/01:03}" "$up" > "$log"
+s=$SECONDS; STUB_STOP="$down
+$up" call "$w" job "$T/h.sh"
+check "job: 13 when Tools stopped during the run" '[ $rc = 13 ] && [ $((SECONDS-s)) -lt 20 ] && grep -q "Its log in the guest: .*h.log" <<<"$out"'
+check "job: nothing about the ended process" '! grep -qi "terminated\|killed" <<<"$out"'
+STUB_STOP="$dnd" call timeout 14 "$w" run "$T/h.sh"; check "run: goes on waiting after an old stop or one of toolbox-dnd" '[ $rc = 124 ]'
+call "$w" run "$T/h.sh"; check "run: 0 with old stops in the log" '[ $rc = 0 ]'
+rm "$log"
+s=$SECONDS; STUB_STOP=x call timeout -s INT 2 "$w" run "$T/h.sh"
+check "run: Ctrl-C ends the call at once" '[ $rc != 0 ] && [ $((SECONDS-s)) -lt 5 ]'
+rm "$log"
 
 call "$w" status; check "status: no Session line for a Linux guest" '! grep -q "^Session" <<<"$out"'
 # ---- Session line (Windows guest). The process lines are written in the form of the vmrun

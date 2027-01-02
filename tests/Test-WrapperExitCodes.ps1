@@ -5,7 +5,7 @@ $ErrorActionPreference = 'Stop'
 $isWin = $env:OS -eq 'Windows_NT'
 $dir = Join-Path ([IO.Path]::GetTempPath()) ('vab-exit-' + [Guid]::NewGuid().ToString('N'))
 $ps = (Get-Process -Id $PID).Path
-$vars = 'VM_AGENT_BRIDGE_CONFIG', 'VBOXMANAGE', 'VMRUN', 'FAKE_LOG', 'FAKE_STATE', 'FAKE_SUB', 'FAKE_ERR', 'FAKE_RC', 'FAKE_JOBLOG', 'FAKE_DEST', 'FAKE_TOOLS', 'FAKE_VMX', 'FAKE_HANG', 'VM_AGENT_BRIDGE_STATUS_TIMEOUT'
+$vars = 'VM_AGENT_BRIDGE_CONFIG', 'VBOXMANAGE', 'VMRUN', 'FAKE_LOG', 'FAKE_STATE', 'FAKE_SUB', 'FAKE_ERR', 'FAKE_RC', 'FAKE_JOBLOG', 'FAKE_DEST', 'FAKE_TOOLS', 'FAKE_VMX', 'FAKE_HANG', 'VM_AGENT_BRIDGE_STATUS_TIMEOUT', 'FAKE_TOOLSLOG', 'FAKE_STOPS'
 $old = @{}; foreach ($v in $vars) { $old[$v] = [Environment]::GetEnvironmentVariable($v) }
 $script:failed = 0
 
@@ -52,12 +52,12 @@ try {
         $copy = 'copy /y "%FAKE_JOBLOG%" "%FAKE_DEST%" >nul'
         [IO.File]::WriteAllText($vbox, "@echo off`r`nif not `"%1`"==`"showvminfo`" goto guest`r`nif `"%FAKE_STATE%`"==`"locked`" (>&2 echo VBoxManage: error: An unexpected process has tried to lock the machine, while only the process started by LaunchVMProcess is allowed& exit /b 1)`r`nif `"%FAKE_STATE%`"==`"busy`" (>&2 echo VBoxManage: error: The machine 'v' already has a lock request pending& exit /b 1)`r`nif `"%FAKE_STATE%`"==`"missing`" (>&2 echo VBoxManage: error: Could not find a registered machine& exit /b 1)`r`nif `"%FAKE_STATE%`"==`"gap`" (echo VMState=`"poweroff`"& echo SessionName=`"GUI/Qt`"& exit /b 0)`r`necho VMState=`"%FAKE_STATE%`"`r`nif `"%FAKE_STATE%`"==`"running`" echo GuestAdditionsRunLevel=2`r`nexit /b 0`r`n:guest`r`nset `"SUB=%3`"`r`n>>`"%FAKE_LOG%`" echo %SUB% %*`r`nif `"%FAKE_HANG% %SUB%`"==`"1 run`" ping -n 20 127.0.0.1 >nul`r`n${fail}if `"%SUB%`"==`"copyfrom`" $copy`r`nexit /b 0`r`n")
         # -T ws <command> ... without a login, -T ws -gu u -gp pw <command> ... with one
-        [IO.File]::WriteAllText($vmrun, "@echo off`r`nif `"%3`"==`"list`" (if not `"%FAKE_STATE%`"==`"off`" echo %FAKE_VMX%)& if `"%3`"==`"list`" exit /b 0`r`nif `"%3`"==`"checkToolsState`" (echo %FAKE_TOOLS%& exit /b 0)`r`nset `"SUB=%7`"`r`n>>`"%FAKE_LOG%`" echo %SUB% %*`r`n${fail}if `"%SUB%`"==`"directoryExistsInGuest`" echo The directory exists.`r`nif `"%SUB%`"==`"copyFileFromGuestToHost`" $copy`r`nexit /b 0`r`n")
+        [IO.File]::WriteAllText($vmrun, "@echo off`r`nif `"%3`"==`"list`" (if not `"%FAKE_STATE%`"==`"off`" echo %FAKE_VMX%)& if `"%3`"==`"list`" exit /b 0`r`nif `"%3`"==`"checkToolsState`" (echo %FAKE_TOOLS%& exit /b 0)`r`nset `"SUB=%7`"`r`n>>`"%FAKE_LOG%`" echo %SUB% %*`r`nif `"%FAKE_HANG%`"==`"%SUB%`" (type `"%FAKE_STOPS%`" >> `"%FAKE_TOOLSLOG%`"& ping -n 25 127.0.0.1 >nul)`r`n${fail}if `"%SUB%`"==`"directoryExistsInGuest`" echo The directory exists.`r`nif `"%SUB%`"==`"copyFileFromGuestToHost`" $copy`r`nexit /b 0`r`n")
     } else {
         $fail = "if [ -n `"`$FAKE_ERR`" ] && { [ -z `"`$FAKE_SUB`" ] || [ `"`$FAKE_SUB`" = `"`$SUB`" ]; }; then echo `"`$FAKE_ERR`" >&2; exit `$FAKE_RC; fi`n"
         $copy = 'cp "$FAKE_JOBLOG" "$FAKE_DEST"'
         [IO.File]::WriteAllText($vbox, "#!/bin/sh`nif [ `"`$1`" = showvminfo ]; then case `"`$FAKE_STATE`" in gap) printf 'VMState=`"poweroff`"\nSessionName=`"GUI/Qt`"\n'; exit 0 ;; locked) echo 'VBoxManage: error: An unexpected process has tried to lock the machine, while only the process started by LaunchVMProcess is allowed' >&2; exit 1 ;; busy) echo 'VBoxManage: error: The machine already has a lock request pending' >&2; exit 1 ;; missing) echo 'VBoxManage: error: Could not find a registered machine' >&2; exit 1 ;; esac; echo `"VMState=\`"`$FAKE_STATE\`"`"; [ `"`$FAKE_STATE`" != running ] || echo GuestAdditionsRunLevel=2; exit 0; fi`nSUB=`$3; printf '%s\n' `"`$SUB `$*`" >> `"`$FAKE_LOG`"`n[ `"`$FAKE_HANG `$SUB`" != '1 run' ] || exec sleep 20`n${fail}[ `$SUB != copyfrom ] || $copy`n")
-        [IO.File]::WriteAllText($vmrun, "#!/bin/sh`ncase `$3 in list) [ `"`$FAKE_STATE`" = off ] || printf '%s\n' `"`$FAKE_VMX`"; exit 0;; checkToolsState) echo `"`$FAKE_TOOLS`"; exit 0;; esac`nSUB=`$7; printf '%s\n' `"`$SUB `$*`" >> `"`$FAKE_LOG`"`n${fail}[ `$SUB != directoryExistsInGuest ] || echo 'The directory exists.'`n[ `$SUB != copyFileFromGuestToHost ] || $copy`n")
+        [IO.File]::WriteAllText($vmrun, "#!/bin/sh`ncase `$3 in list) [ `"`$FAKE_STATE`" = off ] || printf '%s\n' `"`$FAKE_VMX`"; exit 0;; checkToolsState) echo `"`$FAKE_TOOLS`"; exit 0;; esac`nSUB=`$7; printf '%s\n' `"`$SUB `$*`" >> `"`$FAKE_LOG`"`n[ `"`$FAKE_HANG`" != `"`$SUB`" ] || { cat `"`$FAKE_STOPS`" >> `"`$FAKE_TOOLSLOG`"; exec sleep 25; }`n${fail}[ `$SUB != directoryExistsInGuest ] || echo 'The directory exists.'`n[ `$SUB != copyFileFromGuestToHost ] || $copy`n")
         & chmod +x $vbox $vmrun
     }
 
@@ -140,6 +140,15 @@ try {
     foreach ($a in @('push', $job, 'C:\w\a.cmd'), @('pull', 'C:\w\a.cmd', (Join-Path $dir 'p')), @('run', 'C:\w\a.cmd'), @('reboot'), @('job', $job)) {
         Invoke-Case "vmrun $($a[0]): 10 without a login when the VM is off" 10 0 $w $a @{ FAKE_STATE = 'off' }
     }
+    # VMware Tools stop while a guest program runs: vmrun never returns, the host's vmware.log tells.
+    $env:FAKE_TOOLSLOG = Join-Path $dir 'vmware.log'; $env:FAKE_STOPS = Join-Path $dir 'stops.txt'
+    $stop = '2027-01-02T01:{0}:48.990Z In(05) vmx TOOLS: appName=toolbox, oldStatus=1, status=0, guestInitiated=1.'
+    $start = '2027-01-02T01:{0}:29.100Z In(05) vmx TOOLS: appName=toolbox, oldStatus=0, status=1, guestInitiated=0.'
+    [IO.File]::WriteAllText($env:FAKE_TOOLSLOG, ($stop -f 3) + "`r`n" + ($start -f 4) + "`r`n")
+    Invoke-Case 'vmrun run: 0 with an old stop of Tools in the log' 0 1 $w @('run', 'C:\w\a.cmd')
+    [IO.File]::WriteAllText($env:FAKE_STOPS, ($stop -f 23) + "`r`n" + ($start -f 24) + "`r`n")
+    Invoke-Case 'vmrun job: 13 when Tools stopped during the run' 13 5 $w @('job', $job) @{ FAKE_HANG = 'runProgramInGuest' }
+    Remove-Item -LiteralPath $env:FAKE_TOOLSLOG
     Write-Config 'vmware' (Join-Path $dir 'typo.vmx')
     Invoke-Case 'vmrun status: 1, not 10, when the .vmx does not exist' 1 0 $w @('status') @{ FAKE_STATE = 'off' }
     Write-Config 'vmware' $env:FAKE_VMX

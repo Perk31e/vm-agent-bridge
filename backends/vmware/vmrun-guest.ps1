@@ -72,6 +72,32 @@ $vmEncryptionCred = Get-VabVmEncryptionCredential $cfg
 $script:rc = 0
 $script:timedOut = $false
 
+# When VMware Tools stop while a guest program runs, vmrun never learns that the program ended, even
+# after Tools are back (seen on 26.5; other guest calls end by themselves with "Tools are not
+# running"). checkToolsState keeps saying "running", but the host's vmware.log shows the stop.
+function Get-ToolsStopLine {
+    # The last such line, or nothing (no log, or another version that writes other lines).
+    try {
+        $log = Join-Path ([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($vmx))) 'vmware.log'
+        $s = New-Object IO.FileStream($log, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]'ReadWrite, Delete')
+        try {
+            if ($s.Length -gt 1MB) { [void]$s.Seek(-1MB, [IO.SeekOrigin]::End) }
+            $text = (New-Object IO.StreamReader($s, [Text.Encoding]::UTF8)).ReadToEnd()
+        } finally { $s.Dispose() }
+        return [string]($text -split "`r?`n" -match 'TOOLS: appName=toolbox, oldStatus=\d+, status=0,' | Select-Object -Last 1)
+    } catch { return '' }
+}
+$script:stopLine = ''; $script:stopClock = $null
+function Test-ToolsStopped {
+    # The reason to end a runProgramInGuest, or nothing. Waits 10 s: the program may end just then.
+    if (-not $script:stopClock) {
+        $line = Get-ToolsStopLine
+        if ($line -and $line -cne $script:stopLine) { $script:stopClock = [Diagnostics.Stopwatch]::StartNew() }
+    } elseif ($script:stopClock.Elapsed.TotalSeconds -ge 10) {
+        'VMware Tools stopped or restarted while the guest program was running, and vmrun does not return after that. The program may still run, or may have ended; look at its output in the guest before you start it again.'
+    }
+}
+
 function Invoke-VmrunProcess([string[]]$Arguments, [string]$GuestUser, [string]$GuestPassword, [int]$TimeoutSec = 0) {
     # Supports either or both credential types without printing their values. The optional
     # -vp secret unlocks the VMware image; -gu/-gp remains for use inside the guest.
@@ -84,7 +110,11 @@ function Invoke-VmrunProcess([string[]]$Arguments, [string]$GuestUser, [string]$
         if ($encryptionPw) { $vmArgs += @('-vp', $encryptionPw) }
         if ($GuestUser) { $vmArgs += @('-gu', $GuestUser, '-gp', $GuestPassword) }
         $vmArgs += $Arguments
-        $r = Invoke-VabTimed $vmrun $vmArgs $TimeoutSec
+        $giveUp = $null
+        if ($TimeoutSec -eq 0 -and $Arguments[0] -eq 'runProgramInGuest') {
+            $giveUp = ${function:Test-ToolsStopped}; $script:stopLine = Get-ToolsStopLine; $script:stopClock = $null
+        }
+        $r = Invoke-VabTimed $vmrun $vmArgs $TimeoutSec $giveUp
         $script:rc = $r.Code; $script:timedOut = $r.TimedOut; $out = $r.Lines
     } finally {
         $encryptionPw = $null
@@ -119,7 +149,7 @@ function Fail([string]$What, [string[]]$Output) {
     if ($text -match $loginRefused) { $code = 11 }
     # Same as "status" and "job": the guest agent does not answer, so wait and ask again. vmrun has
     # two texts for it ("... in the virtual machine" and "... in the guest").
-    elseif ($text -match 'Tools are not running') { $code = 13 }
+    elseif ($text -match 'Tools are not running|^VMware Tools stopped') { $code = 13 }
     exit $code
 }
 
@@ -302,6 +332,7 @@ switch ($Command) {
 
         $interp = Get-GuestInterpreterArgs $guestLauncher
         $out = Invoke-VmrunAuth (@('runProgramInGuest', $vmx) + $interp)
+        if ($script:stopClock) { $out += "Its log in the guest: $guestLog" }
         if ($script:rc -ne 0) { Fail "run $guestLauncher" $out }
 
         if (Test-Path -LiteralPath $hostLog) { Remove-Item -LiteralPath $hostLog -Force }
