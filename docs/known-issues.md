@@ -175,6 +175,14 @@ Scripts that poll the VM must go through the wrapper (`status`, `raw ...`), whic
 the encryption credential. A polling loop built on a bare `vmrun` call never sees the
 guest come back.
 
+On a terminal such a call does not fail: `vmrun` asks `Encrypted virtual machine password:` there
+and waits, even with `</dev/null` (Fusion 13.6.4; Workstation was not checked). `vmrun-guest.sh`
+therefore passes a made-up `-vp` on a terminal when the `.vmx` is encrypted and no image password
+is stored. `status`, `push`, `pull`, `run` and `job` then end with `11`, `reboot` and `raw` with the
+code of `vmrun` (255). The text differs: `Incorrect password` on a terminal, and without one what
+`vmrun` itself says (`A password is required for this operation` on Workstation for Linux,
+`Incorrect password` on Fusion). Both mean here that no image password is stored. Not checked: an encrypted VM whose password VMware remembers itself.
+
 ## 7. Kernel debugger attached during boot bugchecks the guest (Hyper-V host)
 
 Observed on VMware Workstation running on a host with Hyper-V enabled (the VM log shows

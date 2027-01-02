@@ -21,7 +21,7 @@
 #
 # Status: run with the real vmrun and secret-tool on a Linux host (Workstation 26.5) against an
 # encrypted VM that was powered off: a wrong password is refused, the right one is stored and the
-# wrapper opens the image with it. The macOS Keychain path has not been run.
+# wrapper opens the image with it. Also run on macOS: Fusion 13.6.4 and the real Keychain.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -65,8 +65,10 @@ ref="vmware-vm-encryption-$(printf '%s' "$VAB_VM" | cksum | cut -d' ' -f1)"
 [ -f "$VAB_VM" ] || vab_die "the VM file in $VAB_CONFIG does not exist: $VAB_VM. Nothing was asked, stored or changed"
 
 # A VM that is not encrypted opens with any password, so the check below would prove nothing.
-if "$vmrun" -T "$host_type" listSnapshots "$VAB_VM" </dev/null >/dev/null 2>&1; then
-  vab_die "VMware opens this VM without a password, so it is not encrypted: $VAB_VM. Nothing was asked, stored or changed. This script does not encrypt the VM. Do that first in VMware (settings of the VM, Encryption or Access Control), or go on without this script"
+# The made-up password keeps vmrun from asking: without -vp it asks on the terminal itself
+# (/dev/tty, so </dev/null does not stop it), and the right answer typed there looked like "not encrypted".
+if "$vmrun" -T "$host_type" -vp "vab-made-up-$RANDOM$RANDOM" listSnapshots "$VAB_VM" </dev/null >/dev/null 2>&1; then
+  vab_die "VMware opens this VM with a made-up password, so it is not encrypted: $VAB_VM. Nothing was asked, stored or changed. This script does not encrypt the VM. Do that first in VMware (settings of the VM, Encryption or Access Control), or go on without this script"
 fi
 
 echo

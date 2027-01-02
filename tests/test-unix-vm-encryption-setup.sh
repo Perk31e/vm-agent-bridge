@@ -16,7 +16,11 @@ vp=UNSET
 while :; do case "${1:-}" in -T|-gu|-gp) shift 2;; -vp) vp="$2"; shift 2;; *) break;; esac; done
 echo "$1" >> "$STUB_LOG"
 case "${2:-}" in *plain.vmx) echo 'Total snapshots: 0'; exit 0 ;; esac
-[ "$vp" != UNSET ] || { echo 'Error: A password is required for this operation'; exit 255; }
+# The real vmrun asks on the terminal when there is one and no -vp was given.
+if [ "$vp" = UNSET ]; then
+  { exec 3<>/dev/tty; } 2>/dev/null || { echo 'Error: A password is required for this operation'; exit 255; }
+  printf 'Encrypted virtual machine password: ' >&3; IFS= read -r vp <&3
+fi
 want=' image pw '; case "${2:-}" in *second.vmx) want='second pw' ;; esac
 [ "$vp" = "$want" ] || { echo 'Error: Incorrect password'; exit 255; }
 echo 'Total snapshots: 0'
@@ -59,7 +63,7 @@ grep -q "vm-encryption $ref\$" "$T/stored.args" || fail "stored under the wrong 
 [ "$(jq -c .vmEncryption "$VM_AGENT_BRIDGE_CONFIG")" = "{\"store\":\"secret-tool\",\"ref\":\"$ref\"}" ] || fail "vmEncryption is $(jq -c .vmEncryption "$VM_AGENT_BRIDGE_CONFIG")"
 [ "$(jq -c 'del(.vmEncryption)' "$VM_AGENT_BRIDGE_CONFIG")" = "$(jq -c . <<<"$before")" ] || fail "other config values changed"
 [ "$(stat -c %a "$VM_AGENT_BRIDGE_CONFIG")" = 600 ] || fail "config.json is not mode 600"
-[ "$(tr '\n' ' ' < "$STUB_LOG")" = 'listSnapshots listSnapshots listSnapshots ' ] || fail "expected one call without a password, one check and one verification, got: $(tr '\n' ' ' < "$STUB_LOG")"
+[ "$(tr '\n' ' ' < "$STUB_LOG")" = 'listSnapshots listSnapshots listSnapshots ' ] || fail "expected one call with a made-up password, one check and one verification, got: $(tr '\n' ' ' < "$STUB_LOG")"
 grep -q '^Done\.' <<<"$out" || fail "no verification through the wrapper"
 echo "PASS: an accepted password is stored as typed, referenced in config.json and verified through the wrapper."
 
@@ -74,6 +78,34 @@ echo "PASS: a missing VM file stops before the password is asked."
 : > "$T/plain.vmx"; base vmware "$T/plain.vmx"; rm -f "$T/stored"; before="$(cat "$VM_AGENT_BRIDGE_CONFIG")"; run <<<'anything'
 [ "$rc" = 1 ] && grep -q 'not encrypted' <<<"$out" && [ ! -e "$T/stored" ] && [ "$(cat "$VM_AGENT_BRIDGE_CONFIG")" = "$before" ] || fail "a VM that is not encrypted: exit $rc, or something was stored or changed"
 echo "PASS: a VM that is not encrypted is refused, whatever password would be typed."
+
+# On a real terminal vmrun must not get to ask for the password itself: typed there, the right
+# password made an encrypted VM look like one that is not encrypted (seen with Fusion 13.6.4).
+if command -v python3 >/dev/null 2>&1; then
+  base vmware; rm -f "$T/stored"; : > "$STUB_LOG"; rc=0
+  out="$(python3 - "$s" <<'P'
+import os, pty, select, sys
+pid, fd = pty.fork()
+if pid == 0:
+    os.execv(sys.argv[1], sys.argv[1:])
+seen, sent = b'', False
+while select.select([fd], [], [], 20)[0]:
+    try: data = os.read(fd, 4096)
+    except OSError: break
+    if not data: break
+    seen += data
+    if not sent and b'machine password' in seen:
+        os.write(fd, b' image pw \n'); sent = True
+else:
+    os.kill(pid, 9)
+sys.stdout.write(seen.decode(errors='replace'))
+sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]) & 255)
+P
+)" || rc=$?
+  [ "$rc" = 0 ] && [ "$(cat "$T/stored" 2>/dev/null)" = ' image pw ' ] || fail "on a terminal: exit $rc, or the password was not stored"
+  ! grep -q 'machine password: ' <<<"$out" || fail "vmrun asked for the password itself"
+  echo "PASS: on a terminal only the setup script asks for the password."
+else echo "SKIP: terminal test (python3 not found)"; fi
 
 # A second encrypted VM with its own config and another password (the fake vmrun accepts
 # "second pw" for a .vmx named second.vmx). The first VM must still open afterwards.

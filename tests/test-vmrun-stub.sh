@@ -21,6 +21,8 @@ c="$1"; vm="${2:-}"; shift; [ $# -gt 0 ] && shift
 if [ "$gp" = UNSET ]; then p=none; elif [ -z "$gp" ]; then p=EMPTY; else p=set; fi
 if [ "$vp" = UNSET ]; then v=none; elif [ -z "$vp" ]; then v=EMPTY; else v=set; fi
 echo "$c pw=$p vp=$v args=$*" >> "$STUB_LOG"
+# STUB_REMEMBERED: VMware opens the image without a password and refuses a wrong one.
+[ -z "${STUB_REMEMBERED:-}" ] || [ "$vp" = UNSET ] || { echo 'Error: Incorrect password'; exit 255; }
 # STUB_VP: the image is encrypted with this password. "list" does not open the image.
 if [ -n "${STUB_VP:-}" ] && [ "$c" != list ]; then
   [ "$vp" != UNSET ] || { echo 'Error: A password is required for this operation'; exit 255; }
@@ -235,6 +237,24 @@ export STUB_VP='image pw'
 call "$w" status
 check "encrypted image without vmEncryption: status 11, vmrun's message is shown" \
   '[ $rc = 11 ] && grep -q "password is required" <<<"$out"'
+# With the key line of an encrypted .vmx. On a terminal the real vmrun would ask and wait, so every
+# call must carry a made-up -vp there. Without a terminal nothing changes.
+if command -v python3 >/dev/null 2>&1; then
+  cp "$STUB_VM" "$T/vmx.bak"; echo 'encryption.keySafe = "vmware:key/list/(pair/(stub))"' >> "$STUB_VM"
+  on_tty() { : > "$STUB_LOG"; rc=0; out="$(python3 -c 'import os, pty, sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))' "$@" </dev/null 2>&1)" || rc=$?; }
+  no_tty() { : > "$STUB_LOG"; rc=0; out="$(python3 -c 'import subprocess, sys; sys.exit(subprocess.call(sys.argv[1:], start_new_session=True))' "$@" </dev/null 2>&1)" || rc=$?; }
+  for v in status "run $T/a.sh" "job $T/a.sh" "push $T/a.sh $T/pushed"; do
+    # shellcheck disable=SC2086
+    on_tty "$w" $v
+    check "encrypted .vmx without vmEncryption on a terminal, ${v%% *}: 11, a made-up -vp on every call, names the setup script" \
+      '[ $rc = 11 ] && [ -s "$STUB_LOG" ] && ! grep -q "vp=none" "$STUB_LOG" && grep -q "no image password is stored.*new-vm-encryption-credential.sh" <<<"$out"'
+  done
+  no_tty "$w" status
+  check "encrypted .vmx without vmEncryption, no terminal: 11 and no made-up -vp" '[ $rc = 11 ] && ! grep -q "vp=set" "$STUB_LOG"'
+  STUB_VP='' STUB_REMEMBERED=1 no_tty "$w" status
+  check "encrypted .vmx that opens without our password, no terminal: 0" '[ $rc = 0 ]'
+  cp "$T/vmx.bak" "$STUB_VM"
+else echo "SKIP: encrypted VM on a terminal (python3 not found)"; fi
 jq '.vmEncryption={store:"secret-tool",ref:"vmware-vm-encryption-123"}' <<<"$plain_cfg" > "$VM_AGENT_BRIDGE_CONFIG"
 call "$w" status
 check "encrypted image: status 0, and every vmrun call carries -vp" \
