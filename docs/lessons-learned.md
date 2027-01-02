@@ -45,7 +45,7 @@ Problems met while vm-agent-bridge was tested with real VMs: what was seen, the 
 | 5 | A `.ps1` on VMware ends with 1 instead of 7 | `vmrun` puts quotes around the arguments | Fixed |
 | 6 | `run` and `job` do not end when VMware Tools stop | `vmrun` does not learn that the program ended | Fixed ([PR 41](https://github.com/Perk31e/vm-agent-bridge/pull/41)) |
 | 7 | A restart was accepted but did not happen, or cut the guest off | Unknown; VMware falls back to a hard reset | Both wrappers warn of a hard reset |
-| 8 | A snapshot of a running encrypted VM fails with a password error | Behavior of VMware, the password is right | Workaround |
+| 8 | Making or deleting a snapshot of an encrypted VM fails, and a deletion can be half done | VMware itself, the password is right | Workaround |
 | 9 | Hyper-V calls a correct password wrong | The guest had just started (while shutting down: seen, not reproduced) | Fixed ([PR 42](https://github.com/Perk31e/vm-agent-bridge/pull/42)) |
 | 10 | The login works but WSL does not | The registry of the account is not loaded | An S4U task solves it |
 | 11 | Registering an S4U task is refused | The process is not elevated | Solved |
@@ -138,7 +138,7 @@ CPU[3]: Type = 0x3 (Invalid!)        (the signal is still waiting, not delivered
 
 The symptoms are those of [VirtualBox issue 937](https://github.com/VirtualBox/virtualbox/issues/937).
 
-**While starting.** With 2 virtual CPUs and 4096 MB it hung before Windows started (5 of 5). With 1, 3 and 4 CPUs it did not. See [issue 799](https://github.com/VirtualBox/virtualbox/issues/799).
+**While starting.** With 2 virtual CPUs and 4096 MB it hung before Windows started (5 of 5). With 2 CPUs and less memory it did not (3000 MB 0 of 12, 2048 MB 0 of 5), nor with 1, 3 and 4 CPUs. See [issue 799](https://github.com/VirtualBox/virtualbox/issues/799).
 
 **Right after the logon.** Several times the time in the guest stood still for 3 to 9 minutes and then went on. One `status` call was enough to wake it.
 
@@ -217,7 +217,7 @@ Tried to soft halt. Success = 0
 Trying hard powerOff
 ```
 
-The same happens on a fast computer, but rarely. On a Mac with Fusion 13.6.4 and an Ubuntu guest, `reboot` reset the guest hard and `stop soft` cut its power. Both returned 0 without a word, in 0.3 s instead of 1 to 8 s. On Windows with Workstation 26.5, 10 of 10 soft resets were clean.
+The same happens on a fast computer, but rarely. On a Mac with Fusion 13.6.4 and an Ubuntu guest, `reboot` reset the guest hard and `stop soft` cut its power. Both returned 0 without a word, in 0.3 s instead of 1 to 8 s. On Windows with Workstation 26.5 all 33 soft requests in the kept logs (21 resets, 12 stops) were clean.
 
 ```
 Tools: State change already in progress.
@@ -225,19 +225,34 @@ VMAutomation_ResetImpl: SoftReboot failed.
 VMAutomation_Reset. Trying hard reset
 ```
 
-`vmware.log` shows it before the request. In a good start, `TOOLS state change 3 returned status 1` comes about 0.1 s after Tools are up. In 7 of 63 starts it never came, each time after a reset, and all 7 ended hard. The other 53 requests were all clean. Waiting does not clear it: after 68 and 90 s the line was still missing.
+`vmware.log` shows it before the request. After a good start one of the lines `TOOLS soft reset detected.` and `TOOLS state change 3 returned status 1` follows within a second after Tools are up. In 9 starts neither came, each time after a soft reset by `vmrun`, and all 9 requests ended hard. With one of the lines all 63 requests were clean. Waiting does not clear it (68 and 90 s watched). When a clean shutdown matters, shut down from inside the guest and start the VM again.
 
 `reboot` in both VMware wrappers now looks for `Trying hard reset` and prints a `WARN`.
 
 **How to check.** Compare the boot time before and after: `/proc/sys/kernel/random/boot_id` on Linux changes at every boot, on Windows use `LastBootUpTime`.
 
-### 8. Snapshots of a running encrypted VM
+### 8. Snapshots of an encrypted VM
 
 ```
 Error: Authentication for encrypted virtual machine failed
 ```
 
 This comes with the right password too while the VM runs, for making and for deleting a snapshot. `suspend`, `snapshot`, `start` in that order works. Do not store the password again because of this text; `listSnapshots` shows whether it is right. More in [known-issues.md](known-issues.md), section 1.
+
+**Deleting while the VM is off or suspended is only half done** (Workstation 26.5, off 3 of 3, suspended 3 of 3):
+
+```
+Error: Cannot read the virtual machine configuration file
+```
+
+The snapshot is gone from the list, but its changes are not merged: the disk file `<vm>-00000N.vmdk` stays in use, and every further try adds one. A VM without encryption deleted cleanly 6 of 6 times. The log of `vmrun` names the step that failed:
+
+```
+SNAPSHOT: SnapshotConfigInfoReadEx: Unable to unlock dict from '<vm>.vmx'.
+SNAPSHOT: Snapshot_Consolidate failed: Dictionary problem (6)
+```
+
+The files in the guest were intact afterwards (checked once). Do not delete the leftover disk file. See section 3 there.
 
 ### Also
 

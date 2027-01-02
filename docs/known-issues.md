@@ -55,17 +55,38 @@ against the VMX and works whether the VM is powered off, suspended, or running.
 `listSnapshots` **before** overwriting the stored credential, and backs up the previous
 file as `vmware-vm-encryption.cred.bak`.
 
-## 3. `deleteSnapshot` may report an error but still delete
+## 3. `deleteSnapshot` of an encrypted VM reports an error and does half of the work
 
-While the VM is suspended, `vmrun deleteSnapshot` can return:
+Workstation 26.5 on Windows, encrypted Windows 11 VM, correct `-vp`, VM powered off or suspended:
 
 ```
 Error: Cannot read the virtual machine configuration file
 ```
 
-The snapshot may nevertheless be removed. Confirm with `listSnapshots` before retrying. The same was
-seen once with an encrypted VM that was powered off: the snapshot left the list, but its disk file
-(`<vm>-000001.vmdk`) stayed. Do not delete such a file by hand, the VM may still use it.
+| VM | Result |
+|---|---|
+| Encrypted, off | error 3 of 3, half done |
+| Encrypted, suspended | error 3 of 3, half done |
+| Encrypted, running | `Authentication for encrypted virtual machine failed` 3 of 3, nothing changed (section 1) |
+| Not encrypted (empty VM; off, suspended, running) | clean 6 of 6 |
+
+Half done means: `listSnapshots` no longer shows the snapshot, but its disk is not merged. The VM goes
+on with `<vm>-00000N.vmdk`, and the chain grows by one file with every snapshot. `andDeleteChildren`
+ends the same way (tried once). With a wrong `-vp`, or none, nothing changes.
+
+The log of `vmrun` (`%TEMP%\vmware-<user>\vmware-vix-<pid>.log`) shows the step that fails:
+
+```
+SNAPSHOT: SnapshotConfigInfoReadEx: Unable to unlock dict from '<vm>.vmx'.
+SNAPSHOT: Snapshot_Consolidate failed: Dictionary problem (6)
+```
+
+The snapshot list was written 98 ms before that line. So `vmrun` seems to remove the entry first and
+then to read the encrypted configuration without the key.
+
+A file written before the snapshot and one written after it were both intact after the next start
+(checked once). Look at `listSnapshots` before you try again, and do not delete the leftover disk files
+by hand: the VM still uses them.
 
 ## 4. DPAPI credential file hashes are not stable
 
@@ -344,7 +365,11 @@ elevated process in the guest and a delay of 1 minute: the next boot had no desk
 (`status` printed `Session : none`, while `status` and `job` still logged in), the task set the
 value back about 2 minutes after the reboot request and removed itself, and the boot after that
 logged on again. Without elevation `Disable` changed nothing (exit 4), and `Status` cannot see the
-task (`restore_task=unknown`). `Restore` was only tested against a scratch registry key.
+task (`restore_task=unknown`).
+
+Also verified on a disposable Hyper-V guest (2027-01-02), where `job -Profile admin` is elevated, once
+without a restart in between and once with one: `Disable` set the value to 0 and registered the task,
+`Restore` set it back to 1 and removed the task and the marker. All exit codes were 0.
 
 Limits of automatic logon:
 
@@ -453,7 +478,7 @@ does not help; the VM has to be powered off or reset. Shut the guest down and st
 instead of restarting it: a shutdown ended cleanly 3 of 3 times.
 
 **The firmware hangs before Windows starts.** With 2 virtual CPUs and 4096 MB it hung 5 of 5 times,
-with 3000 MB 0 of 4; the limit in between is not sharp. With 1, 3 or 4 CPUs it did not hang (3 starts
+with 3000 MB 0 of 12 and with 2048 MB 0 of 5. With 1, 3 or 4 CPUs it did not hang (3 starts or more
 each). It looks like [issue 799](https://github.com/VirtualBox/virtualbox/issues/799). Change the
 number of CPUs if a guest hangs there.
 
