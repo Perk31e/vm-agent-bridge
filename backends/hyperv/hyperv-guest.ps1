@@ -70,11 +70,19 @@ function Get-FailureCode([Exception]$Failure, $Uptime = $null) {
     # A guest that is shutting down refuses a correct password too, with the same error and a
     # good heartbeat. Watch the VM for 10 s, without another login: if it goes down or
     # restarts, the credential was not the problem.
-    if ($null -eq $Uptime) { $Uptime = (Get-VM -Name $vmName).Uptime }
+    $atFailure = (Get-VM -Name $vmName).Uptime
+    if ($null -eq $Uptime) { $Uptime = $atFailure }
     for ($i = 0; $i -lt 20; $i++) {
         $now = Get-VM -Name $vmName
         if ($now.State -ne 'Running' -or $now.Uptime -lt $Uptime -or "$($now.Heartbeat)" -notlike 'Ok*') { return 13 }
         Start-Sleep -Milliseconds 500
+    }
+    # So does a guest that has just started: logins begun 6 to 10 s after the start were refused, and
+    # the answer came up to 43 s after it. The 10 s above also keep a caller that tries again from
+    # locking the account if the password really is wrong.
+    if ($atFailure.TotalSeconds -lt 60) {
+        [Console]::Error.WriteLine('vm-agent-bridge: the login was refused less than 60 s after the VM started. That happens with a correct password too. Wait and try again.')
+        return 13
     }
     return 11
 }
