@@ -118,10 +118,11 @@ call "$w" run "$T/h.sh"; check "run: 0 with old stops in the log" '[ $rc = 0 ]'
 rm "$log"
 s=$SECONDS; STUB_STOP=x call timeout -s INT 2 "$w" run "$T/h.sh"
 check "run: Ctrl-C ends the call at once" '[ $rc != 0 ] && [ $((SECONDS-s)) -lt 5 ]'
-mkdir "$T/tmp"
-STUB_STOP=x TMPDIR="$T/tmp" "$w" run "$T/h.sh" >/dev/null 2>&1 & p=$!
-sleep 2; kill "$p"; wait "$p" 2>/dev/null; n="$(ls "$T/tmp" | wc -l)"; sleep 3
-[ "$n" -gt 0 ] && [ -z "$(ls "$T/tmp")" ] && ok "run: nothing keeps watching when the wrapper was killed" || bad "run: the watcher outlived the wrapper ($n)"
+STUB_STOP=x "$w" run "$T/h.sh" >/dev/null 2>&1 & p=$!
+sleep 2; kill "$p"; wait "$p" 2>/dev/null
+watchers() { pgrep -f "vmrun-guest.sh run $T/h.sh" | wc -l | tr -d ' '; }
+n="$(watchers)"; sleep 3
+[ "$n" -gt 0 ] && [ "$(watchers)" = 0 ] && ok "run: nothing keeps watching when the wrapper was killed" || bad "run: the watcher outlived the wrapper ($n, then $(watchers))"
 rm "$log"
 
 call "$w" status; check "status: no Session line for a Linux guest" '! grep -q "^Session" <<<"$out"'
