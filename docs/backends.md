@@ -204,7 +204,7 @@ a parameter that does not exist, because Windows reports those before the script
   - Every verb gives `11` for a refused login and `13` when the guest goes away during the call.
     PowerShell Direct reports a correct password as invalid while the guest shuts down, so after a
     refusal the wrapper watches the VM for 10 s, without a second login, before it says `11`. In the
-    first 60 s after the VM started a refusal gives `13`.
+    first 90 s after the VM started a refusal gives `13`.
   - `push` and `pull` create missing folders and accept a folder as the destination. PowerShell
     cannot pull a file with `[` or `]` in its name; the wrapper copies it to a plain name in the
     guest's temp folder first.
@@ -218,12 +218,13 @@ a parameter that does not exist, because Windows reports those before the script
     while its heartbeat is still good (seen live). So after a refusal `status` watches the VM for
     10 s without another login and exits `13` if it goes down or restarts, otherwise `11`. Any
     other connection error is `13`. A shutdown that takes longer than 10 s can still give `11`.
-  - A guest that has just started refuses a correct password too. Seen in 3 of 6 restarts (after
-    `Restart-VM -Force` 2 of 2, after `Stop-VM` and `Start-VM` 1 of 2, after `shutdown /r` in the
-    guest 0 of 2), for logins begun 6 to 10 s after the start. The guest logged no failed logon
-    (event 4625). So a refusal in the first 60 s gives `13`: wait a minute and try once more,
-    not again and again, because every try with a wrong password counts towards an account lockout.
-    A password that really is wrong gives `11` after that.
+  - A guest that has just started refuses a correct password too, most often after a hard restart:
+    `Restart-VM -Force` 7 of 8, `Stop-VM` and `Start-VM` 1 of 2, `shutdown /r` in the guest 0 of 2.
+    The refused logins began 3 to 10 s after the start, and the answer came up to 46 s after it.
+    The guest counts nothing (no event 4625, no bad password attempt), but on the host the error is
+    the same in every field as for a wrong password. So a refusal in the first 90 s gives `13`: wait
+    a minute and try once more, not again and again, because every try with a wrong password counts
+    towards an account lockout. A password that really is wrong gives `11` after that.
   - A standard guest account works without extra setup. Tried with a local account that is a
     member of `Users` only: `status`, `job` (exit code 7 returned) and `push` succeeded, and
     `whoami /groups` showed `BUILTIN\Users` at Medium integrity. It did not have to be added to
