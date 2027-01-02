@@ -103,6 +103,17 @@ for l in abc 0 -5 1.5; do
   check "status: a limit of \"$l\" is replaced by 45" '[ $rc = 0 ] && grep -q "using 45" <<<"$out"'
 done
 # timeout -s INT stands in for Ctrl-C: it signals the process group of the wrapper.
+# A stock Mac has no timeout. The same limit then comes from perl.
+mkdir "$T/nolimit"; ln -s /usr/bin/* "$T/nolimit/" 2>/dev/null; ln -s /bin/* "$T/nolimit/" 2>/dev/null
+ln -sf "$(command -v jq)" "$T/nolimit/jq"; rm -f "$T/nolimit/timeout" "$T/nolimit/gtimeout" "$T/nolimit/perl"
+printf '#!/bin/sh\nexec "%s" "$@"\n' "$(command -v perl)" > "$T/nolimit/perl"; chmod +x "$T/nolimit/perl"
+nolimit=(env PATH="$T/bin:$T/nolimit")
+call "${nolimit[@]}" "$w" status; check "status without timeout: 0" '[ $rc = 0 ]'
+VM_AGENT_BRIDGE_STATUS_TIMEOUT=2 STUB_MODE=hang call "${nolimit[@]}" "$w" status
+check "status without timeout: 13 when the guest does not answer" '[ $rc = 13 ] && grep -q UNREACHABLE <<<"$out"'
+s=$SECONDS; VM_AGENT_BRIDGE_STATUS_TIMEOUT=1 STUB_MODE=stubborn call "${nolimit[@]}" "$w" status
+check "status without timeout: a probe that ignores SIGTERM is killed" '[ $rc = 13 ] && [ $((SECONDS - s)) -lt 7 ]'
+check "status without timeout: no timeout was found" '! env PATH="$T/bin:$T/nolimit" sh -c "command -v timeout || command -v gtimeout"'
 s=$SECONDS; VM_AGENT_BRIDGE_STATUS_TIMEOUT=20 STUB_MODE=hang call timeout -s INT 1 "$w" status
 check "status: Ctrl-C ends the probe at once" '[ $rc != 0 ] && [ $((SECONDS-s)) -lt 4 ]'
 

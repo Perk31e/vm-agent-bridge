@@ -115,6 +115,8 @@ STUB_MODE=busy call "$w" run /tmp/x.sh; check "run: 13, not 10, when the lock st
 STUB_MODE=missing call "$w" run /tmp/x.sh; check "run: 1, not 10, for an unknown VM" '[ $rc = 1 ] && no_login'
 # A fake timeout that reports the limit at once; the real one would take 30 s here.
 mkdir -p "$T/tbin"; printf '#!/bin/sh\ncase "$*" in *showvminfo*) exit 124 ;; esac\nexec %s "$@"\n' "$(command -v timeout || command -v gtimeout || echo env)" > "$T/tbin/timeout"; chmod +x "$T/tbin/timeout"
+# On macOS the limit comes from perl, so perl gets the same fake.
+printf '#!/bin/sh\ncase "$*" in *showvminfo*) exit 124 ;; esac\nexec "%s" "$@"\n' "$(command -v perl)" > "$T/tbin/perl"; chmod +x "$T/tbin/perl"
 for v in status "run $g/x.sh"; do
   # shellcheck disable=SC2086
   PATH="$T/tbin:$PATH" call "$w" $v; check "${v%% *}: 13 without a login when showvminfo does not answer" '[ $rc = 13 ] && no_login && grep -q "did not answer within 30 s" <<<"$out"'
