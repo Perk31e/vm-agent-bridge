@@ -225,7 +225,7 @@ VMAutomation_ResetImpl: SoftReboot failed.
 VMAutomation_Reset. Trying hard reset
 ```
 
-`vmware.log` shows it before the request. After a good start one of the lines `TOOLS soft reset detected.` and `TOOLS state change 3 returned status 1` follows within a second after Tools are up. In 9 starts neither came, each time after a soft reset by `vmrun`, and all 9 requests ended hard. With one of the lines all 63 requests were clean. Waiting does not clear it (68 and 90 s watched). When a clean shutdown matters, shut down from inside the guest and start the VM again.
+`vmware.log` shows it before the request. After a good start one of the lines `TOOLS soft reset detected.` and `TOOLS state change 3 returned status 1` follows within a second after Tools are up. In 9 starts neither came, each time after a soft reset by `vmrun`, and all 9 requests ended hard. With one of the lines all 63 requests were clean. Waiting does not clear it (68 and 90 s watched). On Windows with Workstation the lines do not tell this: the second one was missing in 5 of 5 starts after a restart from inside the guest, and the soft reset after the fifth was clean. When a clean shutdown matters, shut down from inside the guest and start the VM again.
 
 `reboot` in both VMware wrappers now looks for `Trying hard reset` and prints a `WARN`.
 

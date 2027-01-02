@@ -225,7 +225,7 @@ VMAutomation_ResetImpl: SoftReboot failed.
 VMAutomation_Reset. Trying hard reset
 ```
 
-`vmware.log`를 보면 요청하기 전에도 알 수 있습니다. 정상 부팅에서는 Tools가 켜지고 1초 안에 `TOOLS soft reset detected.`와 `TOOLS state change 3 returned status 1` 중 적어도 한 줄이 나옵니다. 부팅 9회에서는 두 줄 모두 나오지 않았습니다. 모두 `vmrun`으로 정상 재시작한 뒤의 부팅이었고, 9회 모두 다음 요청이 강제로 끝났습니다. 한 줄이라도 나온 부팅에서는 요청 63회가 모두 정상이었습니다. 기다려도 풀리지 않습니다(68초와 90초까지 확인). 꼭 정상으로 꺼야 한다면 게스트 안에서 종료한 뒤 VM을 다시 켭니다.
+`vmware.log`를 보면 요청하기 전에도 알 수 있습니다. 정상 부팅에서는 Tools가 켜지고 1초 안에 `TOOLS soft reset detected.`와 `TOOLS state change 3 returned status 1` 중 적어도 한 줄이 나옵니다. 부팅 9회에서는 두 줄 모두 나오지 않았습니다. 모두 `vmrun`으로 정상 재시작한 뒤의 부팅이었고, 9회 모두 다음 요청이 강제로 끝났습니다. 한 줄이라도 나온 부팅에서는 요청 63회가 모두 정상이었습니다. 기다려도 풀리지 않습니다(68초와 90초까지 확인). Windows의 Workstation에서는 이 줄로 판단할 수 없습니다. 게스트 안에서 재시작한 뒤의 부팅 5회 모두 둘째 줄이 없었지만, 다섯 번째 부팅에서 한 재시작은 정상이었습니다. 꼭 정상으로 꺼야 한다면 게스트 안에서 종료한 뒤 VM을 다시 켭니다.
 
 이제 두 VMware 래퍼의 `reboot`은 `Trying hard reset`을 찾아 `WARN`으로 알려 줍니다.
 
