@@ -208,9 +208,9 @@ TOOLS: appName=toolbox, oldStatus=1, status=0, guestInitiated=1.
 
 아래 세 가지는 Hyper-V VM 안의 Linux에서 실행한, 아주 느린 VMware 게스트에서 봤습니다(15번).
 
-- `reboot`이 0으로 끝났지만, 부팅이 아직 끝나지 않았던 암호화 게스트는 24분이 지나도 재시작하지 않았습니다. 원인은 모릅니다. 일반 Windows 호스트에서는 암호화한 게스트가 3회 중 3회, 부팅 중이던 게스트가 6회 중 6회 재시작했습니다.
+- `reboot`이 0으로 끝났지만, 부팅이 아직 끝나지 않았던 암호화 게스트는 24분이 지나도 재시작하지 않았습니다. 요청 98초 뒤 게스트의 Tools가 `Initiating reboot.`을 남겼지만, 그 뒤에 무엇이 막았는지는 모릅니다. 일반 Windows 호스트에서는 암호화한 게스트가 3회 중 3회, 부팅 중이던 게스트가 6회 중 6회 재시작했습니다.
 - `reboot` 10초 뒤의 `status`는 0이었지만, 아직 꺼지기 전이었습니다.
-- `vmrun stop soft`가 세 번 강제로 전원을 끄고 0으로 끝났습니다. 모두 재시작을 요청한 직후이거나 부팅 중이었습니다. Windows 호스트의 암호화하지 않은 Windows 게스트는 같은 시점에서 10회 모두 정상으로 꺼졌습니다.
+- `vmrun stop soft`가 세 번 강제로 전원을 끄고 0으로 끝났습니다. 모두 앞서 보낸 재시작 요청을 VMware가 기다리다 포기한 뒤였습니다(25초, 32초, 25분 전). 이때 로그에는 `State change already in progress`가 남습니다. Windows 호스트의 암호화하지 않은 Windows 게스트는 재시작 요청 직후와 부팅 중에도 10회 모두 정상으로 꺼졌습니다.
 
 ```
 Tried to soft halt. Success = 0
@@ -225,7 +225,7 @@ VMAutomation_ResetImpl: SoftReboot failed.
 VMAutomation_Reset. Trying hard reset
 ```
 
-`vmware.log`를 보면 요청하기 전에도 알 수 있습니다. 정상 부팅에서는 Tools가 켜지고 1초 안에 `TOOLS soft reset detected.`와 `TOOLS state change 3 returned status 1` 중 적어도 한 줄이 나옵니다. 부팅 9회에서는 두 줄 모두 나오지 않았습니다. 모두 `vmrun`으로 정상 재시작한 뒤의 부팅이었고, 9회 모두 다음 요청이 강제로 끝났습니다. 한 줄이라도 나온 부팅에서는 요청 63회가 모두 정상이었습니다. 기다려도 풀리지 않습니다(68초와 90초까지 확인). Windows의 Workstation에서는 이 줄로 판단할 수 없습니다. 게스트 안에서 재시작한 뒤의 부팅 5회 모두 둘째 줄이 없었지만, 다섯 번째 부팅에서 한 재시작은 정상이었습니다. 꼭 정상으로 꺼야 한다면 게스트 안에서 종료한 뒤 VM을 다시 켭니다.
+`vmware.log`를 보면 요청하기 전에도 알 수 있습니다. 정상 부팅에서는 Tools가 켜지고 1초 안에 `TOOLS soft reset detected.`와 `TOOLS state change 3 returned status 1` 중 적어도 한 줄이 나옵니다. 부팅 9회에서는 두 줄 모두 나오지 않았습니다. 모두 `vmrun`으로 정상 재시작한 뒤의 부팅이었고, 9회 모두 다음 요청이 강제로 끝났습니다. 한 줄이라도 나온 부팅에서는 요청 63회가 모두 정상이었습니다. 기다려도 풀리지 않습니다(68초와 90초까지 확인). 이 방법은 Fusion에서만 통합니다. Workstation에서는 둘째 줄이 없던 부팅(Windows 5회, Linux 6회)에서도 그 뒤에 시도한 요청은 정상이었습니다. 꼭 정상으로 꺼야 한다면 게스트 안에서 종료한 뒤 VM을 다시 켭니다.
 
 이제 두 VMware 래퍼의 `reboot`은 `Trying hard reset`을 찾아 `WARN`으로 알려 줍니다.
 
