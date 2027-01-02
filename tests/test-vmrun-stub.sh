@@ -235,6 +235,15 @@ export STUB_VP='image pw'
 call "$w" status
 check "encrypted image without vmEncryption: status 11, vmrun's message is shown" \
   '[ $rc = 11 ] && grep -q "password is required" <<<"$out"'
+# With the key line of an encrypted .vmx: vmrun must not get the chance to ask on a terminal.
+cp "$STUB_VM" "$T/vmx.bak"; echo 'encryption.keySafe = "vmware:key/list/(pair/(stub))"' >> "$STUB_VM"
+for v in status "run $T/a.sh" "job $T/a.sh" "push $T/a.sh $T/pushed"; do
+  # shellcheck disable=SC2086
+  call "$w" $v
+  check "encrypted .vmx without vmEncryption, ${v%% *}: 11, a made-up -vp on every call, names the setup script" \
+    '[ $rc = 11 ] && ! grep -q "vp=none" "$STUB_LOG" && grep -q "no image password is stored.*new-vm-encryption-credential.sh" <<<"$out"'
+done
+cp "$T/vmx.bak" "$STUB_VM"
 jq '.vmEncryption={store:"secret-tool",ref:"vmware-vm-encryption-123"}' <<<"$plain_cfg" > "$VM_AGENT_BRIDGE_CONFIG"
 call "$w" status
 check "encrypted image: status 0, and every vmrun call carries -vp" \

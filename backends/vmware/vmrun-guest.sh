@@ -48,6 +48,12 @@ host_type="ws"; [ "$(uname -s)" = "Darwin" ] && host_type="fusion"
 bound=()
 # -vp unlocks an encrypted image; empty array for an ordinary VM. It comes before -gu/-gp.
 vp=(); [ -z "$VAB_VM_PW" ] || vp=(-vp "$VAB_VM_PW")
+# Encrypted, but no image password is stored: without -vp vmrun asks for it on the terminal, when
+# there is one, and waits for good (seen with Fusion 13.6.4). A made-up one is refused at once.
+if [ -z "$VAB_VM_PW" ] && grep -aqi '^encryption\.keySafe' "$VAB_VM" 2>/dev/null; then
+  echo "vm-agent-bridge: this VM is encrypted and no image password is stored. The user must run setup/unix/new-vm-encryption-credential.sh" >&2
+  vp=(-vp "vab-made-up-$RANDOM$RANDOM")
+fi
 vmrun_plain() { ${bound[@]+"${bound[@]}"} "$vmrun" -T "$host_type" ${vp[@]+"${vp[@]}"} "$@"; }
 # Needs vab_load_auth first. Without a loaded password it does not call vmrun at all.
 vmrun_auth() {

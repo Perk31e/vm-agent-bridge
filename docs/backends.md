@@ -58,9 +58,9 @@ a parameter that does not exist, because Windows reports those before the script
   `Incorrect password` (both exit 255), and with the stored password the wrapper opens the image.
   The same was then run against a running encrypted guest (Ubuntu 24.04): start, `status`,
   `push`, `pull`, `run`, `run --no-wait` and `job` all worked; with the `vmEncryption` entry
-  removed, `status` ended with 11 and the `A password is required` text. The macOS Keychain
-  path for the image password has not been run; the one for the guest password is tested with the
-  real Keychain in CI and was used with a real guest.
+  removed, `status` ended with 11 and the `A password is required` text. On macOS
+  (Fusion 13.6.4, Apple M2, Ubuntu 24.04 ARM64 guest, real Keychain) the setup, start, `status`,
+  `push`, `pull`, `run`, `job`, `raw` and three reboots worked.
 - **Quirks that matter:**
   - `runProgramInGuest` mangles program arguments: inline commands grow stray empty arguments
     and lose quotes. This is why `job` exists. The wrapper passes exactly one argument string

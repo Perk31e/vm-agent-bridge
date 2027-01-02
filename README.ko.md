@@ -158,24 +158,26 @@ macOS처럼 없는 곳에서는 `perl`로 대신합니다). Hyper-V에는 약 30
   그 컴퓨터에는 VM이 없어서 하이퍼바이저 명령은 가짜 프로그램으로 대신합니다. 따라서 자동 시험 통과가
   실제 VM에서 동작한다는 뜻은 아닙니다.
 
-## TODO와 미결정 사항 (9/10 해결)
+## TODO와 미결정 사항 (10/10 해결)
 
 잠정적이거나 아직 검증되지 않은 항목입니다. 테스트를 계속하면서 다시 판단합니다.
 
 ### 남은 것
 
-- [ ] **`vmrun-guest.sh`에서 아직 확인하지 못한 것.** 실제 Linux 컴퓨터나 Mac에서
-      암호화 게스트의 재시작. [테스트 결과](https://github.com/Perk31e/vm-agent-bridge/issues/new?template=2-test-report.yml)를
-      알려 주시면 도움이 됩니다. Windows 호스트의 Git Bash에서는
-      3회 모두 됐고, 호스트 자체가 VM인 Linux에서는 되지 않았습니다. (그사이 확인한 것: 틀린 비밀번호는 `11`이고, 호출마다 한 번만
-      시도합니다. Windows 11 게스트는 Windows 호스트의 Git Bash에서 모든 명령을 확인했습니다.)
+목록에 남은 것은 없습니다. 아직 해 보지 못한 환경은 그 자체가 VM이 아닌 Linux 호스트, Intel Mac,
+Mac의 Windows 게스트입니다. 이런 환경의 [테스트 결과](https://github.com/Perk31e/vm-agent-bridge/issues/new?template=2-test-report.yml)를
+알려 주시면 도움이 됩니다.
 
 <details>
-<summary><b>해결한 것 (9)</b></summary>
+<summary><b>해결한 것 (10)</b></summary>
 
+- [x] **`vmrun-guest.sh`: 암호화 게스트의 재시작.** Mac(Fusion 13.6.4, Ubuntu 24.04 게스트)에서 3회, Windows
+      호스트의 Git Bash에서 3회 모두 됐습니다. 호스트 자체가 VM인 Linux에서는 되지 않았습니다. 그 밖에 틀린
+      비밀번호는 `11`이고 호출마다 한 번만 시도하는 것, Windows 11 게스트의 모든 명령(Windows 호스트의 Git
+      Bash)을 확인했습니다.
 - [x] **macOS의 VMware Fusion.** Apple M2, macOS 13.4.1, Fusion 13.6.4, Ubuntu 24.04 ARM64 게스트로
       확인했습니다. 실제 키체인을 쓰는 설정 스크립트, 모든 명령, 공백과 한글이 든 파일 이름, 틀린 비밀번호,
-      `run`과 `job` 도중의 VMware Tools 중단, 재시작을 시험했습니다. Windows 게스트, 암호화된 VM, Intel
+      `run`과 `job` 도중의 VMware Tools 중단, 재시작을 시험했습니다. Windows 게스트와 Intel
       Mac은 시험하지 않았습니다.
 - [x] **`examples/autologon-test-toggle.ps1`의 실제 게스트 검증.** Windows 11 게스트에서 끄기, 로그온 없는
       부팅, 값을 되돌리는 예약 작업, 그다음 부팅의 로그온까지 확인했습니다. `-Action Restore`는 임시

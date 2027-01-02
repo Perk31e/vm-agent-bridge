@@ -21,7 +21,7 @@
 #
 # Status: run with the real vmrun and secret-tool on a Linux host (Workstation 26.5) against an
 # encrypted VM that was powered off: a wrong password is refused, the right one is stored and the
-# wrapper opens the image with it. The macOS Keychain path has not been run.
+# wrapper opens the image with it. Also run on macOS: Fusion 13.6.4 and the real Keychain.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

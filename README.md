@@ -188,26 +188,27 @@ docs/                     credential model, backends, known issues, case study
   machines. Those machines have no VM, so fake programs stand in for the hypervisor commands. A
   green test run therefore does not prove that a change works with a real VM.
 
-## TODO and open decisions (9 of 10 resolved)
+## TODO and open decisions (10 of 10 resolved)
 
 Things that are provisional or not verified yet. Revisit them as testing goes on.
 
 ### Still open
 
-- [ ] **`vmrun-guest.sh`, what is still unchecked.** A restart of an encrypted
-      guest on a real Linux machine or a Mac: it worked 3 of 3 times from Git Bash on a Windows host,
-      and not on a Linux host that is itself a VM. A
-      [test report](https://github.com/Perk31e/vm-agent-bridge/issues/new?template=2-test-report.yml) would help.
-      (Checked since: a wrong password gives `11` and is tried once per call; a Windows 11 guest,
-      every verb, from Git Bash on a Windows host.)
+Nothing on the list. Not tried so far: a Linux host that is not itself a VM, an Intel Mac, and a Windows
+guest on a Mac. A [test report](https://github.com/Perk31e/vm-agent-bridge/issues/new?template=2-test-report.yml)
+from one of these would help.
 
 <details>
-<summary><b>Resolved (9)</b></summary>
+<summary><b>Resolved (10)</b></summary>
 
+- [x] **`vmrun-guest.sh`: restart of an encrypted guest.** Worked 3 of 3 times on a Mac (Fusion 13.6.4,
+      Ubuntu 24.04 guest) and 3 of 3 times from Git Bash on a Windows host. It did not work on a Linux
+      host that is itself a VM. Also checked: a wrong password gives `11` and is tried once per call; a
+      Windows 11 guest, every verb, from Git Bash on a Windows host.
 - [x] **VMware Fusion on macOS.** Done on an Apple M2 with macOS 13.4.1, Fusion 13.6.4 and an Ubuntu
       24.04 ARM64 guest: the setup script with the real Keychain, every verb, file names with a space
       and in Korean, a wrong password, VMware Tools stopping during `run` and `job`, and restarts. Not
-      tried: a Windows guest, an encrypted VM, an Intel Mac.
+      tried: a Windows guest, an Intel Mac.
 - [x] **Verify `examples/autologon-test-toggle.ps1` on a real guest.** Done on a Windows 11 guest:
       switching off, a boot without a logon, the task that restores it, and the logon after it.
       `-Action Restore` was tested against a scratch registry key only.

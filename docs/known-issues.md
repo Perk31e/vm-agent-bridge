@@ -175,6 +175,11 @@ Scripts that poll the VM must go through the wrapper (`status`, `raw ...`), whic
 the encryption credential. A polling loop built on a bare `vmrun` call never sees the
 guest come back.
 
+On a terminal such a call does not fail: `vmrun` asks `Encrypted virtual machine password:` there
+and waits, even with `</dev/null` (Fusion 13.6.4; Workstation was not checked). `vmrun-guest.sh`
+therefore passes a made-up `-vp` when the `.vmx` is encrypted and no image password is stored, and
+ends with `11`.
+
 ## 7. Kernel debugger attached during boot bugchecks the guest (Hyper-V host)
 
 Observed on VMware Workstation running on a host with Hyper-V enabled (the VM log shows
