@@ -117,7 +117,8 @@ was stopped on purpose). `checkToolsState` went on saying `running`, for 6 minut
 | a copy is under way | ends at once with the same text (`13`), 3 of 3 |
 | a guest program is running | did not return, 7 of 7 (watched for up to 400 s), even when Tools were away for only 2 s and the program ended later |
 
-The last case is the bad one: the program ends normally in the guest and nobody hears of it. The
+The last case is the bad one: the program ends normally in the guest and nobody hears of it. A `job`
+whose script restarts the guest ends up there too. The
 host's `vmware.log`, next to the `.vmx`, shows the stop within a second or so:
 
 ```

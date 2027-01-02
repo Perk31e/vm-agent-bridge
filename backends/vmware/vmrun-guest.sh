@@ -74,6 +74,7 @@ tools_watch() {
   [ -f "$1" ] || return 0
   pid="$(cat "$1")"
   if [ "$pid" != 0 ]; then : > "$1"; kill "$pid" 2>/dev/null || true; sleep 2; kill -9 "$pid" 2>/dev/null || true; fi
+  kill -0 $$ 2>/dev/null || rm -f "$1"
 }
 # vmrun_program <args...>: vmrun_auth for runProgramInGuest. Returns 13 when tools_watch ended it.
 vmrun_program() {
