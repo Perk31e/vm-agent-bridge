@@ -245,7 +245,7 @@ Error: Authentication for encrypted virtual machine failed
 Error: Cannot read the virtual machine configuration file
 ```
 
-스냅샷은 목록에서 사라지지만 변경된 내용은 합쳐지지 않습니다. 디스크 파일 `<vm>-00000N.vmdk`가 계속 쓰이고, 다시 시도할 때마다 하나씩 늘어납니다. 암호화하지 않은 VM에서는 6회 모두 정상으로 지워졌습니다. 실패한 단계는 `vmrun`의 로그에 나옵니다.
+스냅샷은 목록에서 사라지지만 변경된 내용은 합쳐지지 않습니다. 디스크 파일 `<vm>-00000N.vmdk`가 계속 쓰이고, 다시 시도할 때마다 하나씩 늘어납니다. 빈 VM 하나로 비교하니 암호화하기 전에는 6회 모두 정상으로 지워졌고, 같은 VM을 암호화한 뒤에는 3회 모두 실패했습니다. 실패한 단계는 `vmrun`의 로그에 나옵니다.
 
 ```
 SNAPSHOT: SnapshotConfigInfoReadEx: Unable to unlock dict from '<vm>.vmx'.

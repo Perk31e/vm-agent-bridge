@@ -245,7 +245,7 @@ This comes with the right password too while the VM runs, for making and for del
 Error: Cannot read the virtual machine configuration file
 ```
 
-The snapshot is gone from the list, but its changes are not merged: the disk file `<vm>-00000N.vmdk` stays in use, and every further try adds one. A VM without encryption deleted cleanly 6 of 6 times. The log of `vmrun` names the step that failed:
+The snapshot is gone from the list, but its changes are not merged: the disk file `<vm>-00000N.vmdk` stays in use, and every further try adds one. An empty VM deleted cleanly 6 of 6 times without encryption, and failed 3 of 3 times after the same VM was encrypted. The log of `vmrun` names the step that failed:
 
 ```
 SNAPSHOT: SnapshotConfigInfoReadEx: Unable to unlock dict from '<vm>.vmx'.

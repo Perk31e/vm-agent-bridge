@@ -68,7 +68,8 @@ Error: Cannot read the virtual machine configuration file
 | Encrypted, off | error 3 of 3, half done |
 | Encrypted, suspended | error 3 of 3, half done |
 | Encrypted, running | `Authentication for encrypted virtual machine failed` 3 of 3, nothing changed (section 1) |
-| Not encrypted (empty VM; off, suspended, running) | clean 6 of 6 |
+| Empty VM, not encrypted (off, suspended, running) | clean 6 of 6 |
+| The same empty VM after it was encrypted, off | error 3 of 3, half done |
 
 Half done means: `listSnapshots` no longer shows the snapshot, but its disk is not merged. The VM goes
 on with `<vm>-00000N.vmdk`, and the chain grows by one file with every snapshot. `andDeleteChildren`
