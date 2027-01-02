@@ -210,7 +210,7 @@ The first three were seen on a very slow VMware guest on a Linux that is itself 
 
 - `reboot` ended with 0, but an encrypted guest that was still starting had not restarted after 24 minutes. Its Tools logged `Initiating reboot.` 98 s after the request; what stopped it then is unknown. On an ordinary Windows host an encrypted guest restarted 3 of 3 times, and a guest that was still starting 6 of 6 times.
 - 10 s after `reboot`, `status` gave 0: the guest had not gone down yet.
-- `vmrun stop soft` cut the power three times and ended with 0, each time after a restart request that VMware had given up waiting for (25 s, 32 s and 25 minutes earlier). Its log then says `State change already in progress`. On the Windows host, with a Windows guest that is not encrypted, it ended cleanly 10 of 10 times right after a restart request and during the start.
+- `vmrun stop soft` cut the power three times and ended with 0, each time after a restart request in the same boot that had not been carried out yet (25 s, 32 s and 25 minutes earlier). VMware stops waiting for such a request after 20 s. Its log then says `State change already in progress`. On the Windows host, with a Windows guest that is not encrypted, it ended cleanly 10 of 10 times right after a restart request and during the start.
 
 ```
 Tried to soft halt. Success = 0
@@ -225,7 +225,7 @@ VMAutomation_ResetImpl: SoftReboot failed.
 VMAutomation_Reset. Trying hard reset
 ```
 
-`vmware.log` shows it before the request. After a good start one of the lines `TOOLS soft reset detected.` and `TOOLS state change 3 returned status 1` follows within a second after Tools are up. In 9 starts neither came, each time after a soft reset by `vmrun`, and all 9 requests ended hard. With one of the lines all 63 requests were clean. Waiting does not clear it (68 and 90 s watched). The cause is not known: unlike on Linux, VMware had not given up waiting for the reset before. This sign holds for Fusion only. With Workstation the second line was missing in 5 of 5 starts on Windows and 6 of 6 on Linux where the next request tried was clean. When a clean shutdown matters, shut down from inside the guest and start the VM again.
+`vmware.log` shows it before the request. After a good start one of the lines `TOOLS soft reset detected.` and `TOOLS state change 3 returned status 1` follows within a second after Tools are up. In 9 starts neither came, 8 after a soft reset by `vmrun` and 1 after one that had turned hard, and all 9 requests ended hard. With one of the lines all 63 requests were clean. Waiting does not clear it (68 and 90 s watched). The cause is not known: unlike on Linux, VMware had not given up waiting for the reset before. This sign holds for Fusion only. With Workstation the second line was missing in 5 of 5 starts on Windows, and the one reset sent in such a start was soft; on Linux 6 of 6 requests in such starts were accepted. When a clean shutdown matters, shut down from inside the guest and start the VM again.
 
 `reboot` in both VMware wrappers now looks for `Trying hard reset` and prints a `WARN`.
 
