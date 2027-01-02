@@ -217,7 +217,7 @@ Tried to soft halt. Success = 0
 Trying hard powerOff
 ```
 
-빠른 컴퓨터에서도 드물게 생깁니다. Fusion 13.6.4를 쓰는 Mac에서 `reboot`이 게스트를 강제로 재시작하고도 0으로 끝났습니다. 보통 6~8초 걸리는데 0.3초 만에 끝났습니다. 모두 네 번 봤고, Windows의 Workstation 26.5에서는 10회 중 한 번도 나오지 않았습니다. 횟수를 정해 시험했을 때는 Tools가 켜진 지 8초 안에 재시작한 5회 중 1회였고, 90초 뒤에 한 5회는 모두 정상이었습니다. 그 뒤 90초를 기다린 재시작에서도 한 번 나왔으므로, 기다린다고 완전히 막을 수는 없습니다.
+빠른 컴퓨터에서도 드물게 생깁니다. Fusion 13.6.4를 쓰는 Mac의 Ubuntu 게스트에서 `reboot`은 게스트를 강제로 재시작했고, `stop soft`는 전원을 그냥 껐습니다. 둘 다 아무 말 없이 0으로 끝났고, 보통 1~8초 걸리는 일이 0.3초 만에 끝났습니다. Windows의 Workstation 26.5에서는 재시작 10회가 모두 정상이었습니다.
 
 ```
 Tools: State change already in progress.
@@ -225,7 +225,9 @@ VMAutomation_ResetImpl: SoftReboot failed.
 VMAutomation_Reset. Trying hard reset
 ```
 
-살펴본 경우에는 로그에 `TOOLS soft reset detected.`와 `Executing script for state change 'OS_PowerOn'` 줄이 없었습니다. 다른 부팅 27회에는 모두 있던 줄입니다. 그래서 VMware가 부팅이 끝나기를 아직 기다리고 있었던 것으로 짐작합니다. 이제 두 VMware 래퍼의 `reboot`은 마지막 줄을 찾아 `WARN`으로 알려 줍니다.
+`vmware.log`를 보면 요청하기 전에도 알 수 있습니다. 정상 부팅에서는 Tools가 켜지고 0.1초쯤 뒤에 `TOOLS state change 3 returned status 1`이 나옵니다. 부팅 63회 중 7회는 이 줄이 나오지 않았습니다. 모두 재시작 뒤의 부팅이었고, 7회 모두 강제로 끝났습니다. 줄이 있던 부팅에서는 요청 53회가 모두 정상이었습니다. 기다려도 풀리지 않습니다. 68초와 90초 뒤에도 줄이 없었습니다.
+
+이제 두 VMware 래퍼의 `reboot`은 `Trying hard reset`을 찾아 `WARN`으로 알려 줍니다.
 
 **확인 방법.** 전후의 부팅 시각을 비교합니다. Linux는 부팅할 때마다 바뀌는 `/proc/sys/kernel/random/boot_id`, Windows는 `LastBootUpTime`입니다.
 

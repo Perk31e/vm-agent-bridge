@@ -217,7 +217,7 @@ Tried to soft halt. Success = 0
 Trying hard powerOff
 ```
 
-The same happens on a fast computer, but rarely. On a Mac with Fusion 13.6.4, `reboot` reset the guest hard and returned 0 in 0.3 s instead of 6 to 8 s. We saw it four times, and on Windows with Workstation 26.5 in none of 10 soft resets. In a counted series it was 1 of 5 restarts within 8 s after Tools came up, and 0 of 5 after 90 s; later it also happened once after 90 s:
+The same happens on a fast computer, but rarely. On a Mac with Fusion 13.6.4 and an Ubuntu guest, `reboot` reset the guest hard and `stop soft` cut its power. Both returned 0 without a word, in 0.3 s instead of 1 to 8 s. On Windows with Workstation 26.5, 10 of 10 soft resets were clean.
 
 ```
 Tools: State change already in progress.
@@ -225,7 +225,9 @@ VMAutomation_ResetImpl: SoftReboot failed.
 VMAutomation_Reset. Trying hard reset
 ```
 
-In the cases we looked at, the log lacked the lines `TOOLS soft reset detected.` and `Executing script for state change 'OS_PowerOn'`, which 27 other starts had. So VMware was probably still waiting for the end of the start. `reboot` in both VMware wrappers now looks for the last line and prints a `WARN`.
+`vmware.log` shows it before the request. In a good start, `TOOLS state change 3 returned status 1` comes about 0.1 s after Tools are up. In 7 of 63 starts it never came, each time after a reset, and all 7 ended hard. The other 53 requests were all clean. Waiting does not clear it: after 68 and 90 s the line was still missing.
+
+`reboot` in both VMware wrappers now looks for `Trying hard reset` and prints a `WARN`.
 
 **How to check.** Compare the boot time before and after: `/proc/sys/kernel/random/boot_id` on Linux changes at every boot, on Windows use `LastBootUpTime`.
 
