@@ -65,8 +65,10 @@ ref="vmware-vm-encryption-$(printf '%s' "$VAB_VM" | cksum | cut -d' ' -f1)"
 [ -f "$VAB_VM" ] || vab_die "the VM file in $VAB_CONFIG does not exist: $VAB_VM. Nothing was asked, stored or changed"
 
 # A VM that is not encrypted opens with any password, so the check below would prove nothing.
-if "$vmrun" -T "$host_type" listSnapshots "$VAB_VM" </dev/null >/dev/null 2>&1; then
-  vab_die "VMware opens this VM without a password, so it is not encrypted: $VAB_VM. Nothing was asked, stored or changed. This script does not encrypt the VM. Do that first in VMware (settings of the VM, Encryption or Access Control), or go on without this script"
+# The made-up password keeps vmrun from asking: without -vp it asks on the terminal itself
+# (/dev/tty, so </dev/null does not stop it), and the right answer typed there looked like "not encrypted".
+if "$vmrun" -T "$host_type" -vp "vab-made-up-$RANDOM$RANDOM" listSnapshots "$VAB_VM" </dev/null >/dev/null 2>&1; then
+  vab_die "VMware opens this VM with a made-up password, so it is not encrypted: $VAB_VM. Nothing was asked, stored or changed. This script does not encrypt the VM. Do that first in VMware (settings of the VM, Encryption or Access Control), or go on without this script"
 fi
 
 echo
