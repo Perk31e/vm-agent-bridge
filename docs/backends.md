@@ -202,6 +202,8 @@ a parameter that does not exist, because Windows reports those before the script
     `OkApplicationsHealthy`. Seen live: 13 s after `reboot`, `status` still reported `Auth OK`
     because the guest had not gone down yet. Wait until the `Uptime` line of `status` has
     dropped and `Auth` is OK.
+  - Restart with `reboot`, not with `Restart-VM -Force`: that is a hard reset for the guest (events
+    41 and 6008 in its System log). WSL that had just been installed was broken after one.
   - Every verb gives `11` for a refused login and `13` when the guest goes away during the call.
     PowerShell Direct reports a correct password as invalid while the guest shuts down, so after a
     refusal the wrapper watches the VM for 10 s, without a second login, before it says `11`. In the
@@ -251,8 +253,8 @@ a parameter that does not exist, because Windows reports those before the script
   - A non-root user's `virsh` uses `qemu:///session`, where a domain created with `sudo` or
     virt-manager does not exist. Export `LIBVIRT_DEFAULT_URI=qemu:///system` (and be in the
     `libvirt` group) in the environment the agent runs the wrapper from.
-  - libvirt 12.0.0 refuses an agent command that holds raw UTF-8 ("failed to parse JSON: invalid
-    utf-8 string"). The wrapper sends such characters as `\uXXXX`, so file names and arguments may
+  - With json-c 0.18 (Ubuntu 26.04) libvirt refuses an agent command that holds raw UTF-8 ("failed to
+    parse JSON: invalid utf-8 string"). It is a bug of that json-c version. The wrapper sends such characters as `\uXXXX`, so file names and arguments may
     hold any character, also in `raw`.
   - `status` exits `13` when the agent does not answer. After `reboot` that lasted about 10 s on
     a small KVM guest: poll `status` until it has failed once and then succeeds. Each failing

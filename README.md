@@ -194,12 +194,12 @@ Things that are provisional or not verified yet. Revisit them as testing goes on
 
 ### Still open
 
-- [ ] **`vmrun-guest.sh`, what is still unchecked.** A restart of an encrypted guest:
-      tried on a Linux host that is itself a VM, where the guest accepted the request and did not
-      restart within 24 minutes; it needs a real Linux machine. VMware Fusion on macOS: nobody here
+- [ ] **`vmrun-guest.sh`, what is still unchecked.** VMware Fusion on macOS: nobody here
       has a Mac, so a [test report](https://github.com/Perk31e/vm-agent-bridge/issues/new?template=2-test-report.yml)
-      would help. (Checked since: a wrong password gives `11` and is tried once per call; a Windows 11
-      guest, every verb, from Git Bash on a Windows host.)
+      would help. A restart of an encrypted guest on a real Linux machine: it worked 3 of 3 times
+      from Git Bash on a Windows host, and not on a Linux host that is itself a VM.
+      (Checked since: a wrong password gives `11` and is tried once per call; a Windows 11 guest,
+      every verb, from Git Bash on a Windows host.)
 
 <details>
 <summary><b>Resolved (8)</b></summary>

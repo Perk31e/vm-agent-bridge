@@ -27,8 +27,8 @@ command -v virsh >/dev/null 2>&1 || vab_die "virsh not found"
 # virsh translates its output: on a host set to Korean "domstate" does not print "running", and
 # a running guest was taken for one that is off (10).
 virsh() { LC_ALL=C command virsh "$@"; }
-# jq -a writes every other character as \uXXXX: libvirt 12.0.0 refuses raw UTF-8 here ("failed to
-# parse JSON: invalid utf-8 string"), so a file name like with an umlaut or in Korean failed.
+# jq -a writes every other character as \uXXXX: json-c 0.18, which libvirt uses, refuses raw UTF-8
+# ("failed to parse JSON: invalid utf-8 string"), so a file name in Korean or with an umlaut failed.
 qga() { local j; j="$(printf '%s' "$1" | jq -ac .)" || return 1; virsh qemu-agent-command "$VAB_VM" "$j" --timeout 30; }
 
 # Verbs that need the guest stop here with 10 when the domain is not running, like "status".

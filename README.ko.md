@@ -165,11 +165,10 @@ VM이 꺼져 있으면 `push`, `pull`, `run`, `reboot`, `job`도 `10`을 반환�
 
 ### 남은 것
 
-- [ ] **`vmrun-guest.sh`에서 아직 확인하지 못한 것.** 암호화 게스트의 재시작: 호스트
-      자체가 VM인 Linux에서 해 봤지만, 게스트가 요청을 받고도 24분 안에 재시작하지 않았습니다. 실제
-      Linux 컴퓨터가 필요합니다. macOS의 VMware Fusion: Mac이 없어 확인하지 못하니
-      [테스트 결과](https://github.com/Perk31e/vm-agent-bridge/issues/new?template=2-test-report.yml)를
-      알려 주시면 도움이 됩니다. (그사이 확인한 것: 틀린 비밀번호는 `11`이고, 호출마다 한 번만
+- [ ] **`vmrun-guest.sh`에서 아직 확인하지 못한 것.** macOS의 VMware Fusion: Mac이 없어 확인하지
+      못하니 [테스트 결과](https://github.com/Perk31e/vm-agent-bridge/issues/new?template=2-test-report.yml)를
+      알려 주시면 도움이 됩니다. 실제 Linux 컴퓨터에서 암호화 게스트의 재시작: Windows 호스트의 Git Bash에서는
+      3회 모두 됐고, 호스트 자체가 VM인 Linux에서는 되지 않았습니다. (그사이 확인한 것: 틀린 비밀번호는 `11`이고, 호출마다 한 번만
       시도합니다. Windows 11 게스트는 Windows 호스트의 Git Bash에서 모든 명령을 확인했습니다.)
 
 <details>
