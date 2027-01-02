@@ -54,6 +54,46 @@ vmrun_auth() {
   vab_require_auth || return 1
   ${bound[@]+"${bound[@]}"} "$vmrun" -T "$host_type" ${vp[@]+"${vp[@]}"} -gu "$VAB_AUTH_USER" -gp "$VAB_AUTH_PW" "$@"
 }
+# When VMware Tools stop while a guest program runs, vmrun never learns that the program ended, even
+# after Tools are back (seen on 26.5; other guest calls end by themselves with "Tools are not
+# running"). checkToolsState keeps saying "running", but the host's vmware.log shows the stop.
+# tools_stop_line: the last such line, or nothing (no log, or a version that writes other lines).
+tools_stop_line() {
+  tail -c 1000000 "$(dirname "$VAB_VM")/vmware.log" 2>/dev/null |
+    grep -aE 'TOOLS: appName=toolbox, oldStatus=[0-9]+, status=0,' | tail -n 1 || true
+}
+# tools_watch <pidfile> <line>: ends the process in pidfile and empties the file, 10 s after a stop
+# line other than <line> (the program may end just then), or at once when this script was killed.
+tools_watch() {
+  local line pid left=10
+  while [ -f "$1" ] && kill -0 $$ 2>/dev/null && [ "$left" -gt 0 ]; do
+    if [ "$left" = 10 ]; then line="$(tools_stop_line)"; fi
+    if [ -n "$line" ] && [ "$line" != "$2" ]; then left=$((left - 1)); fi
+    sleep 1
+  done
+  [ -f "$1" ] || return 0
+  pid="$(cat "$1")"
+  if [ "$pid" != 0 ]; then : > "$1"; kill "$pid" 2>/dev/null || true; sleep 2; kill -9 "$pid" 2>/dev/null || true; fi
+  kill -0 $$ 2>/dev/null || rm -f "$1"
+}
+# vmrun_program <args...>: vmrun_auth for runProgramInGuest. Returns 13 when tools_watch ended it.
+vmrun_program() {
+  local rc=0 pidfile watcher before
+  vab_require_auth || return 1
+  before="$(tools_stop_line)"   # here and not in the "&" line: that would read it after the start
+  pidfile="$(mktemp)"; echo 0 > "$pidfile"
+  tools_watch "$pidfile" "$before" </dev/null >/dev/null 2>&1 & watcher=$!
+  # "sh" writes its process id down and becomes vmrun. vmrun stays in the foreground for Ctrl-C.
+  # shellcheck disable=SC2016
+  sh -c 'echo $$ > "$0"; exec "$@"' "$pidfile" \
+    "$vmrun" -T "$host_type" ${vp[@]+"${vp[@]}"} -gu "$VAB_AUTH_USER" -gp "$VAB_AUTH_PW" "$@" || rc=$?
+  if [ ! -s "$pidfile" ]; then
+    rc=13
+    echo "VMware Tools stopped or restarted while the guest program was running, and vmrun does not return after that. The program may still run, or may have ended; look at its output in the guest before you start it again."
+  fi
+  rm -f "$pidfile"; kill "$watcher" 2>/dev/null || true; wait "$watcher" 2>/dev/null || true
+  return "$rc"
+}
 # The list is captured first: "vmrun list | grep -q" can end vmrun with SIGPIPE, and with
 # pipefail a running VM would then be reported as not running.
 is_running() { local l; l="$(vmrun_plain list 2>/dev/null || true)"; grep -Fxq "$VAB_VM" <<<"$l"; }
@@ -69,8 +109,9 @@ login_refused='Invalid user name or password|Incorrect password|password is requ
 # guest; the file had arrived all the same, so after 13 check before you repeat a "run").
 vmrun_op() {
   local o rc=0
-  o="$(vmrun_auth "$@")" || rc=$?
+  if [ "$1" = runProgramInGuest ]; then o="$(vmrun_program "$@")" || rc=$?; else o="$(vmrun_auth "$@")" || rc=$?; fi
   [ -z "$o" ] || printf '%s\n' "$o"
+  case "$o" in *'VMware Tools stopped or restarted'*) tools_stopped=1 ;; esac
   if [ "$rc" != 0 ] && grep -Eqi "$login_refused" <<<"$o"; then return 11; fi
   if [ "$rc" != 0 ] && grep -qi 'Tools are not running' <<<"$o"; then return 13; fi
   return "$rc"
@@ -162,17 +203,18 @@ case "$cmd" in
     require_running; vab_load_auth "$profile"
     ensure_workdir
     vab_launcher_text "$guest_script" "$guest_log" > "$host_launcher"
-    vmrun_auth copyFileFromHostToGuest "$VAB_VM" "$host_script" "$guest_script"
-    vmrun_auth copyFileFromHostToGuest "$VAB_VM" "$host_launcher" "$guest_launcher"
+    vmrun_op copyFileFromHostToGuest "$VAB_VM" "$host_script" "$guest_script"
+    vmrun_op copyFileFromHostToGuest "$VAB_VM" "$host_launcher" "$guest_launcher"
     # Replace any log of an earlier job with this name. If this copy fails, "set -e" stops the
     # job here, before anything runs.
     vab_job_marker "$host_log"
-    vmrun_auth copyFileFromHostToGuest "$VAB_VM" "$host_log" "$guest_log"
+    vmrun_op copyFileFromHostToGuest "$VAB_VM" "$host_log" "$guest_log"
     interp_args "$guest_launcher"
     # The launcher ends with "echo RC=...", so it returns 0 whatever the script returned.
-    run_rc=0; vmrun_auth runProgramInGuest "$VAB_VM" "${ia[@]}" || run_rc=$?
+    tools_stopped=0 run_rc=0; vmrun_op runProgramInGuest "$VAB_VM" "${ia[@]}" || run_rc=$?
+    if [ "$tools_stopped" = 1 ]; then echo "Its log in the guest: $guest_log"; exit 13; fi
     rm -f "$host_log"
-    vmrun_auth copyFileFromGuestToHost "$VAB_VM" "$guest_log" "$host_log"
+    vmrun_op copyFileFromGuestToHost "$VAB_VM" "$guest_log" "$host_log"
     echo "---- $leaf (guest log: $guest_log, host copy: $host_log) ----"
     vab_job_result "$host_log" "$run_rc" ;;
   raw)   [ ${#args[@]} -ge 1 ] || vab_die "usage: raw <vmrunCommand> [args...]"

@@ -64,9 +64,10 @@ function ConvertTo-VabNativeArgument([string]$Arg) {
     return $sb.ToString()
 }
 
-function Invoke-VabTimed([string]$Exe, [string[]]$Arguments, [int]$TimeoutSec) {
+function Invoke-VabTimed([string]$Exe, [string[]]$Arguments, [int]$TimeoutSec, [scriptblock]$GiveUp) {
     # Runs a program for at most $TimeoutSec seconds (0 = no limit). Hypervisor calls into a guest can block for
     # minutes when the guest cannot answer (WinRE, BSOD, guest halted in a kernel debugger).
+    # $GiveUp is asked once a second: a text from it ends the program too, and becomes its output.
     # Returns Code (124 when it was ended), TimedOut and Lines.
     # Also the way to pass an argument that may hold a double quote, such as a password: Windows
     # PowerShell 5.1 does not escape it in "& program", and PowerShell 7.3 handles quotes differently.
@@ -87,6 +88,7 @@ function Invoke-VabTimed([string]$Exe, [string[]]$Arguments, [int]$TimeoutSec) {
         })
         $clock = [Diagnostics.Stopwatch]::StartNew()
         $ended = $null
+        $asked = 0
         while ($true) {
             $waiting = @($streams | Where-Object { $_.Open })
             foreach ($s in $waiting) { if ($null -eq $s.Task) { $s.Task = $s.Reader.ReadAsync($s.Buffer, 0, 4096) } }
@@ -106,6 +108,13 @@ function Invoke-VabTimed([string]$Exe, [string[]]$Arguments, [int]$TimeoutSec) {
             } elseif ($TimeoutSec -gt 0 -and $clock.ElapsedMilliseconds -gt $TimeoutSec * 1000) {
                 try { $p.Kill() } catch { }
                 return [pscustomobject]@{ Code = 124; TimedOut = $true; Lines = @("no answer within ${TimeoutSec}s") }
+            } elseif ($GiveUp -and $clock.ElapsedMilliseconds - $asked -gt 1000) {
+                $asked = $clock.ElapsedMilliseconds
+                $why = & $GiveUp
+                if ($why) {
+                    try { $p.Kill() } catch { }
+                    return [pscustomobject]@{ Code = 124; TimedOut = $true; Lines = @([string]$why) }
+                }
             }
         }
         $lines = @(($streams[0].Text.ToString() + $streams[1].Text.ToString()) -split "`r?`n" | Where-Object { $_ -ne '' })

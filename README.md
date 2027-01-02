@@ -132,9 +132,9 @@ kernel debugger, or the host may be thrashing for memory. Look at the VM console
 The limit defaults to 45 s and can be changed with `VM_AGENT_BRIDGE_STATUS_TIMEOUT` (seconds).
 The limit applies only to `status`, in the VMware and VirtualBox wrappers (the two `.sh` wrappers need
 `timeout` or `gtimeout` on the host; macOS ships neither, and without one the probe is unbounded).
-Hyper-V has its own limit of about 30 s. `job`/`push`/`pull`/`run`/`reboot` are still unbounded:
-with VMware Tools stopped in a running guest, `push` had not returned after 200 s. `virsh-guest.sh status` also exits `13`
-for a silent agent, after virsh's own 30 s timeout.
+Hyper-V has its own limit of about 30 s. `job`/`push`/`pull`/`run`/`reboot` have no limit of
+their own; with VMware Tools stopped in a running guest they end with `13` after about 5 minutes, and
+`run` and `job` soon after Tools stop while the guest program runs. `virsh-guest.sh status` also exits `13` for a silent agent, after virsh's own 30 s timeout.
 
 ## Where things live
 

@@ -88,10 +88,11 @@ a parameter that does not exist, because Windows reports those before the script
     `push` ended that way although the file had arrived, so check before you repeat something that
     must not run twice.
   - With the VMware Tools service stopped in a running Windows guest, `status` gives `13` after its
-    time limit, but `push`, `run` and `job` do not return (`push` was ended after 200 s). Ask `status` first
-    when you are not sure, and put your own time limit around the call. `checkToolsState` does not help: it
-    kept saying `running` for the 3 minutes it was watched. During a cold boot it says `installed` until
-    Tools are up.
+    time limit, and a `push`, `pull`, `run` or `job` that starts then gives `13` after about 5 minutes
+    (vmrun's own limit). When Tools stop while a guest program runs, vmrun never returns, so `run` and
+    `job` end it 10 s later with `13`; the program goes on in the guest. See
+    [known-issues.md](known-issues.md), section 5. `checkToolsState` does not help: it keeps saying
+    `running`. During a cold boot it says `installed` until Tools are up.
   - A `job` runs without the registry hive of its account when nobody is logged on: `HKU\<SID>` was
     missing and `HKCU` was `\REGISTRY\USER\.DEFAULT` (Windows 11). A standard account cannot write
     there. An administrator can, and the value then lands in `.DEFAULT`, not in the account's profile.
