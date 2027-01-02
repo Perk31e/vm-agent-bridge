@@ -79,8 +79,8 @@ a parameter that does not exist, because Windows reports those before the script
     the guest is still booting it may be applied late or dropped; poll `status` first.
     When Tools cannot take the request, VMware resets the guest hard instead, and vmrun still returns
     0 without a word. `vmrun-guest.sh reboot` reads the host's `vmware.log` and prints a `WARN` line then.
-    Seen twice on Fusion 13.6.4, both within 8 s after Tools came up; 5 of 5 restarts of a guest that
-    had been up for 90 s were clean.
+    Seen four times on Fusion 13.6.4, three times soon after Tools came up and once after 90 s, so
+    waiting makes it less likely but does not rule it out.
   - Exit 0 from `reboot` means only that the request was accepted. `status` can still give `0` from
     the old boot (seen 10 s after it), and on a guest that was still busy booting the restart never
     came, although `status` kept giving `0` or `13`. To be sure, compare the boot id before and after
