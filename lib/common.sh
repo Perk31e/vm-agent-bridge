@@ -121,9 +121,10 @@ vab_guest_path() {
   else printf '%s/%s' "${VAB_GUEST_WORK_DIR%/}" "$1"; fi
 }
 
+# Mode 700: the logs hold whatever the job printed, and other users of the host must not read it.
 vab_job_dir() {
   local d; d="$(dirname "$(vab_config_path)")/jobs"
-  mkdir -p "$d"; echo "$d"
+  mkdir -p "$d"; chmod 700 "$d"; echo "$d"
 }
 
 # vab_check_job_script <host-script>: call it as a plain command before anything is copied.

@@ -62,6 +62,11 @@ tools_stop_line() {
   tail -c 1000000 "$(dirname "$VAB_VM")/vmware.log" 2>/dev/null |
     grep -aE 'TOOLS: appName=toolbox, oldStatus=[0-9]+, status=0,' | tail -n 1 || true
 }
+# hard_resets: how often vmware.log tells of a hard reset after a failed soft one. 0 without a log.
+hard_resets() {
+  local n; n="$(grep -ac 'Trying hard reset' "$(dirname "$VAB_VM")/vmware.log" 2>/dev/null || true)"
+  echo "${n:-0}"
+}
 # tools_watch <pidfile> <line>: ends the process in pidfile and empties the file, 10 s after a stop
 # line other than <line> (the program may end just then), or at once when this script was killed.
 tools_watch() {
@@ -187,7 +192,15 @@ case "$cmd" in
          require_running; vab_load_auth "$profile"
          interp_args "${args[0]}"
          if [ "$no_wait" = 1 ]; then vmrun_op runProgramInGuest "$VAB_VM" -noWait "${ia[@]}"; else vmrun_op runProgramInGuest "$VAB_VM" "${ia[@]}"; fi ;;
-  reboot) vmrun_plain reset "$VAB_VM" soft && echo 'reboot requested (graceful). Poll "status" until Tools is running again.' ;;
+  reboot)
+         # "reset soft" falls back to a hard reset when Tools cannot take the request, for example a
+         # few seconds after a boot. vmrun then still returns 0 and prints nothing; only the host's
+         # vmware.log says so (seen on Fusion 13.6.4).
+         before="$(hard_resets)"
+         vmrun_plain reset "$VAB_VM" soft
+         if [ "$(hard_resets)" -gt "$before" ]; then
+           echo 'reboot done, but NOT graceful: the guest did not take the request and VMware reset it hard (vmware.log: "Trying hard reset"). Poll "status" until it ends with 0.'
+         else echo 'reboot requested (graceful). Poll "status" until it ends with 0.'; fi ;;
   job)
     [ ${#args[@]} -eq 1 ] || vab_die "usage: job <hostScript> [--profile p]"
     vab_check_job_script "${args[0]}"

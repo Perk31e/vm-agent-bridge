@@ -53,7 +53,9 @@ case "$c" in
     if [ "$1" = -noWait ]; then shift; "$@" >/dev/null 2>&1 & exit 0; fi
     "$@" >/dev/null 2>&1; r=$?
     [ $r = 0 ] || { echo "Guest program exited with non-zero exit code: $r"; exit $r; } ;;
-  reset) echo "reset $1" ;;
+  reset)
+    [ -z "${STUB_HARD:-}" ] || printf '%s\n' 'VMAutomation_ResetImpl: SoftReboot failed.' 'VMAutomation_Reset. Trying hard reset' >> "$(dirname "$STUB_VM")/vmware.log"
+    echo "reset $1" ;;
   snapshot|deleteSnapshot)
     [ -z "${STUB_VP:-}" ] || [ "$STUB_MODE" = suspended ] || { echo 'Error: Authentication for encrypted virtual machine failed'; exit 255; } ;;
   start) echo started; sleep 12 & ;;   # the window that stays open and keeps its inherited output
@@ -200,6 +202,11 @@ printf 'sleep 1; echo x > "%s/nw"\n' "$g" > "$g/nw.sh"; call "$w" run "$g/nw.sh"
 check "run --no-wait: returns 0 and the script finishes later" '[ $rc = 0 ] && [ -f "$g/nw" ]'
 call "$w" raw listProcessesInGuest; check "raw" '[ $rc = 0 ] && grep -q "Process list: 2" <<<"$out"'
 call "$w" reboot; check "reboot: soft reset, no login" '[ $rc = 0 ] && grep -q "^reset pw=none vp=none args=soft$" "$STUB_LOG"'
+check "reboot: a soft one is called graceful" 'grep -q "requested (graceful)" <<<"$out" && ! grep -q "NOT graceful" <<<"$out"'
+export STUB_HARD=1; call "$w" reboot; unset STUB_HARD
+check "reboot: a fallback to a hard reset is reported" '[ $rc = 0 ] && grep -q "NOT graceful" <<<"$out"'
+call "$w" reboot; check "reboot: an old hard reset in the log is not reported again" '[ $rc = 0 ] && ! grep -q "NOT graceful" <<<"$out"'
+check "job folder on the host: for its owner only" '[ -d "$T/cfg/jobs" ] && ls -ld "$T/cfg/jobs" | grep -q "^drwx------"' 
 
 s=$SECONDS; o="$("$w" raw start gui)"; r1=$?
 check "raw start: returns while the VMware window is still open" '[ $r1 = 0 ] && [ $((SECONDS-s)) -lt 8 ] && grep -q "^started$" <<<"$o"'
