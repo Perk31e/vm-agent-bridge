@@ -181,8 +181,9 @@ docs/                     credential model, backends, known issues, case study
   guest account accordingly (a non-admin profile for routine work, an admin
   profile only when needed).
 - Exercised end to end: the VMware, Hyper-V and VirtualBox wrappers on a Windows host,
-  `vmrun-guest.sh` and the libvirt wrapper on a Linux host, and `vmrun-guest.sh` on a Mac (Apple M2). `vbox-guest.sh` was run against real
-  Ubuntu and Windows 11 guests, but from Git Bash on Windows, not from a Linux or macOS host. Please open an issue or PR when you verify one.
+  `vmrun-guest.sh` and the libvirt wrapper on a Linux host, and `vmrun-guest.sh` on a Mac
+  (Apple M2). `vbox-guest.sh` was run against real Ubuntu and Windows 11 guests, but from Git Bash
+  on Windows, not from a Linux or macOS host. Please open an issue or PR when you verify one.
 - Every change is tested automatically on GitHub's Windows (PowerShell 5.1 and 7), Linux and macOS
   machines. Those machines have no VM, so fake programs stand in for the hypervisor commands. A
   green test run therefore does not prove that a change works with a real VM.

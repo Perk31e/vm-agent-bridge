@@ -217,7 +217,7 @@ Tried to soft halt. Success = 0
 Trying hard powerOff
 ```
 
-The same happens on a fast computer, but rarely. On a Mac with Fusion 13.6.4, `reboot` reset the guest hard and returned 0 in 0.3 s instead of 6 to 8 s. We saw it twice. In a counted series it was 1 of 5 restarts within 8 s after Tools came up, and 0 of 5 after 90 s:
+The same happens on a fast computer, but rarely. On a Mac with Fusion 13.6.4, `reboot` reset the guest hard and returned 0 in 0.3 s instead of 6 to 8 s. We saw it twice, and on Windows with Workstation 26.5 in none of 10 soft resets. In a counted series it was 1 of 5 restarts within 8 s after Tools came up, and 0 of 5 after 90 s:
 
 ```
 Tools: State change already in progress.

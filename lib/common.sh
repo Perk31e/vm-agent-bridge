@@ -105,7 +105,8 @@ vab_require_auth() {
 # until the probe ends, and the perl lines take them out at once ($0).
 # --foreground: otherwise timeout moves the probe to its own process group and Ctrl-C does not
 # reach it. -k 2: a probe that ignores SIGTERM gets SIGKILL 2 s later.
-# Same exit codes as timeout: 124 after the limit, 137 when it took SIGKILL.
+# Same exit codes as timeout: 124 after the limit, 137 when it took SIGKILL. A signal that ends
+# perl is passed on, so that no probe stays behind.
 # shellcheck disable=SC2016
 vab_perl_timeout='my $limit = shift; my @cmd = @ARGV; $0 = "vm-agent-bridge: time limit"; my $pid = fork; defined $pid or exit 125;
   if (!$pid) { exec { $cmd[0] } @cmd; exit 127 }
@@ -113,6 +114,7 @@ vab_perl_timeout='my $limit = shift; my @cmd = @ARGV; $0 = "vm-agent-bridge: tim
     kill "TERM", $pid;
     for (1 .. 20) { exit 124 if waitpid($pid, 1) > 0; select undef, undef, undef, 0.1 }
     kill "KILL", $pid; waitpid $pid, 0; exit 137 };
+  for my $s (qw(TERM HUP INT)) { $SIG{$s} = sub { kill $s, $pid; $SIG{$s} = "DEFAULT"; kill $s, $$ } }
   alarm $limit; waitpid $pid, 0; exit($? & 127 ? 128 + ($? & 127) : $? >> 8)'
 vab_status_limit() {
   local tbin
@@ -137,7 +139,8 @@ vab_guest_path() {
 # Mode 700: the logs hold whatever the job printed, and other users of the host must not read it.
 vab_job_dir() {
   local d; d="$(dirname "$(vab_config_path)")/jobs"
-  mkdir -p "$d"; chmod 700 "$d"; echo "$d"
+  mkdir -p "$d" && chmod 700 "$d" || vab_die "cannot make the job folder $d private (mode 700). Is it yours?"
+  echo "$d"
 }
 
 # vab_check_job_script <host-script>: call it as a plain command before anything is copied.

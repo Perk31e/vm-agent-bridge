@@ -113,6 +113,11 @@ VM_AGENT_BRIDGE_STATUS_TIMEOUT=2 STUB_MODE=hang call "${nolimit[@]}" "$w" status
 check "status without timeout: 13 when the guest does not answer" '[ $rc = 13 ] && grep -q UNREACHABLE <<<"$out"'
 s=$SECONDS; VM_AGENT_BRIDGE_STATUS_TIMEOUT=1 STUB_MODE=stubborn call "${nolimit[@]}" "$w" status
 check "status without timeout: a probe that ignores SIGTERM is killed" '[ $rc = 13 ] && [ $((SECONDS - s)) -lt 7 ]'
+# shellcheck disable=SC2016
+bash -c '. "$1"; exec perl -e "$vab_perl_timeout" 30 sleep 17.25' _ "$here/../lib/common.sh" & p=$!
+sleep 1; pgrep -f 'sleep 17.25' >/dev/null && started=1 || started=0
+kill "$p"; wait "$p" 2>/dev/null; sleep 1
+check "status without timeout: SIGTERM ends the probe too" '[ $started = 1 ] && ! pgrep -f "sleep 17.25" >/dev/null'
 check "status without timeout: no timeout was found" '! env PATH="$T/bin:$T/nolimit" sh -c "command -v timeout || command -v gtimeout"'
 s=$SECONDS; VM_AGENT_BRIDGE_STATUS_TIMEOUT=20 STUB_MODE=hang call timeout -s INT 1 "$w" status
 check "status: Ctrl-C ends the probe at once" '[ $rc != 0 ] && [ $((SECONDS-s)) -lt 4 ]'
