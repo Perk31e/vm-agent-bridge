@@ -62,25 +62,18 @@ tools_stop_line() {
   tail -c 1000000 "$(dirname "$VAB_VM")/vmware.log" 2>/dev/null |
     grep -aE 'TOOLS: appName=toolbox, oldStatus=[0-9]+, status=0,' | tail -n 1 || true
 }
-# tools_watch <pidfile> <line>: ends the process in pidfile 10 s after a stop line other than <line>,
-# and empties the file. 10 s, because the program may end just then. Leaves when this script is gone.
+# tools_watch <pidfile> <line>: ends the process in pidfile and empties the file, 10 s after a stop
+# line other than <line> (the program may end just then), or at once when this script was killed.
 tools_watch() {
-  local line pid
-  while [ -f "$1" ]; do
-    kill -0 $$ 2>/dev/null || { rm -f "$1"; return 0; }
-    line="$(tools_stop_line)"
-    if [ -n "$line" ] && [ "$line" != "$2" ]; then
-      for _ in 1 2 3 4 5 6 7 8 9 10; do
-        sleep 1; [ -f "$1" ] || return 0
-        kill -0 $$ 2>/dev/null || { rm -f "$1"; return 0; }
-      done
-      pid="$(cat "$1")"; [ "$pid" != 0 ] || return 0
-      : > "$1"
-      kill "$pid" 2>/dev/null || true; sleep 2; kill -9 "$pid" 2>/dev/null || true
-      return 0
-    fi
+  local line pid left=10
+  while [ -f "$1" ] && kill -0 $$ 2>/dev/null && [ "$left" -gt 0 ]; do
+    if [ "$left" = 10 ]; then line="$(tools_stop_line)"; fi
+    if [ -n "$line" ] && [ "$line" != "$2" ]; then left=$((left - 1)); fi
     sleep 1
   done
+  [ -f "$1" ] || return 0
+  pid="$(cat "$1")"
+  if [ "$pid" != 0 ]; then : > "$1"; kill "$pid" 2>/dev/null || true; sleep 2; kill -9 "$pid" 2>/dev/null || true; fi
 }
 # vmrun_program <args...>: vmrun_auth for runProgramInGuest. Returns 13 when tools_watch ended it.
 vmrun_program() {
