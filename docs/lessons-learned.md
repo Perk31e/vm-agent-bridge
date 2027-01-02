@@ -138,7 +138,7 @@ CPU[3]: Type = 0x3 (Invalid!)        (the signal is still waiting, not delivered
 
 The symptoms are those of [VirtualBox issue 937](https://github.com/VirtualBox/virtualbox/issues/937).
 
-**While starting.** With 2 virtual CPUs and 4096 MB it hung before Windows started (5 of 5). With 2 CPUs and less memory it did not (3000 MB 0 of 12, 2048 MB 0 of 5), nor with 1, 3 and 4 CPUs. See [issue 799](https://github.com/VirtualBox/virtualbox/issues/799).
+**While starting.** With 2 virtual CPUs and 4096 MB it hung before Windows started (5 of 5). With 3000 MB or less it did not (3000 MB 0 of 12, 2048 MB 0 of 5, partly on a host short of memory); 3071 MB still hung 2 of 3. With 1, 3 and 4 CPUs it did not hang. See [issue 799](https://github.com/VirtualBox/virtualbox/issues/799).
 
 **Right after the logon.** Several times the time in the guest stood still for 3 to 9 minutes and then went on. One `status` call was enough to wake it. In 5 more starts it happened once, for 98 s, and ended by itself.
 

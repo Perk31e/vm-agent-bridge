@@ -479,13 +479,14 @@ does not help; the VM has to be powered off or reset. Shut the guest down and st
 instead of restarting it: a shutdown ended cleanly 3 of 3 times.
 
 **The firmware hangs before Windows starts.** With 2 virtual CPUs and 4096 MB it hung 5 of 5 times,
-with 3000 MB 0 of 12 and with 2048 MB 0 of 5. With 1, 3 or 4 CPUs it did not hang (3 starts or more
+with 3072, 3500 and 3600 MB 3 of 3 each and with 3071 MB 2 of 3. With 3000 MB it was 0 of 12 and
+with 2048 MB 0 of 5 (part of these starts ran on a host short of memory). With 1, 3 or 4 CPUs it did not hang (3 starts or more
 each). It looks like [issue 799](https://github.com/VirtualBox/virtualbox/issues/799). Change the
 number of CPUs if a guest hangs there.
 
 **The time in the guest stops for minutes after the logon.** Seen six times with 2 to 4 CPUs, 3 to 9
 minutes each, and in 1 of 5 more starts that were watched for 10 minutes without touching the guest
-(98 s, it ended by itself). A `status` call ended it each time it was tried. It looks like
+(98 s, it ended by itself, so a stall can also end without a call). A `status` call ended it each time it was tried. It looks like
 [issue 1003](https://github.com/VirtualBox/virtualbox/issues/1003).
 
 **"Not signed with the build certificate" when a VM starts.** Drivers of an older VirtualBox
