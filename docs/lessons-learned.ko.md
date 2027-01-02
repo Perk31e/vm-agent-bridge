@@ -127,6 +127,7 @@ VBoxManage.exe: error: Details: code VBOX_E_INVALID_OBJECT_STATE (0x80bb0007), c
 | 4개 | 4회 중 4회 |
 | 3개 | 3회 중 1회 |
 | 2개 | 3회 중 1회 |
+| 1개 | 5회 중 0회. 대신 매우 느려서 다시 쓸 수 있을 때까지 9~10분 |
 
 Windows는 재시작할 때 CPU 하나가 다른 CPU들에 정지 신호(NMI)를 보냅니다. 멈춘 VM을 살펴보니 이 신호를 받지 못한 CPU가 있었습니다 (값을 읽은 5회 모두 확인).
 

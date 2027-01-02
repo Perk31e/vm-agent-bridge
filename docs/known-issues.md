@@ -440,6 +440,7 @@ of ours too (a startup item in the guest ran `shutdown /r`).
 | 4 | 4 of 4 |
 | 3 | 1 of 3 |
 | 2 (3000 MB) | 1 of 3 |
+| 1 | 0 of 5, but the guest was usable only 9 to 10 minutes later |
 
 At the end of a restart one CPU of the guest stops the others with an NMI. In a guest that hangs,
 `VBoxManage debugvm <vm> info trpmevent` shows `Type = 0x3 (Invalid!)` for the CPUs that never got

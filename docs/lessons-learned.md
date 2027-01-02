@@ -127,6 +127,7 @@ Unlike number 1 the guest really hangs. Seen only on a host with Hyper-V on, and
 | 4 | 4 of 4 |
 | 3 | 1 of 3 |
 | 2 | 1 of 3 |
+| 1 | 0 of 5, but very slow: usable after 9 to 10 minutes |
 
 When Windows restarts, one CPU sends the others a signal to stop (NMI). In a hung VM some CPUs had not received it (confirmed in 5 of 5 readings).
 
