@@ -277,8 +277,21 @@ distribution), nobody logged on in any run:
   the standard account). Task Scheduler loads the hive for an S4U task.
 
 So the first guest fits a `job` that was not elevated and had no profile loaded. That is a
-conclusion, not something seen there. Not tested: whether `job` on VMware and VirtualBox really
-leaves the hive unloaded, WSL 2 distributions, and long runs.
+conclusion, not something seen there.
+
+Fourth test, 2027-01-02, a disposable VMware guest (Windows 11, a WSL 1 distribution), nobody
+logged on, right after a restart:
+
+- `job` left the hive of the account unloaded, for an administrator and for a standard account
+  (2 of 2 each). `HKCU` was `HKU\.DEFAULT` then, on VirtualBox too. A value that an
+  administrator's `job` writes to `HKCU` lands there, not in the account.
+- So `wsl` from an administrator's `job` listed only what had been imported through `job`, and gave
+  `WSL_E_DISTRO_NOT_FOUND` for the distribution of the account. A standard account got
+  `E_ACCESSDENIED`.
+- An S4U task loaded the hive, and the distribution of the account worked. The hive was still loaded
+  60 s after the task had ended, so what a `job` sees can depend on what ran before it.
+
+Not tested: WSL 2 distributions and long runs.
 
 `status` prints a `Session` line for a Windows guest (VMware, VirtualBox, Hyper-V):
 `explorer.exe runs as <user>` or `in session <name>`, `none`, or `unknown`. It is judged by
@@ -414,10 +427,31 @@ not. Setting `--vm-process-priority high` made no visible difference. So if a he
 very slow on such a host, start it with a window. While VirtualBox saves the state, `status`
 gives `10`.
 
-**More than one virtual CPU.** On the same host the UEFI firmware of a Windows 11 guest hung for
-minutes while waking the second CPU (4 CPUs: 2 minutes; 2 CPUs: not through after 3.5 minutes),
-and the installer hung with 4 CPUs, apparently at its restart. With 1 CPU the firmware was
-through in about a second. If a guest hangs before Windows loads, try 1 CPU.
+**The guest hangs at the end of its restart.** Windows 11 guest, started with a window. The screen
+stays on the restart message and did not come back within 15 minutes. It happens without any tool
+of ours too (a startup item in the guest ran `shutdown /r`).
+
+| Virtual CPUs | Restarts that hung |
+|---|---|
+| 4 | 4 of 4 |
+| 3 | 1 of 3 |
+| 2 (3000 MB) | 1 of 3 |
+
+At the end of a restart one CPU of the guest stops the others with an NMI. In a guest that hangs,
+`VBoxManage debugvm <vm> info trpmevent` shows `Type = 0x3 (Invalid!)` for the CPUs that never got
+it (5 of 5 readings). It looks like
+[VirtualBox issue 937](https://github.com/VirtualBox/virtualbox/issues/937). Pausing and resuming
+does not help; the VM has to be powered off or reset. Shut the guest down and start the VM again
+instead of restarting it: a shutdown ended cleanly 3 of 3 times.
+
+**The firmware hangs before Windows starts.** With 2 virtual CPUs and 4096 MB it hung 5 of 5 times,
+with 3000 MB 0 of 4; the limit in between is not sharp. With 1, 3 or 4 CPUs it did not hang (3 starts
+each). It looks like [issue 799](https://github.com/VirtualBox/virtualbox/issues/799). Change the
+number of CPUs if a guest hangs there.
+
+**The time in the guest stops for minutes after the logon.** Seen six times with 2 to 4 CPUs, 3 to 9
+minutes each. A `status` call ended it each time it was tried. It looks like
+[issue 1003](https://github.com/VirtualBox/virtualbox/issues/1003).
 
 **"Not signed with the build certificate" when a VM starts.** Drivers of an older VirtualBox
 (7.0.20 here) were still loaded after the upgrade. The installer replaces them at the next

@@ -242,8 +242,8 @@ a parameter that does not exist, because Windows reports those before the script
   - A non-root user's `virsh` uses `qemu:///session`, where a domain created with `sudo` or
     virt-manager does not exist. Export `LIBVIRT_DEFAULT_URI=qemu:///system` (and be in the
     `libvirt` group) in the environment the agent runs the wrapper from.
-  - libvirt 12.0.0 refuses an agent command that holds raw UTF-8 ("failed to parse JSON: invalid
-    utf-8 string"). The wrapper sends such characters as `\uXXXX`, so file names and arguments may
+  - With json-c 0.18 (Ubuntu 26.04) libvirt refuses an agent command that holds raw UTF-8 ("failed to
+    parse JSON: invalid utf-8 string"). It is a bug of that json-c version. The wrapper sends such characters as `\uXXXX`, so file names and arguments may
     hold any character, also in `raw`.
   - `status` exits `13` when the agent does not answer. After `reboot` that lasted about 10 s on
     a small KVM guest: poll `status` until it has failed once and then succeeds. Each failing
