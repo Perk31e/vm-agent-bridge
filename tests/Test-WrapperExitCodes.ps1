@@ -5,13 +5,13 @@ $ErrorActionPreference = 'Stop'
 $isWin = $env:OS -eq 'Windows_NT'
 $dir = Join-Path ([IO.Path]::GetTempPath()) ('vab-exit-' + [Guid]::NewGuid().ToString('N'))
 $ps = (Get-Process -Id $PID).Path
-$vars = 'VM_AGENT_BRIDGE_CONFIG', 'VBOXMANAGE', 'VMRUN', 'FAKE_LOG', 'FAKE_STATE', 'FAKE_SUB', 'FAKE_ERR', 'FAKE_RC', 'FAKE_JOBLOG', 'FAKE_DEST', 'FAKE_TOOLS', 'FAKE_VMX'
+$vars = 'VM_AGENT_BRIDGE_CONFIG', 'VBOXMANAGE', 'VMRUN', 'FAKE_LOG', 'FAKE_STATE', 'FAKE_SUB', 'FAKE_ERR', 'FAKE_RC', 'FAKE_JOBLOG', 'FAKE_DEST', 'FAKE_TOOLS', 'FAKE_VMX', 'FAKE_HANG', 'VM_AGENT_BRIDGE_STATUS_TIMEOUT'
 $old = @{}; foreach ($v in $vars) { $old[$v] = [Environment]::GetEnvironmentVariable($v) }
 $script:failed = 0
 
 function Invoke-Case([string]$Name, [int]$Expected, [int]$Calls, [string]$Wrapper, [string[]]$Arguments, [hashtable]$Fake = @{}) {
     # Calls: expected number of calls that log in; -1 = do not check.
-    foreach ($v in 'FAKE_STATE', 'FAKE_SUB', 'FAKE_ERR', 'FAKE_RC', 'FAKE_TOOLS') { [Environment]::SetEnvironmentVariable($v, $Fake[$v]) }
+    foreach ($v in 'FAKE_STATE', 'FAKE_SUB', 'FAKE_ERR', 'FAKE_RC', 'FAKE_TOOLS', 'FAKE_HANG') { [Environment]::SetEnvironmentVariable($v, $Fake[$v]) }
     [IO.File]::WriteAllText($env:FAKE_LOG, '')
     $ErrorActionPreference = 'Continue'
     $out = & $ps -NoProfile -ExecutionPolicy Bypass -File $Wrapper @Arguments 2>&1 | Out-String
@@ -50,13 +50,13 @@ try {
     if ($isWin) {
         $fail = "if not defined FAKE_ERR goto ok`r`nif not defined FAKE_SUB goto bad`r`nif not `"%FAKE_SUB%`"==`"%SUB%`" goto ok`r`n:bad`r`n>&2 echo %FAKE_ERR%`r`nexit /b %FAKE_RC%`r`n:ok`r`n"
         $copy = 'copy /y "%FAKE_JOBLOG%" "%FAKE_DEST%" >nul'
-        [IO.File]::WriteAllText($vbox, "@echo off`r`nif not `"%1`"==`"showvminfo`" goto guest`r`nif `"%FAKE_STATE%`"==`"locked`" (>&2 echo VBoxManage: error: An unexpected process has tried to lock the machine, while only the process started by LaunchVMProcess is allowed& exit /b 1)`r`nif `"%FAKE_STATE%`"==`"busy`" (>&2 echo VBoxManage: error: The machine 'v' already has a lock request pending& exit /b 1)`r`nif `"%FAKE_STATE%`"==`"missing`" (>&2 echo VBoxManage: error: Could not find a registered machine& exit /b 1)`r`nif `"%FAKE_STATE%`"==`"gap`" (echo VMState=`"poweroff`"& echo SessionName=`"GUI/Qt`"& exit /b 0)`r`necho VMState=`"%FAKE_STATE%`"`r`nif `"%FAKE_STATE%`"==`"running`" echo GuestAdditionsRunLevel=2`r`nexit /b 0`r`n:guest`r`nset `"SUB=%3`"`r`n>>`"%FAKE_LOG%`" echo %SUB% %*`r`n${fail}if `"%SUB%`"==`"copyfrom`" $copy`r`nexit /b 0`r`n")
+        [IO.File]::WriteAllText($vbox, "@echo off`r`nif not `"%1`"==`"showvminfo`" goto guest`r`nif `"%FAKE_STATE%`"==`"locked`" (>&2 echo VBoxManage: error: An unexpected process has tried to lock the machine, while only the process started by LaunchVMProcess is allowed& exit /b 1)`r`nif `"%FAKE_STATE%`"==`"busy`" (>&2 echo VBoxManage: error: The machine 'v' already has a lock request pending& exit /b 1)`r`nif `"%FAKE_STATE%`"==`"missing`" (>&2 echo VBoxManage: error: Could not find a registered machine& exit /b 1)`r`nif `"%FAKE_STATE%`"==`"gap`" (echo VMState=`"poweroff`"& echo SessionName=`"GUI/Qt`"& exit /b 0)`r`necho VMState=`"%FAKE_STATE%`"`r`nif `"%FAKE_STATE%`"==`"running`" echo GuestAdditionsRunLevel=2`r`nexit /b 0`r`n:guest`r`nset `"SUB=%3`"`r`n>>`"%FAKE_LOG%`" echo %SUB% %*`r`nif `"%FAKE_HANG% %SUB%`"==`"1 run`" ping -n 20 127.0.0.1 >nul`r`n${fail}if `"%SUB%`"==`"copyfrom`" $copy`r`nexit /b 0`r`n")
         # -T ws <command> ... without a login, -T ws -gu u -gp pw <command> ... with one
         [IO.File]::WriteAllText($vmrun, "@echo off`r`nif `"%3`"==`"list`" (if not `"%FAKE_STATE%`"==`"off`" echo %FAKE_VMX%)& if `"%3`"==`"list`" exit /b 0`r`nif `"%3`"==`"checkToolsState`" (echo %FAKE_TOOLS%& exit /b 0)`r`nset `"SUB=%7`"`r`n>>`"%FAKE_LOG%`" echo %SUB% %*`r`n${fail}if `"%SUB%`"==`"directoryExistsInGuest`" echo The directory exists.`r`nif `"%SUB%`"==`"copyFileFromGuestToHost`" $copy`r`nexit /b 0`r`n")
     } else {
         $fail = "if [ -n `"`$FAKE_ERR`" ] && { [ -z `"`$FAKE_SUB`" ] || [ `"`$FAKE_SUB`" = `"`$SUB`" ]; }; then echo `"`$FAKE_ERR`" >&2; exit `$FAKE_RC; fi`n"
         $copy = 'cp "$FAKE_JOBLOG" "$FAKE_DEST"'
-        [IO.File]::WriteAllText($vbox, "#!/bin/sh`nif [ `"`$1`" = showvminfo ]; then case `"`$FAKE_STATE`" in gap) printf 'VMState=`"poweroff`"\nSessionName=`"GUI/Qt`"\n'; exit 0 ;; locked) echo 'VBoxManage: error: An unexpected process has tried to lock the machine, while only the process started by LaunchVMProcess is allowed' >&2; exit 1 ;; busy) echo 'VBoxManage: error: The machine already has a lock request pending' >&2; exit 1 ;; missing) echo 'VBoxManage: error: Could not find a registered machine' >&2; exit 1 ;; esac; echo `"VMState=\`"`$FAKE_STATE\`"`"; [ `"`$FAKE_STATE`" != running ] || echo GuestAdditionsRunLevel=2; exit 0; fi`nSUB=`$3; printf '%s\n' `"`$SUB `$*`" >> `"`$FAKE_LOG`"`n${fail}[ `$SUB != copyfrom ] || $copy`n")
+        [IO.File]::WriteAllText($vbox, "#!/bin/sh`nif [ `"`$1`" = showvminfo ]; then case `"`$FAKE_STATE`" in gap) printf 'VMState=`"poweroff`"\nSessionName=`"GUI/Qt`"\n'; exit 0 ;; locked) echo 'VBoxManage: error: An unexpected process has tried to lock the machine, while only the process started by LaunchVMProcess is allowed' >&2; exit 1 ;; busy) echo 'VBoxManage: error: The machine already has a lock request pending' >&2; exit 1 ;; missing) echo 'VBoxManage: error: Could not find a registered machine' >&2; exit 1 ;; esac; echo `"VMState=\`"`$FAKE_STATE\`"`"; [ `"`$FAKE_STATE`" != running ] || echo GuestAdditionsRunLevel=2; exit 0; fi`nSUB=`$3; printf '%s\n' `"`$SUB `$*`" >> `"`$FAKE_LOG`"`n[ `"`$FAKE_HANG `$SUB`" != '1 run' ] || exec sleep 20`n${fail}[ `$SUB != copyfrom ] || $copy`n")
         [IO.File]::WriteAllText($vmrun, "#!/bin/sh`ncase `$3 in list) [ `"`$FAKE_STATE`" = off ] || printf '%s\n' `"`$FAKE_VMX`"; exit 0;; checkToolsState) echo `"`$FAKE_TOOLS`"; exit 0;; esac`nSUB=`$7; printf '%s\n' `"`$SUB `$*`" >> `"`$FAKE_LOG`"`n${fail}[ `$SUB != directoryExistsInGuest ] || echo 'The directory exists.'`n[ `$SUB != copyFileFromGuestToHost ] || $copy`n")
         & chmod +x $vbox $vmrun
     }
@@ -102,6 +102,12 @@ try {
     }
     Invoke-Case 'vbox run: 13 while the guest process service restarts' 13 1 $w @('run', 'C:\w\a.cmd') @{ FAKE_STATE = 'running'; FAKE_ERR = 'VBoxManage: error: Waiting for guest process failed: VERR_DUPLICATE'; FAKE_RC = '1' }
     Invoke-Case "vbox job: the script's code counts, although the launcher call reported an error" 9 6 $w @('job', $job) @{ FAKE_STATE = 'running'; FAKE_SUB = 'run'; FAKE_ERR = 'VBoxManage: error: Error starting guest session (current status is: starting)'; FAKE_RC = '1' }
+    $env:VM_AGENT_BRIDGE_STATUS_TIMEOUT = '2'
+    Invoke-Case 'vbox status: 13 when the guest does not answer within the limit' 13 1 $w @('status') @{ FAKE_STATE = 'running'; FAKE_HANG = '1' }
+    $env:VM_AGENT_BRIDGE_STATUS_TIMEOUT = $null
+    $full = @{ FAKE_STATE = 'running'; FAKE_ERR = 'VBoxManage: error: Maximum number of concurrent guest sessions (32) reached'; FAKE_RC = '1' }
+    Invoke-Case 'vbox status: 1, not 13, when all guest sessions are in use' 1 1 $w @('status') $full
+    Invoke-Case 'vbox run: 1, not 13, when all guest sessions are in use' 1 1 $w @('run', 'C:\w\a.cmd') $full
     Invoke-Case 'vbox status: 1, not 11, for any other error' 1 1 $w @('status') @{ FAKE_STATE = 'running'; FAKE_ERR = 'VBoxManage: error: something else'; FAKE_RC = '1' }
     Invoke-Case 'vbox pull: 11 for a refused login' 11 1 $w @('pull', 'C:\w\a.cmd', $dir) $refused
     Invoke-Case 'vbox push: a second try when the destination is a folder with a dot' 1 3 $w @('push', $job, 'C:\my.dir') @{ FAKE_STATE = 'running'; FAKE_SUB = 'copyto'; FAKE_ERR = 'VBoxManage: error: Destination already exists and is a directory'; FAKE_RC = '1' }

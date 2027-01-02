@@ -403,3 +403,26 @@ through in about a second. If a guest hangs before Windows loads, try 1 CPU.
 **"Not signed with the build certificate" when a VM starts.** Drivers of an older VirtualBox
 (7.0.20 here) were still loaded after the upgrade. The installer replaces them at the next
 restart of the host; restart the host before the first VM is started.
+
+## 11. VirtualBox: every guest call fails with "Maximum number of concurrent guest sessions (32) reached"
+
+Looks like a guest that hangs after a restart: `status` never gives `0` again, although the desktop
+is up. Seen on 7.2.24 with a Windows 11 guest that started slowly.
+
+VirtualBox keeps a guest session for each `VBoxManage guestcontrol` call. A VM takes 31 of them (the
+text says 32, but the numbers used are 1 to 31), and they survive a restart of the guest. When
+`VBoxManage` is killed, its session stays. `status` kills it at the time limit, so polling a slow
+guest used up all of them, one per call. From then on `status`, `push`, `run` and `job` ended with
+`1` within a second.
+
+So leave time between tries of `status` while a guest starts (30 s or more), or raise
+`VM_AGENT_BRIDGE_STATUS_TIMEOUT`. The wrappers say so when they end a try. Other
+killed calls (a task manager, the time limit of an agent's shell tool) leave a session too.
+
+To free them, shut the guest down and start the VM again. A restart of the guest is not enough. To
+look at them: `VBoxManage guestcontrol <vm> list sessions`. The number in a name is the process id
+of the `VBoxManage` that made the session.
+
+Do not use `VBoxManage guestcontrol <vm> closesession` for it, and the wrappers never do: on 7.2.24 it
+can leave the VM without control (`showvminfo`, `list sessions` and `poweroff` do not answer any
+more), and then only ending the process of the VM helps, which loses unsaved work.

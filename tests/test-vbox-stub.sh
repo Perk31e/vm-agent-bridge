@@ -113,6 +113,12 @@ STUB_MODE=busy1 call "$w" status; check "status: a lock held by another call is 
 STUB_MODE=busy call "$w" status; check "status: 13 when the lock stays" '[ $rc = 13 ] && no_login'
 STUB_MODE=busy call "$w" run /tmp/x.sh; check "run: 13, not 10, when the lock stays" '[ $rc = 13 ] && no_login'
 STUB_MODE=missing call "$w" run /tmp/x.sh; check "run: 1, not 10, for an unknown VM" '[ $rc = 1 ] && no_login'
+# A fake timeout that reports the limit at once; the real one would take 30 s here.
+mkdir -p "$T/tbin"; printf '#!/bin/sh\ncase "$*" in *showvminfo*) exit 124 ;; esac\nexec %s "$@"\n' "$(command -v timeout || command -v gtimeout || echo env)" > "$T/tbin/timeout"; chmod +x "$T/tbin/timeout"
+for v in status "run $g/x.sh"; do
+  # shellcheck disable=SC2086
+  PATH="$T/tbin:$PATH" call "$w" $v; check "${v%% *}: 13 without a login when showvminfo does not answer" '[ $rc = 13 ] && no_login && grep -q "did not answer within 30 s" <<<"$out"'
+done
 STUB_MODE=locked call "$w" status; check "status: 13 while showvminfo is refused during a start" '[ $rc = 13 ] && no_login'
 STUB_MODE=missing call "$w" status; check "status: 1 and the message for an unknown VM" '[ $rc = 1 ] && no_login && grep -q "registered machine" <<<"$out"'
 STUB_SECRET=wrong call "$w" status; check "status: 11 for a wrong password" '[ $rc = 11 ]'
@@ -125,6 +131,13 @@ VM_AGENT_BRIDGE_STATUS_TIMEOUT=1 STUB_MODE=hang call "$w" status
 check "status: 13 when the guest does not answer within the limit" '[ $rc = 13 ] && grep -q UNREACHABLE <<<"$out"'
 s=$SECONDS; VM_AGENT_BRIDGE_STATUS_TIMEOUT=1 STUB_MODE=stubborn call "$w" status
 check "status: 13 when the probe also ignores SIGTERM" '[ $rc = 13 ] && [ $((SECONDS-s)) -lt 6 ]'
+check "status: an ended try names the guest sessions and closes none" 'grep -q "31 guest sessions" <<<"$out" && ! grep -q closesession "$STUB_LOG"'
+e='Maximum number of concurrent guest sessions (32) reached'
+printf 'exit 0\n' > "$T/m.sh"
+for v in status "push $T/m.sh $T/m2.sh" "run $T/m.sh"; do
+  # shellcheck disable=SC2086
+  STUB_ERR="$e" call "$w" $v; check "${v%% *}: 1 and a hint when all guest sessions are in use" '[ $rc = 1 ] && grep -q "shut the guest down and start the VM again" <<<"$out"'
+done
 for l in abc 0 -5 1.5; do
   VM_AGENT_BRIDGE_STATUS_TIMEOUT="$l" call "$w" status
   check "status: a limit of \"$l\" is replaced by 45" '[ $rc = 0 ] && grep -q "using 45" <<<"$out"'

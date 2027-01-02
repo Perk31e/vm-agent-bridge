@@ -77,6 +77,10 @@ function Invoke-VBoxGuest([string]$Sub, [string[]]$Arguments, [int]$TimeoutSec =
         if ($TimeoutSec -gt 0) {
             $r = Invoke-VabTimed $vbox $vbArgs $TimeoutSec
             $script:rc = $r.Code; $out = $r.Lines
+            # An ended VBoxManage leaves its guest session open, and a VM takes only 31 of them (seen on
+            # 7.2.24). Do not close it with "closesession": now and then that takes the
+            # control of the VM away (docs/known-issues.md, section 11).
+            if ($r.TimedOut) { $out += '(each try that ends this way can leave one of the 31 guest sessions of the VM in use, so leave time between tries)' }
         } else {
             $ErrorActionPreference = 'Continue'   # only now: a failure above must still stop the script
             try { $out = & $vbox @vbArgs 2>&1 } catch { throw }
@@ -85,7 +89,12 @@ function Invoke-VBoxGuest([string]$Sub, [string[]]$Arguments, [int]$TimeoutSec =
     } finally {
         if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force }
     }
-    return @($out | ConvertTo-VabLine)
+    $out = @($out | ConvertTo-VabLine)
+    if ($script:rc -ne 0 -and ($out -join ' ') -match 'Maximum number of concurrent guest sessions') {
+        # Waiting does not help, so this is not 13. Not closed here: one of them may still run a program.
+        $out += "All guest sessions of this VM are in use. To free them, shut the guest down and start the VM again (a restart is not enough); see docs/known-issues.md, section 11"
+    }
+    return $out
 }
 
 # VirtualBox's texts for a login that the guest refused (GuestSessionImpl.cpp; the first one seen on 7.2.24).
@@ -116,8 +125,10 @@ function Get-VmInfo {
     # several texts and even after half of the output (seen on 7.2.24). That passes: try again,
     # except for the two errors that do not. The pause is random, or the calls would meet again.
     foreach ($try in 1..6) {
-        $info = Invoke-VBoxPlain @('showvminfo', $vm, '--machinereadable')
-        if ($script:rc -eq 0 -or ($info -join ' ') -match 'Could not find a registered machine|only the process started by LaunchVMProcess') { break }
+        # A VM process that hangs keeps even showvminfo waiting without an end (seen on 7.2.24).
+        $r = Invoke-VabTimed $vbox @('showvminfo', $vm, '--machinereadable') 30
+        $script:rc = $r.Code; $info = @($r.Lines | ConvertTo-VabLine)
+        if ($r.TimedOut -or $script:rc -eq 0 -or ($info -join ' ') -match 'Could not find a registered machine|only the process started by LaunchVMProcess') { break }
         if ($try -lt 6) { Start-Sleep -Milliseconds (Get-Random -Maximum 1900) }
     }
     return $info
@@ -128,6 +139,7 @@ function Get-VmBusyReason([string[]]$Info) {
     if ($script:rc -eq 0) { return '' }
     $text = $Info -join ' '
     if ($text -match 'only the process started by LaunchVMProcess') { return 'the VM is starting' }
+    if ($text -match '^no answer within') { return 'VBoxManage showvminfo did not answer within 30 s; the process of the VM may hang' }
     if ($text -match 'lock request pending|The object is not ready|The session is not locked|Failed to assign the machine') { return 'another VBoxManage call is using the VM' }
     return ''
 }

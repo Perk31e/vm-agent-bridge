@@ -44,6 +44,10 @@ vbox_guest() {  # vbox_guest <sub> [args...]
   vab_require_auth || return 1
   ${bound[@]+"${bound[@]}"} "$vbox" guestcontrol "$VAB_VM" "$sub" --username "$VAB_AUTH_USER" --passwordfile stdin "$@" < <(printf '%s' "$VAB_AUTH_PW")
 }
+# An ended VBoxManage leaves its guest session open, and a VM takes only 31 of them (seen on 7.2.24).
+# Do not close it with "closesession": now and then that takes the control of
+# the VM away (docs/known-issues.md, section 11).
+session_note='Each try that ends this way can leave one of the 31 guest sessions of the VM in use, so leave time between tries'
 # VirtualBox's texts for a login that the guest refused (GuestSessionImpl.cpp; the first one seen on
 # 7.2.24).
 login_refused='not able to logon|used to logon|VERR_AUTHENTICATION|VERR_ACCOUNT|VERR_PASSWORD'
@@ -51,6 +55,13 @@ login_refused='not able to logon|used to logon|VERR_AUTHENTICATION|VERR_ACCOUNT|
 # GuestCtrlImpl.cpp, 7.1). The last two were seen on 7.2.24 while the guest shuts down or starts;
 # -1073741502 is 0xC0000142.
 not_ready='execution service is not (ready|available)|Guest Additions are not installed or not ready|did not respond within time|Error starting guest session \(current status is|Waiting for guest process failed: (-1073741502|VERR_DUPLICATE)'
+# full_hint <text>: what to do when earlier calls left too many guest sessions. Waiting does not help,
+# so this is not 13. Not closed here: one of them may still run a program.
+full_hint() {
+  if grep -q 'Maximum number of concurrent guest sessions' <<<"$1"; then
+    echo "vm-agent-bridge: all guest sessions of this VM are in use. To free them, shut the guest down and start the VM again (a restart is not enough); see docs/known-issues.md, section 11" >&2
+  fi
+}
 # make_guest_dir <dir>: the first login of push and job. Its failure is ignored (the directory may
 # exist), except a refused login: every further call would be one more failed login and could lock
 # the guest account.
@@ -71,6 +82,7 @@ copy_file() {
   local rc=0
   copy_out="$(vbox_guest "$1" --target-directory "$3" "$2" 2>&1)" || rc=$?
   [ "$rc" = 0 ] && return 0
+  full_hint "$copy_out"
   if grep -Eqi "$login_refused" <<<"$copy_out"; then return 11; fi
   if grep -Eqi "$not_ready" <<<"$copy_out"; then return 13; fi
   return "$rc"
@@ -99,10 +111,12 @@ parent_dir() {  # parent_dir <path> <separator>
 # would meet again.
 collision='lock request pending|The object is not ready|The session is not locked|Failed to assign the machine'
 read_info() {
-  local try
+  local try t; t="$(command -v timeout || command -v gtimeout || true)"
   for try in 1 2 3 4 5 6; do
-    info_rc=0; info="$("$vbox" showvminfo "$VAB_VM" --machinereadable 2>&1)" || info_rc=$?
+    # A VM process that hangs keeps even showvminfo waiting without an end (seen on 7.2.24).
+    info_rc=0; info="$(${t:+"$t" --foreground -k 2 30} "$vbox" showvminfo "$VAB_VM" --machinereadable 2>&1)" || info_rc=$?
     [ "$info_rc" != 0 ] || return 0
+    if [ -n "$t" ] && { [ "$info_rc" = 124 ] || [ "$info_rc" = 137 ]; }; then info='no answer within 30 s'; return 0; fi
     if grep -Eq 'Could not find a registered machine|only the process started by LaunchVMProcess' <<<"$info"; then return 0; fi
     [ "$try" = 6 ] || sleep "$((RANDOM % 2)).$((RANDOM % 10))"
   done
@@ -110,6 +124,7 @@ read_info() {
 # While startvm prepares the VM, showvminfo itself is refused with the first text (seen on 7.2.24).
 info_busy() {
   if grep -q 'only the process started by LaunchVMProcess' <<<"$info"; then echo 'the VM is starting'
+  elif [ "$info" = 'no answer within 30 s' ]; then echo 'VBoxManage showvminfo did not answer within 30 s; the process of the VM may hang'
   elif grep -Eq "$collision" <<<"$info"; then echo 'another VBoxManage call is using the VM'
   else return 1; fi
 }
@@ -179,14 +194,15 @@ case "$cmd" in
         else echo "Session   : unknown (tasklist in the guest failed: $(printf '%s' "$out" | tr '\n' ' '))"; fi
       fi
     elif vab_timed_out "$rc"; then
-      echo "Auth ($profile) : UNREACHABLE - guest did not answer within $limit s (VM_AGENT_BRIDGE_STATUS_TIMEOUT)"; exit 13
+      echo "Auth ($profile) : UNREACHABLE - guest did not answer within $limit s (VM_AGENT_BRIDGE_STATUS_TIMEOUT)"
+      echo "$session_note"; exit 13
     elif grep -Eqi "$not_ready" <<<"$out"; then
       echo "Auth ($profile) : UNREACHABLE - $out"; exit 13
     # No text at all: seen once while Windows was starting.
     elif [ "$rc" = 1 ] && [ -z "$out" ]; then echo "Auth ($profile) : UNREACHABLE - VBoxManage ended with 1 and gave no reason"; exit 13
     # 11 tells the caller not to try again, so only a refused login gives it.
     elif grep -Eqi "$login_refused" <<<"$out"; then echo "Auth ($profile) : FAILED - $out"; exit 11
-    else echo "Auth ($profile) : UNKNOWN - VBoxManage exit $rc: $out"; exit 1; fi ;;
+    else echo "Auth ($profile) : UNKNOWN - VBoxManage exit $rc: $out"; full_hint "$out"; exit 1; fi ;;
   push)  [ ${#args[@]} -eq 2 ] || vab_die "usage: push <hostPath> <guestPath>"
          require_running; vab_load_auth "$profile"
          sep=/; [ "$VAB_GUEST_OS" != "windows" ] || sep='\'
@@ -209,6 +225,7 @@ case "$cmd" in
          # Only "start" returns at once; "run" waits for the end of the program even without --wait-*.
          if [ "$no_wait" = 1 ]; then ra=(start "${ra[@]}"); else ra=(run --wait-stdout --wait-stderr "${ra[@]}"); fi
          rc=0; guest_stream "${ra[@]}" || rc=$?
+         [ "$rc" = 0 ] || full_hint "$err"
          # 1 is VBoxManage's own error: a guest code of 1 arrives as 33.
          if [ "$rc" = 1 ] && grep -Eqi "$login_refused" <<<"$err"; then exit 11; fi
          if [ "$rc" = 1 ] && grep -Eqi "$not_ready" <<<"$err"; then exit 13; fi
