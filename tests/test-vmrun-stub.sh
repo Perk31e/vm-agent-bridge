@@ -21,6 +21,8 @@ c="$1"; vm="${2:-}"; shift; [ $# -gt 0 ] && shift
 if [ "$gp" = UNSET ]; then p=none; elif [ -z "$gp" ]; then p=EMPTY; else p=set; fi
 if [ "$vp" = UNSET ]; then v=none; elif [ -z "$vp" ]; then v=EMPTY; else v=set; fi
 echo "$c pw=$p vp=$v args=$*" >> "$STUB_LOG"
+# STUB_REMEMBERED: VMware opens the image without a password and refuses a wrong one.
+[ -z "${STUB_REMEMBERED:-}" ] || [ "$vp" = UNSET ] || { echo 'Error: Incorrect password'; exit 255; }
 # STUB_VP: the image is encrypted with this password. "list" does not open the image.
 if [ -n "${STUB_VP:-}" ] && [ "$c" != list ]; then
   [ "$vp" != UNSET ] || { echo 'Error: A password is required for this operation'; exit 255; }
@@ -249,7 +251,7 @@ if command -v python3 >/dev/null 2>&1; then
   done
   no_tty "$w" status
   check "encrypted .vmx without vmEncryption, no terminal: 11 and no made-up -vp" '[ $rc = 11 ] && ! grep -q "vp=set" "$STUB_LOG"'
-  STUB_VP='' no_tty "$w" status
+  STUB_VP='' STUB_REMEMBERED=1 no_tty "$w" status
   check "encrypted .vmx that opens without our password, no terminal: 0" '[ $rc = 0 ]'
   cp "$T/vmx.bak" "$STUB_VM"
 else echo "SKIP: encrypted VM on a terminal (python3 not found)"; fi
