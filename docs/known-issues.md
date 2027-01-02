@@ -33,9 +33,10 @@ Start-Sleep -Seconds 6
 ```
 
 `raw` inserts the VMX path after the vmrun command, so these become `suspend <vmx>`,
-`snapshot <vmx> before-test` and `start <vmx> gui`. The suspend, snapshot, start sequence was
-verified with `vmrun` called directly; the wrapper calls have not been run against the
-encrypted VM yet.
+`snapshot <vmx> before-test` and `start <vmx> gui`. The sequence was also run once through the
+wrapper (Workstation 26.5, Windows 11 guest, every file encrypted, `start nogui`).
+
+`deleteSnapshot` while the VM runs fails with the same text. For both, the wrapper adds a hint.
 
 Do not decrypt the credential file by hand (`Import-Clixml`, `GetNetworkCredential()`) to
 build the `vmrun` command line. An agent following such a snippet would break hard rule 1 in
@@ -62,7 +63,9 @@ While the VM is suspended, `vmrun deleteSnapshot` can return:
 Error: Cannot read the virtual machine configuration file
 ```
 
-The snapshot may nevertheless be removed. Confirm with `listSnapshots` before retrying.
+The snapshot may nevertheless be removed. Confirm with `listSnapshots` before retrying. The same was
+seen once with an encrypted VM that was powered off: the snapshot left the list, but its disk file
+(`<vm>-000001.vmdk`) stayed. Do not delete such a file by hand, the VM may still use it.
 
 ## 4. DPAPI credential file hashes are not stable
 

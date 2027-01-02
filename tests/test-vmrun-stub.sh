@@ -54,6 +54,8 @@ case "$c" in
     "$@" >/dev/null 2>&1; r=$?
     [ $r = 0 ] || { echo "Guest program exited with non-zero exit code: $r"; exit $r; } ;;
   reset) echo "reset $1" ;;
+  snapshot|deleteSnapshot)
+    [ -z "${STUB_VP:-}" ] || [ "$STUB_MODE" = suspended ] || { echo 'Error: Authentication for encrypted virtual machine failed'; exit 255; } ;;
   start) echo started; sleep 12 & ;;   # the window that stays open and keeps its inherited output
   *) echo "stub: $c $*" ;;
 esac
@@ -216,6 +218,10 @@ check "encrypted image: status 0, and every vmrun call carries -vp" \
   '[ $rc = 0 ] && ! grep -q "vp=none" "$STUB_LOG" && grep -q "^listProcessesInGuest pw=set vp=set" "$STUB_LOG"'
 call "$w" job "$T/a.sh"; check "encrypted image: job returns 7" '[ $rc = 7 ] && ! grep -q "vp=none" "$STUB_LOG"'
 call "$w" reboot; check "encrypted image: reboot carries -vp and no login" '[ $rc = 0 ] && grep -q "^reset pw=none vp=set args=soft$" "$STUB_LOG"'
+for v in snapshot deleteSnapshot; do
+  call "$w" raw "$v" s1; check "encrypted image, raw $v while it runs: vmrun's code, and the hint to suspend" '[ $rc = 255 ] && grep -q "WARN: suspend first.*raw $v" <<<"$out"'
+  STUB_MODE=suspended call "$w" raw "$v" s1; check "encrypted image, raw $v while suspended: 0 without a hint" '[ $rc = 0 ] && ! grep -q WARN <<<"$out"'
+done
 STUB_VMSECRET=wrong call "$w" status; check "encrypted image, wrong image password: status 11" '[ $rc = 11 ] && grep -q "Incorrect password" <<<"$out"'
 for v in status "job $T/a.sh" reboot "raw listSnapshots"; do
   # shellcheck disable=SC2086

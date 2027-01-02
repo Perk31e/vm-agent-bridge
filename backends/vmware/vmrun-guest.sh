@@ -225,6 +225,13 @@ case "$cmd" in
            rc=0; vmrun_auth "${args[0]}" "$VAB_VM" "${args[@]:1}" </dev/null >"$f" 2>&1 || rc=$?
            cat "$f"; exit "$rc"
          fi
-         vmrun_auth "${args[0]}" "$VAB_VM" "${args[@]:1}" ;;
+         case "${args[0]}" in snapshot|deleteSnapshot) ;; *) vmrun_auth "${args[0]}" "$VAB_VM" "${args[@]:1}"; exit ;; esac
+         rc=0; o="$(vmrun_auth "${args[0]}" "$VAB_VM" "${args[@]:1}")" || rc=$?
+         [ -z "$o" ] || printf '%s\n' "$o"
+         if [ "$rc" != 0 ] && grep -q 'Authentication for encrypted virtual machine failed' <<<"$o" && is_running; then
+           echo "WARN: making or deleting a snapshot of a RUNNING encrypted VM fails with an authentication error even when the password is correct." >&2
+           echo "WARN: suspend first, then do it, then start again: raw suspend, raw ${args[0]} <name>, raw start gui. Do not store the password again." >&2
+         fi
+         exit "$rc" ;;
   *) vab_die "unknown verb '$cmd'" ;;
 esac
