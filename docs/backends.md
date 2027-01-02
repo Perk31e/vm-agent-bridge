@@ -46,7 +46,8 @@ a parameter that does not exist, because Windows reports those before the script
   call as well as `-gu/-gp`. The image password and the guest account password are distinct;
   the setup prompt never reveals either one to the agent. Like `-gp`, `-vp` is visible to a
   local administrator in the host process list during that call. Without this optional config,
-  the original unencrypted-VM behavior is unchanged.
+  the original unencrypted-VM behavior is unchanged. The script does not encrypt the VM; it refuses
+  one that opens without a password, because VMware accepts any password there.
   On macOS or Linux the script is `setup/unix/new-vm-encryption-credential.sh`. It checks the
   password with `vmrun listSnapshots` before it stores anything, keeps it in the Keychain
   (service `vm-agent-bridge-vm-encryption`) or the Secret Service (attribute `vm-encryption`),
