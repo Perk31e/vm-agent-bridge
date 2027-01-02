@@ -63,14 +63,19 @@ tools_stop_line() {
     grep -aE 'TOOLS: appName=toolbox, oldStatus=[0-9]+, status=0,' | tail -n 1 || true
 }
 # tools_watch <pidfile> <line>: ends the process in pidfile 10 s after a stop line other than <line>,
-# and empties the file. 10 s, because the program may end just then.
+# and empties the file. 10 s, because the program may end just then. Leaves when this script is gone.
 tools_watch() {
   local line pid
   while [ -f "$1" ]; do
+    kill -0 $$ 2>/dev/null || { rm -f "$1"; return 0; }
     line="$(tools_stop_line)"
     if [ -n "$line" ] && [ "$line" != "$2" ]; then
-      sleep 10; [ -f "$1" ] || return 0
-      pid="$(cat "$1")"; : > "$1"
+      for _ in 1 2 3 4 5 6 7 8 9 10; do
+        sleep 1; [ -f "$1" ] || return 0
+        kill -0 $$ 2>/dev/null || { rm -f "$1"; return 0; }
+      done
+      pid="$(cat "$1")"; [ "$pid" != 0 ] || return 0
+      : > "$1"
       kill "$pid" 2>/dev/null || true; sleep 2; kill -9 "$pid" 2>/dev/null || true
       return 0
     fi

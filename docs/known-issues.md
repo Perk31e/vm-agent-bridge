@@ -115,7 +115,7 @@ was stopped on purpose). `checkToolsState` went on saying `running`, for 6 minut
 |---|---|
 | starts while Tools are stopped | waits about 300 s, then `The VMware Tools are not running ...` (`13`) |
 | a copy is under way | ends at once with the same text (`13`), 3 of 3 |
-| a guest program is running | never returns, 7 of 7, even when Tools were away for only 2 s and the program ended later |
+| a guest program is running | did not return, 7 of 7 (watched for up to 400 s), even when Tools were away for only 2 s and the program ended later |
 
 The last case is the bad one: the program ends normally in the guest and nobody hears of it. The
 host's `vmware.log`, next to the `.vmx`, shows the stop within a second or so:
