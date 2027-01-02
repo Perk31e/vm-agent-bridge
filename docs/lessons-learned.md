@@ -43,10 +43,10 @@ Problems met while vm-agent-bridge was tested with real VMs: what was seen, the 
 | 3 | VirtualBox commands fail when run at the same time | Reading the state locks the VM for a moment | Fixed |
 | 4 | Exit codes from VirtualBox are 32 too high | `guestcontrol run` adds 32 | Fixed |
 | 5 | A `.ps1` on VMware ends with 1 instead of 7 | `vmrun` puts quotes around the arguments | Fixed |
-| 6 | `run` and `job` never end when VMware Tools stop | `vmrun` never learns that the program ended | Fixed ([PR 41](https://github.com/Perk31e/vm-agent-bridge/pull/41)) |
+| 6 | `run` and `job` do not end when VMware Tools stop | `vmrun` does not learn that the program ended | Fixed ([PR 41](https://github.com/Perk31e/vm-agent-bridge/pull/41)) |
 | 7 | A restart was accepted but did not happen | Unknown | There is a way to check |
 | 8 | A snapshot of a running encrypted VM fails with a password error | Behavior of VMware, the password is right | Workaround |
-| 9 | Hyper-V calls a correct password wrong | The guest was shutting down or had just started | Fixed ([PR 42](https://github.com/Perk31e/vm-agent-bridge/pull/42)) |
+| 9 | Hyper-V calls a correct password wrong | The guest had just started (while shutting down: seen, not reproduced) | Fixed ([PR 42](https://github.com/Perk31e/vm-agent-bridge/pull/42)) |
 | 10 | The login works but WSL does not | The registry of the account is not loaded | An S4U task solves it |
 | 11 | Registering an S4U task is refused | The process is not elevated | Solved |
 | 12 | A running Linux guest is taken for one that is off | `virsh` prints translated text | Fixed |
@@ -178,7 +178,7 @@ received:  powershell.exe  "-NoProfile -ExecutionPolicy Bypass -File X.ps1"   (r
 
 **Fix.** Go through `cmd.exe`, which does not mind: `cmd.exe "/c powershell.exe ... -File X.ps1"` ([PR 38](https://github.com/Perk31e/vm-agent-bridge/pull/38)). The fake `vmrun` of our tests added no quotes, so it missed this.
 
-### 6. `run` and `job` never end when VMware Tools stop
+### 6. `run` and `job` do not end when VMware Tools stop
 
 VMware Tools is the program in the guest that takes the commands. Its service was stopped on purpose in a running Windows 11 guest (Workstation 26.5).
 
@@ -186,13 +186,13 @@ VMware Tools is the program in the guest that takes the commands. Its service wa
 |---|---|
 | Started after Tools had stopped | Ends with an error after about 5 minutes |
 | Tools stop while a file is copied | Ends with an error at once (3 of 3) |
-| Tools stop while a program runs | Never ends (7 of 7) |
+| Tools stop while a program runs | Does not end (7 of 7, one watched for 60 minutes) |
 
 ```
 Error: The VMware Tools are not running in the virtual machine
 ```
 
-The third is the problem. Even when Tools are back after 2 s and the program ends normally, `vmrun` does not learn of it. One call was watched for 60 minutes. A `job` whose script restarts the guest has the same problem.
+The third is the problem. Even when Tools are back after 2 s and the program ends normally, `vmrun` does not learn of it. A `job` whose script restarts the guest has the same problem.
 
 **How to notice.** `vmrun checkToolsState` keeps saying `running`. The host's `vmware.log` gets this line within about a second:
 
@@ -210,7 +210,7 @@ All seen on a very slow VMware guest on a Linux that is itself a Hyper-V VM (num
 
 - `reboot` ended with 0, but an encrypted guest that was still starting had not restarted after 24 minutes. Cause unknown. On an ordinary Windows host an encrypted guest restarted 3 of 3 times, and a guest that was still starting 6 of 6 times.
 - 10 s after `reboot`, `status` gave 0: the guest had not gone down yet.
-- `vmrun stop soft` cut the power three times and ended with 0, each time right after a restart request or during the start. On the Windows host it ended cleanly 10 of 10 times in the same situations.
+- `vmrun stop soft` cut the power three times and ended with 0, each time right after a restart request or during the start. On the Windows host, with a Windows guest that is not encrypted, it ended cleanly 10 of 10 times at the same moments.
 
 ```
 Tried to soft halt. Success = 0
@@ -237,7 +237,7 @@ This comes with the right password too while the VM runs, for making and for del
 
 ## Hyper-V
 
-### 9. A guest that shuts down or has just started refuses a correct password
+### 9. A guest that has just started refuses a correct password
 
 PowerShell Direct (the way into a Hyper-V guest without a network) then answers a correct password with:
 
@@ -252,6 +252,8 @@ The credential is invalid.
 | `Restart-VM -Force` | 7 of 8 |
 | `Stop-VM`, then `Start-VM` | 1 of 2 |
 | `shutdown /r` in the guest | 0 of 2 |
+
+Earlier the same answer also came while a guest was shutting down. That did not come back when it was tried again, so the connection with the shutdown is a **guess**.
 
 The refused logins began 3 to 10 s after the start, and the answer came up to 46 s after it. The guest had nothing in its security log (event 4625) and counted no bad attempt, so it did not find the password wrong. But the error on the host is the same in every field as for a wrong password.
 
@@ -281,7 +283,7 @@ own hive HKU\SID loaded=False
 HKCU\Software real key: \REGISTRY\USER\.DEFAULT\Software
 ```
 
-**Way out.** Run it as an S4U scheduled task: it stores no password and runs as the account without a logon. Right after a restart of a VMware guest, `job` did not see the distribution of the account (2 of 2), the S4U task did and could run it. On Hyper-V both worked, with WSL 2 too, for an administrator; a run of 10 minutes ended normally.
+**Way out.** Run it as an S4U scheduled task: it stores no password and runs as the account without a logon. On one VMware guest WSL failed in a `job` and ended with 0 in the S4U task. On 2027-01-02, right after a restart of another, `job` did not see the distribution of the account (2 of 2), the S4U task did and could run it. On Hyper-V both worked, with WSL 2 too, for an administrator; a run of 10 minutes ended normally. WSL 2 needs nested virtualization switched on for the VM.
 
 **Careful**
 - The registry was still loaded 60 s after the S4U task had ended. What a `job` sees can depend on what ran before it.
