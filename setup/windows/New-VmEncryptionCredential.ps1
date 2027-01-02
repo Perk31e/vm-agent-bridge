@@ -35,7 +35,7 @@ $credDir = [IO.Path]::GetFullPath($cfg.credDir)
 $me = [System.Security.Principal.WindowsIdentity]::GetCurrent()
 $owner = (Get-Acl -LiteralPath $credDir).GetOwner([System.Security.Principal.SecurityIdentifier]).Value
 if ($owner -ne $me.User.Value) {
-    throw "Credential directory '$credDir' is owned by $owner rather than $($me.Name). Run New-GuestCredential.ps1 first or fix its ownership."
+    throw "Credential directory '$credDir' is owned by $owner rather than $($me.Name). If the directory is yours, run this and try again: icacls `"$credDir`" /setowner `"$($me.Name)`""
 }
 
 $secure = Read-Host 'Encrypted virtual machine password (not the GUEST password)' -AsSecureString
