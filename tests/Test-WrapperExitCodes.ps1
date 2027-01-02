@@ -16,6 +16,7 @@ function Invoke-Case([string]$Name, [int]$Expected, [int]$Calls, [string]$Wrappe
     $ErrorActionPreference = 'Continue'
     $out = & $ps -NoProfile -ExecutionPolicy Bypass -File $Wrapper @Arguments 2>&1 | Out-String
     $code = $LASTEXITCODE
+    $script:lastOut = $out
     $n = @([IO.File]::ReadAllLines($env:FAKE_LOG) | Where-Object { $_.Trim() }).Count
     if ($code -eq $Expected -and ($Calls -lt 0 -or $n -eq $Calls)) { Write-Host "PASS: $Name" }
     else { Write-Host "FAIL: $Name - exit $code (expected $Expected), $n login call(s) (expected $Calls)`n$out"; $script:failed++ }
@@ -24,6 +25,10 @@ function Test-Logged([string]$Name, [string]$Pattern) {
     # Looks at the calls of the last Invoke-Case.
     $log = [IO.File]::ReadAllText($env:FAKE_LOG)
     if ($log -match $Pattern) { Write-Host "PASS: $Name" } else { Write-Host "FAIL: $Name`n$log"; $script:failed++ }
+}
+function Test-HardReset([string]$Name, [bool]$Expected) {
+    # Looks at the output of the last Invoke-Case.
+    if (($script:lastOut -match 'NOT graceful') -eq $Expected) { Write-Host "PASS: $Name" } else { Write-Host "FAIL: $Name`n$script:lastOut"; $script:failed++ }
 }
 function Write-Config([string]$Backend, [string]$Vm) {
     @{ backend = $Backend; vm = $Vm; guestOS = 'windows'; guestWorkDir = 'C:\w'; credDir = $dir
@@ -52,12 +57,12 @@ try {
         $copy = 'copy /y "%FAKE_JOBLOG%" "%FAKE_DEST%" >nul'
         [IO.File]::WriteAllText($vbox, "@echo off`r`nif not `"%1`"==`"showvminfo`" goto guest`r`nif `"%FAKE_STATE%`"==`"locked`" (>&2 echo VBoxManage: error: An unexpected process has tried to lock the machine, while only the process started by LaunchVMProcess is allowed& exit /b 1)`r`nif `"%FAKE_STATE%`"==`"busy`" (>&2 echo VBoxManage: error: The machine 'v' already has a lock request pending& exit /b 1)`r`nif `"%FAKE_STATE%`"==`"missing`" (>&2 echo VBoxManage: error: Could not find a registered machine& exit /b 1)`r`nif `"%FAKE_STATE%`"==`"gap`" (echo VMState=`"poweroff`"& echo SessionName=`"GUI/Qt`"& exit /b 0)`r`necho VMState=`"%FAKE_STATE%`"`r`nif `"%FAKE_STATE%`"==`"running`" echo GuestAdditionsRunLevel=2`r`nexit /b 0`r`n:guest`r`nset `"SUB=%3`"`r`n>>`"%FAKE_LOG%`" echo %SUB% %*`r`nif `"%FAKE_HANG% %SUB%`"==`"1 run`" ping -n 20 127.0.0.1 >nul`r`n${fail}if `"%SUB%`"==`"copyfrom`" $copy`r`nexit /b 0`r`n")
         # -T ws <command> ... without a login, -T ws -gu u -gp pw <command> ... with one
-        [IO.File]::WriteAllText($vmrun, "@echo off`r`nif `"%3`"==`"list`" (if not `"%FAKE_STATE%`"==`"off`" echo %FAKE_VMX%)& if `"%3`"==`"list`" exit /b 0`r`nif `"%3`"==`"checkToolsState`" (echo %FAKE_TOOLS%& exit /b 0)`r`nset `"SUB=%7`"`r`n>>`"%FAKE_LOG%`" echo %SUB% %*`r`nif `"%FAKE_HANG%`"==`"%SUB%`" (type `"%FAKE_STOPS%`" >> `"%FAKE_TOOLSLOG%`"& ping -n 25 127.0.0.1 >nul)`r`n${fail}if `"%SUB%`"==`"directoryExistsInGuest`" echo The directory exists.`r`nif `"%SUB%`"==`"copyFileFromGuestToHost`" $copy`r`nexit /b 0`r`n")
+        [IO.File]::WriteAllText($vmrun, "@echo off`r`nif `"%3`"==`"list`" (if not `"%FAKE_STATE%`"==`"off`" echo %FAKE_VMX%)& if `"%3`"==`"list`" exit /b 0`r`nif `"%3`"==`"checkToolsState`" (echo %FAKE_TOOLS%& exit /b 0)`r`nif `"%3`"==`"reset`" (if `"%FAKE_STATE%`"==`"hard`" echo vmx VMAutomation_Reset. Trying hard reset>> `"%FAKE_TOOLSLOG%`")& if `"%3`"==`"reset`" exit /b 0`r`nset `"SUB=%7`"`r`n>>`"%FAKE_LOG%`" echo %SUB% %*`r`nif `"%FAKE_HANG%`"==`"%SUB%`" (type `"%FAKE_STOPS%`" >> `"%FAKE_TOOLSLOG%`"& ping -n 25 127.0.0.1 >nul)`r`n${fail}if `"%SUB%`"==`"directoryExistsInGuest`" echo The directory exists.`r`nif `"%SUB%`"==`"copyFileFromGuestToHost`" $copy`r`nexit /b 0`r`n")
     } else {
         $fail = "if [ -n `"`$FAKE_ERR`" ] && { [ -z `"`$FAKE_SUB`" ] || [ `"`$FAKE_SUB`" = `"`$SUB`" ]; }; then echo `"`$FAKE_ERR`" >&2; exit `$FAKE_RC; fi`n"
         $copy = 'cp "$FAKE_JOBLOG" "$FAKE_DEST"'
         [IO.File]::WriteAllText($vbox, "#!/bin/sh`nif [ `"`$1`" = showvminfo ]; then case `"`$FAKE_STATE`" in gap) printf 'VMState=`"poweroff`"\nSessionName=`"GUI/Qt`"\n'; exit 0 ;; locked) echo 'VBoxManage: error: An unexpected process has tried to lock the machine, while only the process started by LaunchVMProcess is allowed' >&2; exit 1 ;; busy) echo 'VBoxManage: error: The machine already has a lock request pending' >&2; exit 1 ;; missing) echo 'VBoxManage: error: Could not find a registered machine' >&2; exit 1 ;; esac; echo `"VMState=\`"`$FAKE_STATE\`"`"; [ `"`$FAKE_STATE`" != running ] || echo GuestAdditionsRunLevel=2; exit 0; fi`nSUB=`$3; printf '%s\n' `"`$SUB `$*`" >> `"`$FAKE_LOG`"`n[ `"`$FAKE_HANG `$SUB`" != '1 run' ] || exec sleep 20`n${fail}[ `$SUB != copyfrom ] || $copy`n")
-        [IO.File]::WriteAllText($vmrun, "#!/bin/sh`ncase `$3 in list) [ `"`$FAKE_STATE`" = off ] || printf '%s\n' `"`$FAKE_VMX`"; exit 0;; checkToolsState) echo `"`$FAKE_TOOLS`"; exit 0;; esac`nSUB=`$7; printf '%s\n' `"`$SUB `$*`" >> `"`$FAKE_LOG`"`n[ `"`$FAKE_HANG`" != `"`$SUB`" ] || { cat `"`$FAKE_STOPS`" >> `"`$FAKE_TOOLSLOG`"; exec sleep 25; }`n${fail}[ `$SUB != directoryExistsInGuest ] || echo 'The directory exists.'`n[ `$SUB != copyFileFromGuestToHost ] || $copy`n")
+        [IO.File]::WriteAllText($vmrun, "#!/bin/sh`ncase `$3 in list) [ `"`$FAKE_STATE`" = off ] || printf '%s\n' `"`$FAKE_VMX`"; exit 0;; checkToolsState) echo `"`$FAKE_TOOLS`"; exit 0;; reset) [ `"`$FAKE_STATE`" != hard ] || echo 'vmx VMAutomation_Reset. Trying hard reset' >> `"`$FAKE_TOOLSLOG`"; exit 0;; esac`nSUB=`$7; printf '%s\n' `"`$SUB `$*`" >> `"`$FAKE_LOG`"`n[ `"`$FAKE_HANG`" != `"`$SUB`" ] || { cat `"`$FAKE_STOPS`" >> `"`$FAKE_TOOLSLOG`"; exec sleep 25; }`n${fail}[ `$SUB != directoryExistsInGuest ] || echo 'The directory exists.'`n[ `$SUB != copyFileFromGuestToHost ] || $copy`n")
         & chmod +x $vbox $vmrun
     }
 
@@ -148,6 +153,10 @@ try {
     Invoke-Case 'vmrun run: 0 with an old stop of Tools in the log' 0 1 $w @('run', 'C:\w\a.cmd')
     [IO.File]::WriteAllText($env:FAKE_STOPS, ($stop -f 23) + "`r`n" + ($start -f 24) + "`r`n")
     Invoke-Case 'vmrun job: 13 when Tools stopped during the run' 13 5 $w @('job', $job) @{ FAKE_HANG = 'runProgramInGuest' }
+    Invoke-Case 'vmrun reboot: 0 when VMware reset the guest hard' 0 0 $w @('reboot') @{ FAKE_STATE = 'hard' }
+    Test-HardReset 'vmrun reboot: says that it was not graceful' $true
+    Invoke-Case 'vmrun reboot: 0 with an old hard reset in the log' 0 0 $w @('reboot')
+    Test-HardReset 'vmrun reboot: an old hard reset is not reported again' $false
     Remove-Item -LiteralPath $env:FAKE_TOOLSLOG
     Write-Config 'vmware' (Join-Path $dir 'typo.vmx')
     Invoke-Case 'vmrun status: 1, not 10, when the .vmx does not exist' 1 0 $w @('status') @{ FAKE_STATE = 'off' }
