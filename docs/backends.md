@@ -6,7 +6,7 @@ shaped the wrapper.
 
 | Backend | Script | Verified |
 |---|---|---|
-| VMware Workstation / Fusion / Player | `backends/vmware/vmrun-guest.ps1`, `vmrun-guest.sh` | **ps1: yes** (Win11 host, WS 26, Win11 guest); **sh: yes**, Linux host and Linux guest (WS 26.5 on Ubuntu 26.04, Ubuntu 24.04 guest, plain and encrypted image), and Windows 11 guest from Git Bash on a Windows host; macOS: no |
+| VMware Workstation / Fusion / Player | `backends/vmware/vmrun-guest.ps1`, `vmrun-guest.sh` | **ps1: yes** (Win11 host, WS 26, Win11 guest); **sh: yes**, Linux host and Linux guest (WS 26.5 on Ubuntu 26.04, Ubuntu 24.04 guest, plain and encrypted image), Windows 11 guest from Git Bash on a Windows host, and macOS host (Fusion 13.6.4 on an Apple M2, Ubuntu 24.04 ARM64 guest, plain image) |
 | VirtualBox | `backends/virtualbox/vbox-guest.ps1`, `vbox-guest.sh` | **ps1: yes** (Win11 host, VirtualBox 7.2.24, Windows 11 and Ubuntu 26.04 guests, admin and standard accounts); **sh: Ubuntu 20.04 and Windows 11 guests**, from Git Bash on a Windows host; Linux and macOS hosts: no |
 | Hyper-V | `backends/hyperv/hyperv-guest.ps1` | **yes** (Win11 Pro host, Win11 26H2 guest, admin and standard guest accounts) |
 | libvirt / QEMU | `backends/libvirt/virsh-guest.sh` | **yes**, Linux guest (Ubuntu 26.04 host with KVM, Ubuntu 24.04 guest); Windows guest: no |
@@ -19,7 +19,7 @@ and will probably need small fixes on first contact. Please send them.
 - **Host:** the `.sh` wrappers start with `#!/usr/bin/env bash`, so it does not matter whether
   you call them from bash, zsh or fish. They avoid bash 4 features (`mapfile`, associative
   arrays), because macOS ships bash 3.2. The shell tests pass on macOS in CI (with
-  the fake tools); no real VM has been driven from macOS.
+  the fake tools), and `vmrun-guest.sh` was run with that bash on a real VM.
 - **Linux guest:** the launcher runs a `job` script with the interpreter named on its first
   line and falls back to `/bin/sh` when there is none. The interpreter is called explicitly, so
   the script needs no execute bit and a `noexec` work folder does not matter. Earlier versions
@@ -60,7 +60,7 @@ a parameter that does not exist, because Windows reports those before the script
   `push`, `pull`, `run`, `run --no-wait` and `job` all worked; with the `vmEncryption` entry
   removed, `status` ended with 11 and the `A password is required` text. The macOS Keychain
   path for the image password has not been run; the one for the guest password is tested with the
-  real Keychain in CI.
+  real Keychain in CI and was used with a real guest.
 - **Quirks that matter:**
   - `runProgramInGuest` mangles program arguments: inline commands grow stray empty arguments
     and lose quotes. This is why `job` exists. The wrapper passes exactly one argument string
@@ -77,6 +77,10 @@ a parameter that does not exist, because Windows reports those before the script
     see the output.
   - `reset <vmx> soft` is a graceful restart through Tools and needs no credential. Sent while
     the guest is still booting it may be applied late or dropped; poll `status` first.
+    When Tools cannot take the request, VMware resets the guest hard instead, and vmrun still returns
+    0 without a word. `vmrun-guest.sh reboot` reads the host's `vmware.log` and prints a `WARN` line then.
+    Seen twice on Fusion 13.6.4, both within 8 s after Tools came up; 5 of 5 restarts of a guest that
+    had been up for 90 s were clean.
   - Exit 0 from `reboot` means only that the request was accepted. `status` can still give `0` from
     the old boot (seen 10 s after it), and on a guest that was still busy booting the restart never
     came, although `status` kept giving `0` or `13`. To be sure, compare the boot id before and after
@@ -91,12 +95,16 @@ a parameter that does not exist, because Windows reports those before the script
   - With the VMware Tools service stopped in a running Windows guest, `status` gives `13` after its
     time limit, and a `push`, `pull`, `run` or `job` that starts then gives `13` after about 5 minutes
     (vmrun's own limit). When Tools stop while a guest program runs, vmrun never returns, so `run` and
-    `job` end it 10 s later with `13`; the program goes on in the guest. See
+    `job` end it 10 s later with `13`; the program goes on in a Windows guest. In the
+    Ubuntu guest it ended with Tools, because systemd ends everything in the `open-vm-tools` service. See
     [known-issues.md](known-issues.md), section 5. `checkToolsState` does not help: it keeps saying
     `running`. During a cold boot it says `installed` until Tools are up.
   - A `job` runs without the registry hive of its account when nobody is logged on: `HKU\<SID>` was
     missing and `HKCU` was `\REGISTRY\USER\.DEFAULT` (Windows 11). A standard account cannot write
     there. An administrator can, and the value then lands in `.DEFAULT`, not in the account's profile.
+  - **Fusion on macOS:** open `VMware Fusion.app` once from its disk image and enter the Mac password.
+    Before that `vmrun start` fails with `vmrun must be set-UID root`. macOS 13 needs Fusion 13.6.x;
+    Apple silicon runs ARM guests only.
   - From Git Bash on Windows `vmrun-guest.sh` works with a Windows guest. Do not set `MSYS_NO_PATHCONV=1` or
     `MSYS2_ARG_CONV_EXCL='*'` for it: the path of the job file is then not converted, and every `job`
     ends with `A file was not found`. There is no `secret-tool` in Git Bash, so `vmrun-guest.ps1` stays

@@ -44,7 +44,7 @@ Problems met while vm-agent-bridge was tested with real VMs: what was seen, the 
 | 4 | Exit codes from VirtualBox are 32 too high | `guestcontrol run` adds 32 | Fixed |
 | 5 | A `.ps1` on VMware ends with 1 instead of 7 | `vmrun` puts quotes around the arguments | Fixed |
 | 6 | `run` and `job` do not end when VMware Tools stop | `vmrun` does not learn that the program ended | Fixed ([PR 41](https://github.com/Perk31e/vm-agent-bridge/pull/41)) |
-| 7 | A restart was accepted but did not happen | Unknown | There is a way to check |
+| 7 | A restart was accepted but did not happen, or cut the guest off | Unknown; VMware falls back to a hard reset | The `.sh` wrapper warns of a hard reset |
 | 8 | A snapshot of a running encrypted VM fails with a password error | Behavior of VMware, the password is right | Workaround |
 | 9 | Hyper-V calls a correct password wrong | The guest had just started (while shutting down: seen, not reproduced) | Fixed ([PR 42](https://github.com/Perk31e/vm-agent-bridge/pull/42)) |
 | 10 | The login works but WSL does not | The registry of the account is not loaded | An S4U task solves it |
@@ -206,7 +206,7 @@ TOOLS: appName=toolbox, oldStatus=1, status=0, guestInitiated=1.
 
 ### 7. Exit code 0, but nothing was done
 
-All seen on a very slow VMware guest on a Linux that is itself a Hyper-V VM (number 15).
+The first three were seen on a very slow VMware guest on a Linux that is itself a Hyper-V VM (number 15).
 
 - `reboot` ended with 0, but an encrypted guest that was still starting had not restarted after 24 minutes. Cause unknown. On an ordinary Windows host an encrypted guest restarted 3 of 3 times, and a guest that was still starting 6 of 6 times.
 - 10 s after `reboot`, `status` gave 0: the guest had not gone down yet.
@@ -216,6 +216,16 @@ All seen on a very slow VMware guest on a Linux that is itself a Hyper-V VM (num
 Tried to soft halt. Success = 0
 Trying hard powerOff
 ```
+
+The same happens on a fast computer, but rarely. On a Mac with Fusion 13.6.4, `reboot` reset the guest hard and returned 0 in 0.3 s instead of 6 to 8 s. We saw it twice. In a counted series it was 1 of 5 restarts within 8 s after Tools came up, and 0 of 5 after 90 s:
+
+```
+Tools: State change already in progress.
+VMAutomation_ResetImpl: SoftReboot failed.
+VMAutomation_Reset. Trying hard reset
+```
+
+In both cases the log lacked the lines `TOOLS soft reset detected.` and `Executing script for state change 'OS_PowerOn'`, which 27 other starts had. So VMware was probably still waiting for the end of the start. `vmrun-guest.sh reboot` now looks for the last line and prints a `WARN`.
 
 **How to check.** Compare the boot time before and after: `/proc/sys/kernel/random/boot_id` on Linux changes at every boot, on Windows use `LastBootUpTime`.
 
@@ -233,6 +243,8 @@ This comes with the right password too while the VM runs, for making and for del
 - `vmrun` takes passwords only on its command line, where the process list shows them while it runs. Use a password that is used nowhere else.
 - After `vmrun start ... gui` the VMware window kept the output open, and the caller waited until the window was closed. Sending the output to a file solved it.
 - A new guest can give 11 during its first start, because the account does not exist yet.
+- A Mac has no `timeout` command, so `status` could wait without a limit there. `perl`, which macOS has, does it now.
+- Fusion has to be opened once from its disk image. Copying it to `/Applications` first and opening that copy left an empty folder there.
 - On Linux `vmrun` puts two lines in front of its answer, `[AppLoader] ...` and `An up-to-date "libaio" ...`. Filter them.
 
 ## Hyper-V
