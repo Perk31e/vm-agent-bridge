@@ -35,16 +35,9 @@ $credDir = [IO.Path]::GetFullPath($cfg.credDir)
 $me = [System.Security.Principal.WindowsIdentity]::GetCurrent()
 $owner = (Get-Acl -LiteralPath $credDir).GetOwner([System.Security.Principal.SecurityIdentifier]).Value
 if ($owner -ne $me.User.Value) {
-    throw "Credential directory '$credDir' is owned by $owner rather than $($me.Name). Run New-GuestCredential.ps1 first or fix its ownership."
+    throw "Credential directory '$credDir' is owned by $owner rather than $($me.Name). If the directory is yours, run this and try again: icacls `"$credDir`" /setowner `"$($me.Name)`""
 }
 
-$secure = Read-Host 'Encrypted virtual machine password (not the GUEST password)' -AsSecureString
-if ($secure.Length -eq 0) { throw 'Empty password; no credential was stored.' }
-
-# Verify the candidate password with VMware BEFORE overwriting the stored credential.
-# `vmrun listSnapshots` authenticates against the encrypted VM and works whether the
-# VM is powered off, suspended, or running. (checkToolsState requires the guest to be
-# running and is therefore a poor auth probe for setup.)
 # Same lookup order and host type as backends/vmware/vmrun-guest.ps1, so setup verifies with
 # the vmrun the wrapper will use afterwards.
 $vmrun = $null
@@ -64,6 +57,20 @@ if (-not $vmrun) {
 if (-not $vmrun) { throw 'vmrun.exe not found; cannot verify the VM encryption password. Set $env:VMRUN to its full path.' }
 # $IsMacOS only exists on PowerShell 6+; this script runs under Set-StrictMode (lib/common.ps1).
 $hostType = if ((Get-Variable -Name IsMacOS -ErrorAction SilentlyContinue) -and $IsMacOS) { 'fusion' } else { 'ws' }
+# A VM that is not encrypted opens with any password, so the check below would prove nothing.
+# vmrun answers at once with "A password is required" when the VM is encrypted.
+$open = Invoke-VabTimed $vmrun @('-T', $hostType, 'listSnapshots', $cfg.vm) 60
+if ($open.Code -eq 0) {
+    throw "VMware opens this VM without a password, so it is not encrypted: $($cfg.vm). Nothing was asked, stored or changed. This script does not encrypt the VM. Do that first in VMware (VM > Settings > Options > Access Control > Encrypt), or go on without this script."
+}
+
+$secure = Read-Host 'Encrypted virtual machine password (not the GUEST password)' -AsSecureString
+if ($secure.Length -eq 0) { throw 'Empty password; no credential was stored.' }
+
+# Verify the candidate password with VMware BEFORE overwriting the stored credential.
+# `vmrun listSnapshots` authenticates against the encrypted VM and works whether the
+# VM is powered off, suspended, or running. (checkToolsState requires the guest to be
+# running and is therefore a poor auth probe for setup.)
 $candidate = New-Object System.Management.Automation.PSCredential('vmware-encrypted-image', $secure)
 $candidatePw = $candidate.GetNetworkCredential().Password
 try {

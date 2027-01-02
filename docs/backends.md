@@ -46,7 +46,8 @@ a parameter that does not exist, because Windows reports those before the script
   call as well as `-gu/-gp`. The image password and the guest account password are distinct;
   the setup prompt never reveals either one to the agent. Like `-gp`, `-vp` is visible to a
   local administrator in the host process list during that call. Without this optional config,
-  the original unencrypted-VM behavior is unchanged.
+  the original unencrypted-VM behavior is unchanged. The script does not encrypt the VM; it refuses
+  one that opens without a password, because VMware accepts any password there.
   On macOS or Linux the script is `setup/unix/new-vm-encryption-credential.sh`. It checks the
   password with `vmrun listSnapshots` before it stores anything, keeps it in the Keychain
   (service `vm-agent-bridge-vm-encryption`) or the Secret Service (attribute `vm-encryption`),
@@ -205,7 +206,8 @@ a parameter that does not exist, because Windows reports those before the script
     41 and 6008 in its System log). WSL that had just been installed was broken after one.
   - Every verb gives `11` for a refused login and `13` when the guest goes away during the call.
     PowerShell Direct reports a correct password as invalid while the guest shuts down, so after a
-    refusal the wrapper watches the VM for 10 s, without a second login, before it says `11`.
+    refusal the wrapper watches the VM for 10 s, without a second login, before it says `11`. In the
+    first 90 s after the VM started a refusal gives `13`.
   - `push` and `pull` create missing folders and accept a folder as the destination. PowerShell
     cannot pull a file with `[` or `]` in its name; the wrapper copies it to a plain name in the
     guest's temp folder first.
@@ -219,6 +221,13 @@ a parameter that does not exist, because Windows reports those before the script
     while its heartbeat is still good (seen live). So after a refusal `status` watches the VM for
     10 s without another login and exits `13` if it goes down or restarts, otherwise `11`. Any
     other connection error is `13`. A shutdown that takes longer than 10 s can still give `11`.
+  - A guest that has just started refuses a correct password too, most often after a hard restart:
+    `Restart-VM -Force` 7 of 8, `Stop-VM` and `Start-VM` 1 of 2, `shutdown /r` in the guest 0 of 2.
+    The refused logins began 3 to 10 s after the start, and the answer came up to 46 s after it.
+    The guest counts nothing (no event 4625, no bad password attempt), but on the host the error is
+    the same in every field as for a wrong password. So a refusal in the first 90 s gives `13`: wait
+    a minute and try once more, not again and again, because every try with a wrong password counts
+    towards an account lockout. A password that really is wrong gives `11` after that.
   - A standard guest account works without extra setup. Tried with a local account that is a
     member of `Users` only: `status`, `job` (exit code 7 returned) and `push` succeeded, and
     `whoami /groups` showed `BUILTIN\Users` at Medium integrity. It did not have to be added to

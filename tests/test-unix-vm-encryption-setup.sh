@@ -15,6 +15,7 @@ echo 'An up-to-date "libaio" or "libaio1" package from your system is preferred.
 vp=UNSET
 while :; do case "${1:-}" in -T|-gu|-gp) shift 2;; -vp) vp="$2"; shift 2;; *) break;; esac; done
 echo "$1" >> "$STUB_LOG"
+case "${2:-}" in *plain.vmx) echo 'Total snapshots: 0'; exit 0 ;; esac
 [ "$vp" != UNSET ] || { echo 'Error: A password is required for this operation'; exit 255; }
 want=' image pw '; case "${2:-}" in *second.vmx) want='second pw' ;; esac
 [ "$vp" = "$want" ] || { echo 'Error: Incorrect password'; exit 255; }
@@ -45,7 +46,7 @@ run <<<'wrong'
 grep -q 'Incorrect password' <<<"$out" || fail "vmrun's message is not shown"
 ! grep -q -e AppLoader -e libaio <<<"$out" || fail "vmrun's two-line [AppLoader] note is shown as an error"
 run <<<''
-[ "$rc" = 1 ] && [ ! -s "$STUB_LOG" ] && [ ! -e "$T/stored" ] || fail "an empty password: exit $rc, or vmrun was called, or something was stored"
+[ "$rc" = 1 ] && [ "$(wc -l < "$STUB_LOG")" = 1 ] && [ ! -e "$T/stored" ] || fail "an empty password: exit $rc, or vmrun was called with it, or something was stored"
 echo "PASS: a rejected or empty password stores nothing and leaves config.json alone."
 
 run <<<' image pw '
@@ -58,7 +59,7 @@ grep -q "vm-encryption $ref\$" "$T/stored.args" || fail "stored under the wrong 
 [ "$(jq -c .vmEncryption "$VM_AGENT_BRIDGE_CONFIG")" = "{\"store\":\"secret-tool\",\"ref\":\"$ref\"}" ] || fail "vmEncryption is $(jq -c .vmEncryption "$VM_AGENT_BRIDGE_CONFIG")"
 [ "$(jq -c 'del(.vmEncryption)' "$VM_AGENT_BRIDGE_CONFIG")" = "$(jq -c . <<<"$before")" ] || fail "other config values changed"
 [ "$(stat -c %a "$VM_AGENT_BRIDGE_CONFIG")" = 600 ] || fail "config.json is not mode 600"
-[ "$(tr '\n' ' ' < "$STUB_LOG")" = 'listSnapshots listSnapshots ' ] || fail "expected one check and one verification, got: $(tr '\n' ' ' < "$STUB_LOG")"
+[ "$(tr '\n' ' ' < "$STUB_LOG")" = 'listSnapshots listSnapshots listSnapshots ' ] || fail "expected one call without a password, one check and one verification, got: $(tr '\n' ' ' < "$STUB_LOG")"
 grep -q '^Done\.' <<<"$out" || fail "no verification through the wrapper"
 echo "PASS: an accepted password is stored as typed, referenced in config.json and verified through the wrapper."
 
@@ -69,6 +70,11 @@ echo "PASS: a rejected password does not replace a stored one."
 base vmware "$T/missing.vmx"; run <<<' image pw '
 [ "$rc" = 1 ] && [ ! -s "$STUB_LOG" ] && grep -q 'does not exist' <<<"$out" || fail "a missing VM file: exit $rc, or vmrun was called"
 echo "PASS: a missing VM file stops before the password is asked."
+
+: > "$T/plain.vmx"; base vmware "$T/plain.vmx"; rm -f "$T/stored"; before="$(cat "$VM_AGENT_BRIDGE_CONFIG")"; run <<<'anything'
+[ "$rc" = 1 ] && grep -q 'not encrypted' <<<"$out" && [ ! -e "$T/stored" ] && [ "$(cat "$VM_AGENT_BRIDGE_CONFIG")" = "$before" ] || fail "a VM that is not encrypted: exit $rc, or something was stored or changed"
+echo "PASS: a VM that is not encrypted is refused, whatever password would be typed."
+
 # A second encrypted VM with its own config and another password (the fake vmrun accepts
 # "second pw" for a .vmx named second.vmx). The first VM must still open afterwards.
 base vmware; run --skip-verify <<<' image pw '; [ "$rc" = 0 ] || fail "setup for the first VM exits $rc"
